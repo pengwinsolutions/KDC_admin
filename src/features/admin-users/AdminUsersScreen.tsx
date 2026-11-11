@@ -1,0 +1,170 @@
+'use client'
+import { useState } from 'react'
+import { KeyRound, Pencil, Plus, Power, RotateCcw, Save, Send, ShieldCheck, Trash2, UserPlus } from 'lucide-react'
+import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
+import { EmptyState, ErrorState, PageHeader, Panel, PersonCell, StatusBadge } from '@/components/data/primitives'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useReloader } from '@/hooks/useReloader'
+import { useResource } from '@/hooks/useResource'
+import { dateTime } from '@/lib/format'
+import { opts } from '@/lib/options'
+import { act, fire } from '@/lib/task'
+import { cn } from '@/lib/utils'
+import { ADMIN_MODULES } from '@/services/reference.service'
+import { createRole, deleteAdminUser, deleteRole, getRoleCounts, inviteAdminUser, listAdminUsers, listRoles, saveRolePermissions, setAdminStatus, updateAdminUser, type AdminUserInput } from '@/services/adminUsers.service'
+import { confirmAction, openForm } from '@/store/overlay.store'
+import type { AdminUser, Permission, Role } from '@/types'
+
+const PERMS: Permission[] = ['view', 'edit', 'approve']
+
+export function AdminUsersScreen() {
+  const [signal, reload] = useReloader()
+  const { data: roles, error: rolesError, reload: reloadRoles } = useResource(listRoles, String(signal))
+
+  if (rolesError) return <Panel><ErrorState message={rolesError} onRetry={reloadRoles} /></Panel>
+  if (!roles) return <Skeleton className="h-96 rounded-card" />
+
+  const roleOptions = roles.map((r) => ({ value: r.id, label: r.name }))
+  const roleName = (id: string) => roles.find((r) => r.id === id)?.name ?? id
+  const filters: FilterDef[] = [
+    { key: 'roleId', label: 'Roles', options: roleOptions },
+    { key: 'status', label: 'Statuses', options: opts(['active', 'invited', 'disabled']) },
+  ]
+
+  const form = (u?: AdminUser) =>
+    openForm<AdminUserInput>({
+      title: u ? `Edit ${u.name}` : 'Invite admin user',
+      description: u ? undefined : 'They will receive an email invitation to set a password.',
+      fields: [
+        { name: 'name', label: 'Full name', required: true, full: true },
+        { name: 'email', label: 'Work email', type: 'email', required: true },
+        { name: 'mobile', label: 'Mobile', type: 'tel', required: true, placeholder: '+91 98765 43210' },
+        { name: 'roleId', label: 'Role', type: 'select', required: true, full: true, options: roleOptions },
+      ],
+      initial: u ? { ...u } : {},
+      submitLabel: u ? 'Save changes' : 'Send invite',
+      onSubmit: async (v) => { await act(() => (u ? updateAdminUser(u.id, v) : inviteAdminUser({ ...v, email: v.email.toLowerCase() })), u ? 'Admin updated' : 'Invitation sent'); reload() },
+    })
+
+  const columns: Column<AdminUser>[] = [
+    { key: 'name', header: 'Name', sortable: true, cell: (u) => <PersonCell name={u.name} sub={u.email} />, csv: (u) => u.name },
+    { key: 'roleId', header: 'Role', sortable: true, cell: (u) => roleName(u.roleId), csv: (u) => roleName(u.roleId) },
+    { key: 'mobile', header: 'Mobile', hideBelow: 'lg', cell: (u) => <span className="tnum whitespace-nowrap">{u.mobile}</span>, csv: (u) => u.mobile },
+    { key: 'twoFactor', header: '2FA', hideBelow: 'md', cell: (u) => (u.twoFactor ? <StatusBadge label="On" tone="success" /> : <StatusBadge label="Off" tone="neutral" />), csv: (u) => (u.twoFactor ? 'On' : 'Off') },
+    { key: 'lastLoginAt', header: 'Last login', sortable: true, hideBelow: 'lg', cell: (u) => <span className="whitespace-nowrap">{dateTime(u.lastLoginAt)}</span>, csv: (u) => dateTime(u.lastLoginAt) },
+    { key: 'status', header: 'Status', sortable: true, cell: (u) => <StatusBadge status={u.status} />, csv: (u) => u.status },
+  ]
+
+  const actions = (u: AdminUser): RowAction[] => [
+    { label: 'Edit', icon: Pencil, onSelect: () => form(u) },
+    ...(u.status === 'invited' ? [{ label: 'Resend invite', icon: Send, onSelect: () => fire(() => updateAdminUser(u.id, {}), `Invitation resent to ${u.email}`, reload) }] : []),
+    u.status === 'disabled' ? { label: 'Enable', icon: Power, onSelect: () => fire(() => setAdminStatus(u.id, 'active'), 'Admin enabled', reload) } : { label: 'Disable', icon: Power, onSelect: () => confirmAction({ title: `Disable ${u.name}?`, description: 'They will lose access immediately.', confirmLabel: 'Disable', destructive: true, onConfirm: async () => { await act(() => setAdminStatus(u.id, 'disabled'), 'Admin disabled'); reload() } }) },
+    { label: 'Remove', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Remove ${u.name}?`, confirmLabel: 'Remove', destructive: true, onConfirm: async () => { await act(() => deleteAdminUser(u.id), 'Admin removed'); reload() } }) },
+  ]
+
+  return (
+    <>
+      <PageHeader title="Admin users & roles" description="Who can use this console, and what each role can do." actions={<Button onClick={() => form()}><UserPlus />Invite admin</Button>} />
+      <Tabs defaultValue="users">
+        <TabsList>
+          <TabsTrigger value="users">Users</TabsTrigger>
+          <TabsTrigger value="roles">Roles & permissions</TabsTrigger>
+        </TabsList>
+        <TabsContent value="users"><DataTable fetcher={listAdminUsers} columns={columns} rowKey={(u) => u.id} filters={filters} searchPlaceholder="Search name or email" actions={actions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-admin-users" emptyTitle="No admin users" /></TabsContent>
+        <TabsContent value="roles"><RolesPanel key={signal} roles={roles} onChanged={reload} /></TabsContent>
+      </Tabs>
+    </>
+  )
+}
+
+function RolesPanel({ roles, onChanged }: { roles: Role[]; onChanged: () => void }) {
+  const [activeId, setActiveId] = useState(roles[0]?.id ?? '')
+  const counts = useResource(getRoleCounts)
+  const active = roles.find((r) => r.id === activeId) ?? roles[0]
+
+  const addRole = () =>
+    openForm<{ name: string; description: string }>({
+      title: 'New role',
+      fields: [
+        { name: 'name', label: 'Role name', required: true, full: true },
+        { name: 'description', label: 'Description', type: 'textarea', required: true, full: true },
+      ],
+      submitLabel: 'Create role',
+      onSubmit: async (v) => { await act(() => createRole(v.name, v.description), 'Role created'); onChanged() },
+    })
+
+  return (
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-[280px_minmax(0,1fr)]">
+      <Panel title="Roles" flush actions={<Button variant="ghost" size="sm" onClick={addRole}><Plus />New</Button>}>
+        <ul className="p-2">
+          {roles.map((r) => (
+            <li key={r.id}>
+              <button type="button" onClick={() => setActiveId(r.id)} aria-current={r.id === active?.id} className={cn('flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left', r.id === active?.id ? 'bg-brand-50' : 'hover:bg-ink-50')}>
+                <KeyRound className="size-4 shrink-0 text-ink-300" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body-sm font-medium text-ink-800">{r.name}</span>
+                  <span className="tnum block text-caption text-ink-400">{counts.data?.[r.id] ?? 0} users</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      {active ? <PermissionMatrix key={active.id} role={active} onChanged={onChanged} /> : <Panel><EmptyState title="No roles" /></Panel>}
+    </div>
+  )
+}
+
+function PermissionMatrix({ role, onChanged }: { role: Role; onChanged: () => void }) {
+  const [draft, setDraft] = useState(role.permissions)
+  const dirty = JSON.stringify(draft) !== JSON.stringify(role.permissions)
+  const locked = Boolean(role.system)
+
+  const toggle = (module: string, perm: Permission) =>
+    setDraft((d) => {
+      const cur = d[module] ?? []
+      return { ...d, [module]: cur.includes(perm) ? cur.filter((p) => p !== perm) : [...cur, perm] }
+    })
+
+  return (
+    <Panel
+      title={role.name}
+      description={role.description}
+      actions={locked ? <StatusBadge label="System role, locked" tone="neutral" /> : (
+        <Button variant="destructive-soft" size="sm" onClick={() => confirmAction({ title: `Remove ${role.name}?`, confirmLabel: 'Remove role', destructive: true, onConfirm: async () => { await act(() => deleteRole(role.id), 'Role removed'); onChanged() } })}><Trash2 />Remove role</Button>
+      )}
+    >
+      <div className="scrollbar-thin overflow-x-auto">
+        <table className="w-full min-w-[420px] text-body-sm">
+          <thead>
+            <tr className="text-caption text-ink-400">
+              <th className="py-1.5 text-left font-medium">Module</th>
+              {PERMS.map((p) => <th key={p} className="w-20 py-1.5 text-center font-medium capitalize">{p}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {ADMIN_MODULES.map((m) => (
+              <tr key={m} className="border-t border-ink-50">
+                <td className="py-1.5 text-ink-700">{m}</td>
+                {PERMS.map((p) => (
+                  <td key={p} className="py-1.5 text-center">
+                    <span className="inline-flex"><Checkbox aria-label={`${m} ${p}`} disabled={locked} checked={(draft[m] ?? []).includes(p)} onCheckedChange={() => toggle(m, p)} /></span>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!locked ? (
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="secondary" disabled={!dirty} onClick={() => setDraft(role.permissions)}><RotateCcw />Discard</Button>
+          <Button disabled={!dirty} onClick={() => fire(() => saveRolePermissions(role.id, draft), 'Permissions saved', onChanged)}><Save />Save permissions</Button>
+        </div>
+      ) : <p className="mt-3 flex items-center gap-1.5 text-caption text-ink-400"><ShieldCheck className="size-3.5" />System roles always have full access.</p>}
+    </Panel>
+  )
+}

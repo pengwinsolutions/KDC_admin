@@ -1,0 +1,90 @@
+'use client'
+import * as React from 'react'
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { rupee, rupeeCompact, count } from '@/lib/format'
+
+/**
+ * Chart colours. Red and green stay reserved for status and gold for KDC+ Plus,
+ * so the streams are told apart with blue, light blue and ink, always with a legend.
+ */
+export const STREAM_COLORS: Record<string, string> = { Consultations: '#0068C8', Pharmacy: '#54A3FA', Diagnostics: '#425D77', Membership: '#C9A646' }
+
+const axis = { fontSize: 11, fill: '#657E94' }
+
+type Formatter = (n: number) => string
+interface TipEntry { name?: string; value?: number; color?: string; dataKey?: unknown }
+
+function ChartTooltip({ active, label, payload, format }: { active?: boolean; label?: unknown; payload?: TipEntry[]; format: Formatter }) {
+  if (!active || !payload?.length) return null
+  const total = payload.reduce((s, p) => s + Number(p.value ?? 0), 0)
+  return (
+    <div className="rounded-chip bg-white px-3 py-2 text-caption shadow-lift">
+      <div className="mb-1 font-medium text-ink-700">{String(label)}</div>
+      {payload.map((p) => (
+        <div key={String(p.dataKey)} className="flex items-center gap-2 text-ink-500">
+          <span className="size-2 rounded-full" style={{ background: p.color }} />
+          {p.name}
+          <span className="tnum ml-auto pl-4 font-medium text-ink-800">{format(Number(p.value ?? 0))}</span>
+        </div>
+      ))}
+      {payload.length > 1 ? (
+        <div className="mt-1 flex justify-between border-t border-ink-50 pt-1 font-medium text-ink-800">
+          Total <span className="tnum">{format(total)}</span>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export function Legend({ items }: { items: { name: string; color: string }[] }) {
+  return (
+    <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1">
+      {items.map((i) => (
+        <span key={i.name} className="flex items-center gap-1.5 text-caption text-ink-500">
+          <span className="size-2 rounded-full" style={{ background: i.color }} />
+          {i.name}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/** Stacked revenue by stream over time. */
+export function StreamArea({ data, height = 260 }: { data: Record<string, string | number>[]; height?: number }) {
+  const series = Object.keys(STREAM_COLORS)
+  return (
+    <>
+      <Legend items={series.map((name) => ({ name, color: STREAM_COLORS[name] }))} />
+      <div style={{ height }}>
+        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 600, height }}>
+          <AreaChart data={data} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
+            <CartesianGrid vertical={false} stroke="#EDF2F7" />
+            <XAxis dataKey="label" tick={axis} axisLine={false} tickLine={false} minTickGap={34} />
+            <YAxis tick={axis} axisLine={false} tickLine={false} tickFormatter={rupeeCompact} width={52} />
+            <Tooltip content={<ChartTooltip format={rupee} />} cursor={{ stroke: '#BBC8D5', strokeWidth: 1 }} />
+            {series.map((key) => (
+              <Area key={key} dataKey={key} name={key} stackId="1" type="monotone" stroke={STREAM_COLORS[key]} strokeWidth={2} fill={STREAM_COLORS[key]} fillOpacity={0.14} dot={false} activeDot={{ r: 4, stroke: '#fff', strokeWidth: 2 }} isAnimationActive={false} />
+            ))}
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+    </>
+  )
+}
+
+/** Horizontal ranked bars: one measure, one colour, value labels at the end. */
+export function RankedBars({ data, format = count, height, color = '#0068C8' }: { data: { name: string; value: number }[]; format?: Formatter; height?: number; color?: string }) {
+  const h = height ?? Math.max(120, data.length * 34 + 8)
+  return (
+    <div style={{ height: h }}>
+      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 400, height: h }}>
+        <BarChart data={data} layout="vertical" margin={{ top: 0, right: 56, bottom: 0, left: 0 }} barCategoryGap={9}>
+          <XAxis type="number" hide />
+          <YAxis type="category" dataKey="name" width={136} tick={{ ...axis, fill: '#425D77' }} axisLine={false} tickLine={false} />
+          <Tooltip content={<ChartTooltip format={format} />} cursor={{ fill: '#EDF2F7' }} />
+          <Bar dataKey="value" name="Value" fill={color} radius={[0, 4, 4, 0]} maxBarSize={18} isAnimationActive={false} label={{ position: 'right', fontSize: 11, fill: '#425D77', formatter: (v: unknown) => format(Number(v)) }} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  )
+}

@@ -1,0 +1,171 @@
+'use client'
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
+import { Input, Label, Textarea } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import { cn } from '@/lib/utils'
+import { useOverlayStore, type ConfirmOptions, type FieldValue, type FormField, type FormOptions } from '@/store/overlay.store'
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+const PHONE = /^\+91[\s-]?\d{5}[\s-]?\d{5}$/
+
+function ConfirmBody({ options, onClose }: { options: ConfirmOptions; onClose: () => void }) {
+  const [reason, setReason] = useState('')
+  const [touched, setTouched] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const needsReason = Boolean(options.reason)
+
+  async function submit() {
+    setTouched(true)
+    if (needsReason && !reason.trim()) return
+    setBusy(true)
+    try {
+      await options.onConfirm(reason.trim())
+      onClose()
+    } catch {
+      setBusy(false) // The action already toasted its error; keep the dialog open to retry.
+    }
+  }
+
+  return (
+    <DialogContent title={options.title} description={options.description} className="max-w-md">
+      {options.reason ? (
+        <DialogBody>
+          <Label htmlFor="confirm-reason">
+            {options.reason.label} <span className="text-critical-600">*</span>
+          </Label>
+          {options.reason.options ? (
+            <Select id="confirm-reason" value={reason} onValueChange={setReason} options={options.reason.options} placeholder="Select a reason" invalid={touched && !reason} />
+          ) : (
+            <Textarea id="confirm-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={options.reason.placeholder} aria-invalid={touched && !reason.trim()} />
+          )}
+          {touched && !reason.trim() ? <p className="mt-1 text-caption text-critical-700">A reason is required.</p> : null}
+        </DialogBody>
+      ) : null}
+      <DialogFooter>
+        <Button variant="secondary" onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <Button variant={options.destructive ? 'destructive' : 'primary'} onClick={submit} disabled={busy}>
+          {busy ? 'Working…' : (options.confirmLabel ?? 'Confirm')}
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  )
+}
+
+function validateField(f: FormField, value: FieldValue, all: Record<string, FieldValue>): string | undefined {
+  const text = typeof value === 'string' ? value.trim() : value
+  if (f.required && (text === '' || text === undefined)) return `${f.label} is required.`
+  if (text !== '' && text !== undefined) {
+    if (f.type === 'email' && !EMAIL.test(String(text))) return 'Enter a valid email address.'
+    if (f.type === 'tel' && !PHONE.test(String(text))) return 'Use the format +91 98765 43210.'
+    if (f.type === 'number') {
+      const n = Number(text)
+      if (Number.isNaN(n)) return 'Enter a number.'
+      if (f.min !== undefined && n < f.min) return `Must be at least ${f.min}.`
+      if (f.max !== undefined && n > f.max) return `Must be at most ${f.max}.`
+    }
+  }
+  return f.validate?.(value, all)
+}
+
+function FormBody({ options, onClose }: { options: FormOptions; onClose: () => void }) {
+  const [values, setValues] = useState<Record<string, FieldValue>>(() =>
+    Object.fromEntries(options.fields.map((f) => [f.name, options.initial?.[f.name] ?? (f.type === 'switch' ? false : '')])),
+  )
+  const [errors, setErrors] = useState<Record<string, string | undefined>>({})
+  const [busy, setBusy] = useState(false)
+
+  const set = (name: string, v: FieldValue) => {
+    setValues((s) => ({ ...s, [name]: v }))
+    setErrors((e) => ({ ...e, [name]: undefined }))
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    const next = Object.fromEntries(options.fields.map((f) => [f.name, validateField(f, values[f.name], values)]))
+    setErrors(next)
+    if (Object.values(next).some(Boolean)) return
+    setBusy(true)
+    const output = Object.fromEntries(options.fields.map((f) => {
+      const v = values[f.name]
+      if (f.type === 'number') return [f.name, v === '' ? 0 : Number(v)]
+      return [f.name, typeof v === 'string' ? v.trim() : v]
+    }))
+    try {
+      await options.onSubmit(output)
+      onClose()
+    } catch {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <DialogContent title={options.title} description={options.description} className="max-w-xl">
+      <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
+        <DialogBody>
+          <div className="grid grid-cols-1 gap-3 pt-1 pb-2 sm:grid-cols-2">
+            {options.fields.map((f) => {
+              const id = `field-${f.name}`
+              const err = errors[f.name]
+              return (
+                <div key={f.name} className={cn(f.full && 'sm:col-span-2')}>
+                  {f.type === 'switch' ? (
+                    <label htmlFor={id} className="flex h-full min-h-14 cursor-pointer items-center justify-between gap-3 rounded-chip px-3 ring-1 ring-ink-100 ring-inset">
+                      <span className="text-body-sm text-ink-700">{f.label}</span>
+                      <Switch id={id} checked={Boolean(values[f.name])} onCheckedChange={(v) => set(f.name, v)} />
+                    </label>
+                  ) : (
+                    <>
+                      <Label htmlFor={id}>
+                        {f.label}
+                        {f.required ? <span className="text-critical-600"> *</span> : null}
+                      </Label>
+                      {f.type === 'textarea' ? (
+                        <Textarea id={id} value={String(values[f.name])} onChange={(e) => set(f.name, e.target.value)} placeholder={f.placeholder} aria-invalid={Boolean(err)} />
+                      ) : f.type === 'select' ? (
+                        <Select id={id} value={String(values[f.name])} onValueChange={(v) => set(f.name, v)} options={f.options ?? []} placeholder={f.placeholder ?? 'Select'} invalid={Boolean(err)} ariaLabel={f.label} />
+                      ) : (
+                        <Input id={id} type={f.type === 'number' ? 'number' : (f.type ?? 'text')} step="any" value={String(values[f.name])} onChange={(e) => set(f.name, e.target.value)} placeholder={f.placeholder} aria-invalid={Boolean(err)} className="tnum" />
+                      )}
+                      {err ? <p className="mt-1 text-caption text-critical-700">{err}</p> : f.hint ? <p className="mt-1 text-caption text-ink-400">{f.hint}</p> : null}
+                    </>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Saving…' : (options.submitLabel ?? 'Save')}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  )
+}
+
+/** The single mount point for confirmAction() and openForm(). */
+export function GlobalOverlays() {
+  const confirm = useOverlayStore((s) => s.confirm)
+  const form = useOverlayStore((s) => s.form)
+  const closeConfirm = useOverlayStore((s) => s.closeConfirm)
+  const closeForm = useOverlayStore((s) => s.closeForm)
+  return (
+    <>
+      <Dialog open={Boolean(confirm)} onOpenChange={(o) => !o && closeConfirm()}>
+        {confirm ? <ConfirmBody key={confirm.title} options={confirm} onClose={closeConfirm} /> : null}
+      </Dialog>
+      <Dialog open={Boolean(form)} onOpenChange={(o) => !o && closeForm()}>
+        {form ? <FormBody key={form.title} options={form} onClose={closeForm} /> : null}
+      </Dialog>
+    </>
+  )
+}
