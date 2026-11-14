@@ -1,0 +1,93 @@
+import { api } from '@/lib/api/http'
+import { ApiError } from '@/lib/api/errors'
+import { listQuery, mapPage, pagedList } from '@/lib/api/list'
+import type { ListParams, Paged, SupportTicket, TicketMessage, TicketPriority, TicketStatus } from '@/types'
+import { staffIds } from './reference.service'
+
+/** The backend's admin ticket row; the detail adds the thread (with internal notes). */
+interface ApiTicket {
+  id: string
+  subject: string
+  requesterType: string
+  requesterName: string
+  category: string
+  priority: TicketPriority
+  status: TicketStatus
+  assignee: string | null
+  assigneeId: number | null
+  createdAt: string
+  updatedAt: string
+  thread?: { id: number; from: TicketMessage['from']; name: string; text: string; at: string; attachments?: number[] }[]
+}
+
+/** Agents' tickets show as their own type; the panel's type lists only patients and doctors. */
+const toRow = (t: ApiTicket): SupportTicket => ({
+  id: t.id,
+  subject: t.subject,
+  requesterType: t.requesterType as SupportTicket['requesterType'],
+  requesterName: t.requesterName,
+  category: t.category,
+  priority: t.priority,
+  status: t.status,
+  assignee: t.assignee ?? undefined,
+  createdAt: t.createdAt,
+  updatedAt: t.updatedAt,
+  thread: (t.thread ?? []).map((m) => ({ id: String(m.id), from: m.from, name: m.name, at: m.at, text: m.text })),
+})
+
+const path = (id: string) => `/admin/support-tickets/${encodeURIComponent(id)}`
+
+/**
+ * GET /admin/support-tickets. "Assigned: yes" has no server filter (only unassigned
+ * or mine), so it is ignored; the list then shows every ticket.
+ */
+export const listTickets = (params: ListParams): Promise<Paged<SupportTicket>> =>
+  pagedList(params, async (p) =>
+    mapPage(
+      await api.get<Paged<ApiTicket>>(
+        '/admin/support-tickets',
+        listQuery(p, {
+          sort: { id: 'createdAt', subject: null, category: null, assignee: null },
+          filters: {
+            priority: (v) => ({ priority: v.toLowerCase() }),
+            requesterType: (v) => ({ requesterType: v.toLowerCase() }),
+            assigned: (v) => (v === 'no' ? { assignee: 'none' } : null),
+          },
+        }),
+      ),
+      toRow,
+    ),
+  )
+
+/** GET /admin/support-tickets/stats. */
+export async function getSupportStats() {
+  const s = await api.get<{ open: number; inProgress: number; waiting: number; resolved: number; closed: number; unassigned: number; urgent: number }>('/admin/support-tickets/stats')
+  return { open: s.open, inProgress: s.inProgress, waiting: s.waiting, resolved: s.resolved, unassigned: s.unassigned, urgent: s.urgent }
+}
+
+/** GET /admin/support-tickets/:code: with the thread, internal notes included. */
+export async function getTicket(id: string): Promise<SupportTicket> {
+  return toRow(await api.get<ApiTicket>(path(id)))
+}
+
+/** POST /admin/support-tickets/:code/messages {text, internal}. A reply notifies the requester; 409 once closed. */
+export async function replyTicket(id: string, text: string, internal: boolean): Promise<SupportTicket> {
+  return toRow(await api.post<ApiTicket>(`${path(id)}/messages`, { text, internal }))
+}
+
+/** POST /admin/support-tickets/:code/status {status}. */
+export async function setTicketStatus(id: string, status: TicketStatus): Promise<SupportTicket> {
+  return toRow(await api.post<ApiTicket>(`${path(id)}/status`, { status }))
+}
+
+/** POST /admin/support-tickets/:code/priority {priority} (the server's values are lower case). */
+export async function setTicketPriority(id: string, priority: TicketPriority): Promise<SupportTicket> {
+  return toRow(await api.post<ApiTicket>(`${path(id)}/priority`, { priority: priority.toLowerCase() }))
+}
+
+/** POST /admin/support-tickets/:code/assign {assigneeId}: the panel picks a name from the support staff list. */
+export async function assignTicket(id: string, assignee: string): Promise<SupportTicket> {
+  const assigneeId = staffIds.support.get(assignee)
+  if (assigneeId === undefined) throw new ApiError(`${assignee} isn’t on the support team.`, 422)
+  return toRow(await api.post<ApiTicket>(`${path(id)}/assign`, { assigneeId }))
+}

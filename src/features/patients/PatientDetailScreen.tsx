@@ -1,4 +1,5 @@
 'use client'
+import { LIVE } from '@/lib/api/config'
 import Link from 'next/link'
 import { useCallback } from 'react'
 import { AlertTriangle, ArrowLeft, Ban, Bell, Pencil, RotateCcw } from 'lucide-react'
@@ -60,7 +61,7 @@ export function PatientDetailScreen({ id }: { id: string }) {
             <KV className="mt-4" items={[['Mobile', p.mobile], ['Email', p.email], ['Age and gender', `${p.age} · ${p.gender}`], ['Blood group', p.blood], ['City', p.city], ['Registered', date(p.registeredAt)]]} />
             <div className="mt-4 flex flex-wrap gap-2">
               <Button variant="secondary" size="sm" onClick={() => openForm(savePatient(p, patientToInitial(p), reload))}><Pencil />Edit</Button>
-              <Button variant="secondary" size="sm" onClick={() => openForm(sendPatientNotification(p))}><Bell />Notify</Button>
+              {!LIVE ? <Button variant="secondary" size="sm" onClick={() => openForm(sendPatientNotification(p))}><Bell />Notify</Button> : null}
               {p.status === 'suspended' ? (
                 <Button variant="secondary" size="sm" onClick={() => reactivatePatient(p, reload)}><RotateCcw />Reactivate</Button>
               ) : (

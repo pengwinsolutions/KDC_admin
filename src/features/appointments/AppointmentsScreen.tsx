@@ -15,7 +15,8 @@ import { cancelAppointment, getAppointmentSummary, listAppointments, rescheduleA
 import { confirmAction, openForm } from '@/store/overlay.store'
 import type { Appointment } from '@/types'
 
-const filters: FilterDef[] = [
+/** Built on render: specialties and categories come from the server in live mode. */
+const filters = (): FilterDef[] => [
   { key: 'status', label: 'Statuses', options: opts(['waiting', 'upcoming', 'in_progress', 'completed', 'cancelled', 'no_show']) },
   { key: 'mode', label: 'Modes', options: [{ value: 'video', label: 'Video' }, { value: 'audio', label: 'Audio' }, { value: 'clinic', label: 'In-person' }] },
   { key: 'window', label: 'Dates', options: [{ value: 'today', label: 'Today' }, { value: 'upcoming', label: 'Upcoming' }, { value: 'week', label: 'Last 7 days' }, { value: 'month', label: 'Last 30 days' }] },
@@ -94,7 +95,7 @@ export function AppointmentsScreen() {
           </>
         ) : null}
       </StatRow>
-      <DataTable fetcher={listAppointments} columns={columns} rowKey={(a) => a.id} filters={filters} searchPlaceholder="Search booking, patient, doctor" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'scheduledAt', dir: 'desc' }} exportName="kdc-appointments" emptyTitle="No appointments" />
+      <DataTable fetcher={listAppointments} columns={columns} rowKey={(a) => a.id} filters={filters()} searchPlaceholder="Search booking, patient, doctor" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'scheduledAt', dir: 'desc' }} exportName="kdc-appointments" emptyTitle="No appointments" />
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
         {selected ? (
           <SheetContent title={selected.id} description={dateTime(selected.scheduledAt)} badge={<StatusBadge status={selected.status} />} footer={canChange(selected) ? (

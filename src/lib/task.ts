@@ -1,4 +1,5 @@
 import { toast } from 'sonner'
+import { errorText } from '@/lib/api/errors'
 
 /** Runs a mutation with a success toast. Failures toast and rethrow, so a dialog stays open. */
 export async function act<T>(task: () => Promise<T>, success: string | ((result: T) => string)): Promise<T> {
@@ -7,7 +8,7 @@ export async function act<T>(task: () => Promise<T>, success: string | ((result:
     toast.success(typeof success === 'function' ? success(result) : success)
     return result
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : 'Something went wrong.')
+    toast.error(errorText(err))
     throw err
   }
 }

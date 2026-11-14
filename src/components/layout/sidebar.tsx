@@ -8,7 +8,7 @@ import { useResource } from '@/hooks/useResource'
 import { cn } from '@/lib/utils'
 import { getNavCounts } from '@/services/dashboard.service'
 import { useAppStore } from '@/store/app.store'
-import { activeHref, NAV } from './nav'
+import { activeHref, visibleNav } from './nav'
 
 export function SidebarNav({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
   const pathname = usePathname()
@@ -18,7 +18,7 @@ export function SidebarNav({ collapsed, onNavigate }: { collapsed?: boolean; onN
   const active = activeHref(pathname)
   return (
     <nav aria-label="Primary" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-2.5 pb-4">
-      {NAV.map((g) => (
+      {visibleNav().map((g) => (
         <div key={g.group} className="mt-3 first:mt-1">
           {!collapsed ? <div className="px-2.5 pb-1 text-micro font-semibold tracking-wide text-ink-300 uppercase">{g.group}</div> : <div className="mx-3 mb-1.5 h-px bg-ink-50" />}
           <ul className="space-y-px">

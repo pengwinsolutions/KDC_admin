@@ -10,6 +10,8 @@ import { dateTime, rupee } from '@/lib/format'
 import { fire, act } from '@/lib/task'
 import { cn } from '@/lib/utils'
 import { getApplication, outstandingChecks, requestDocuments, reviewDocument, reviewQualification, runCouncilCheck } from '@/services/verification.service'
+import { LIVE } from '@/lib/api/config'
+import { recordCouncilCheck } from '@/services/live/verification.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import type { ApplicationDocument, DoctorApplication } from '@/types'
 import { DecisionDialog } from './DecisionDialog'
@@ -45,6 +47,18 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
   const decided = app.status === 'approved' || app.status === 'rejected'
   const doc = app.documents.find((d) => d.id === activeDoc) ?? app.documents[0]
   const blockers = outstandingChecks(app)
+  // Live: there's no council API; the reviewer looks the registration up and records what they found.
+  const recordCheck = () =>
+    openForm<{ result: 'matched' | 'mismatch'; note: string }>({
+      title: 'Record the council register check',
+      description: `Look up ${app.regNo} in the ${app.council} register, then record the result.`,
+      fields: [
+        { name: 'result', label: 'Result', type: 'select', required: true, full: true, options: [{ value: 'matched', label: 'Matches the application' }, { value: 'mismatch', label: 'Doesn’t match' }] },
+        { name: 'note', label: 'Note', type: 'textarea', full: true, placeholder: 'Optional: what you found' },
+      ],
+      submitLabel: 'Record result',
+      onSubmit: async (v) => { await act(() => recordCouncilCheck(app.id, v.result, v.note), 'Council check recorded'); reload() },
+    })
 
   const verifyDoc = (d: ApplicationDocument) => fire(() => reviewDocument(app.id, d.id, 'verified'), `${d.label} verified`, reload)
   const rejectDoc = (d: ApplicationDocument) =>
@@ -146,7 +160,7 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
           <Panel title="State medical council check">
             <div className="flex items-center gap-2"><Landmark className="size-4 text-ink-300" /><span className="text-body-sm text-ink-700">{app.council}</span></div>
             <KV className="mt-3" items={[['Registration number', app.regNo], ['Register result', <StatusBadge key="c" status={app.councilCheck} />]]} />
-            {!decided ? <Button variant="secondary" size="sm" className="mt-3" onClick={() => fire(() => runCouncilCheck(app.id), 'Council register checked', reload)}><ShieldCheck />{app.councilCheck === 'not_run' ? 'Run register check' : 'Re-run check'}</Button> : null}
+            {!decided ? <Button variant="secondary" size="sm" className="mt-3" onClick={() => (LIVE ? recordCheck() : fire(() => runCouncilCheck(app.id), 'Council register checked', reload))}><ShieldCheck />{app.councilCheck === 'not_run' ? 'Run register check' : 'Re-run check'}</Button> : null}
           </Panel>
           <Panel title="Ready to approve?">
             {blockers.length ? (

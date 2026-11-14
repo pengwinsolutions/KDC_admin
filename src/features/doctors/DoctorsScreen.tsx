@@ -12,10 +12,12 @@ import { CITIES, SPECIALTIES } from '@/services/reference.service'
 import { listDoctors } from '@/services/doctors.service'
 import { inviteDoctor } from '@/services/verification.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
+import { LIVE } from '@/lib/api/config'
 import type { Doctor } from '@/types'
 import { changeDoctorStatus, editDoctor, suspendDoctor } from './doctor-actions'
 
-const filters: FilterDef[] = [
+/** Built on render: specialties and categories come from the server in live mode. */
+const filters = (): FilterDef[] => [
   { key: 'status', label: 'Statuses', options: opts(['active', 'on_leave', 'suspended', 'inactive']) },
   { key: 'specialty', label: 'Specialties', options: plainOpts(SPECIALTIES.map((s) => s.name)) },
   { key: 'city', label: 'Cities', options: plainOpts(CITIES.map((c) => c.city)) },
@@ -60,14 +62,14 @@ export function DoctorsScreen() {
       ],
       submitLabel: 'Send invite',
       onSubmit: async (v) => {
-        await act(() => inviteDoctor(v), 'Invite sent. Application added to the verification queue.')
+        await act(() => inviteDoctor(v), LIVE ? 'Doctor invited. They set a password with “Forgot password”, then submit their documents for the verification queue.' : 'Invite sent. Application added to the verification queue.')
       },
     })
 
   return (
     <>
       <PageHeader title="Doctors" description="Verified doctors, their fees, commission and availability." actions={<><Button variant="secondary" onClick={() => router.push('/doctors/verification')}><Eye />Verification queue</Button><Button onClick={invite}><Send />Invite doctor</Button></>} />
-      <DataTable fetcher={listDoctors} columns={columns} rowKey={(d) => d.id} filters={filters} searchPlaceholder="Search name, registration, hospital" onRowClick={(d) => router.push(`/doctors/${d.id}`)} actions={actions} reloadSignal={signal} defaultSort={{ key: 'consults', dir: 'desc' }} exportName="kdc-doctors" emptyTitle="No doctors yet" />
+      <DataTable fetcher={listDoctors} columns={columns} rowKey={(d) => d.id} filters={filters()} searchPlaceholder="Search name, registration, hospital" onRowClick={(d) => router.push(`/doctors/${d.id}`)} actions={actions} reloadSignal={signal} defaultSort={{ key: 'consults', dir: 'desc' }} exportName="kdc-doctors" emptyTitle="No doctors yet" />
     </>
   )
 }

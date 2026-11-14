@@ -13,7 +13,8 @@ import { listDecisions } from '@/services/verification.service'
 import type { DoctorApplication } from '@/types'
 import { DecisionDialog } from './DecisionDialog'
 
-const filters: FilterDef[] = [
+/** Built on render: specialties and categories come from the server in live mode. */
+const filters = (): FilterDef[] => [
   { key: 'specialty', label: 'Specialties', options: plainOpts(SPECIALTIES.map((s) => s.name)) },
   { key: 'city', label: 'Cities', options: plainOpts(CITIES.map((c) => c.city)) },
 ]
@@ -46,7 +47,7 @@ export function ApprovalsScreen() {
   ]
   const open = (a: DoctorApplication) => router.push(`/doctors/verification/${a.id}`)
   const table = (status: string, columns: Column<DoctorApplication>[], actions?: (a: DoctorApplication) => RowAction[]) => (
-    <DataTable fetcher={listDecisions} columns={columns} rowKey={(a) => a.id} filters={filters} fixedFilters={{ status }} searchPlaceholder="Search name, ID, registration" onRowClick={open} actions={actions} reloadSignal={signal} exportName={`kdc-applications-${status}`} emptyTitle={status === 'ready' ? 'Nothing awaiting a decision' : `No ${status} applications`} defaultSort={status === 'ready' ? { key: 'name', dir: 'asc' } : { key: 'decision.at', dir: 'desc' }} />
+    <DataTable fetcher={listDecisions} columns={columns} rowKey={(a) => a.id} filters={filters()} fixedFilters={{ status }} searchPlaceholder="Search name, ID, registration" onRowClick={open} actions={actions} reloadSignal={signal} exportName={`kdc-applications-${status}`} emptyTitle={status === 'ready' ? 'Nothing awaiting a decision' : `No ${status} applications`} defaultSort={status === 'ready' ? { key: 'name', dir: 'asc' } : { key: 'decision.at', dir: 'desc' }} />
   )
 
   return (

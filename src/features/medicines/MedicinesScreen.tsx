@@ -12,7 +12,8 @@ import { createMedicine, deleteMedicine, listMedicines, setStockBulk, updateMedi
 import { confirmAction, openForm } from '@/store/overlay.store'
 import type { Medicine } from '@/types'
 
-const filters: FilterDef[] = [
+/** Built on render: specialties and categories come from the server in live mode. */
+const filters = (): FilterDef[] => [
   { key: 'category', label: 'Categories', options: plainOpts(MEDICINE_CATEGORIES) },
   { key: 'rx', label: 'Rx type', options: [{ value: 'rx', label: 'Prescription' }, { value: 'otc', label: 'OTC' }] },
   { key: 'stock', label: 'Stock', options: [{ value: 'ok', label: 'In stock' }, { value: 'low', label: 'Low stock' }, { value: 'out', label: 'Out of stock' }] },
@@ -77,7 +78,7 @@ export function MedicinesScreen() {
         fetcher={listMedicines}
         columns={columns}
         rowKey={(m) => m.id}
-        filters={filters}
+        filters={filters()}
         searchPlaceholder="Search name, generic, brand"
         actions={actions}
         reloadSignal={signal}

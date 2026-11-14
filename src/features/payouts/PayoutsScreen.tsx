@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useState } from 'react'
-import { CalendarPlus, CircleAlert, Eye, HandCoins, Landmark, PauseCircle, Play, RotateCcw, Send } from 'lucide-react'
+import { CalendarPlus, CheckCircle2, CircleAlert, XCircle, Eye, HandCoins, Landmark, PauseCircle, Play, RotateCcw, Send } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { KV, PageHeader, PersonCell, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,7 @@ import { useResource } from '@/hooks/useResource'
 import { count, date, dateTime, rupee, rupeeCompact } from '@/lib/format'
 import { opts } from '@/lib/options'
 import { act } from '@/lib/task'
-import { getPayoutStats, holdPayout, listPayoutCycles, listPayouts, releasePayout, releasePayouts, runPayoutCycle } from '@/services/payouts.service'
+import { getPayoutStats, holdPayout, listPayoutCycles, listPayouts, markPayoutFailed, markPayoutPaid, releasePayout, releasePayouts, runPayoutCycle } from '@/services/payouts.service'
 import { confirmAction } from '@/store/overlay.store'
 import type { Payout } from '@/types'
 
@@ -33,6 +33,8 @@ export function PayoutsScreen() {
   ]
 
   const release = (p: Payout) => confirmAction({ title: `Release ${rupee(p.net)} to ${p.doctorName}?`, description: `Sent to ${p.bank}.`, confirmLabel: 'Release payout', onConfirm: async () => { await act(() => releasePayout(p.id), 'Payout released'); refresh() } })
+  const paid = (p: Payout) => confirmAction({ title: `Mark ${p.id} paid?`, description: `${rupee(p.net)} to ${p.doctorName}. Enter the bank’s UTR for the transfer.`, confirmLabel: 'Mark paid', reason: { label: 'Bank UTR', placeholder: 'e.g. HDFCN52026111412345' }, onConfirm: async (utr) => { await act(() => markPayoutPaid(p.id, utr.trim()), 'Payout marked paid'); refresh() } })
+  const failed = (p: Payout) => confirmAction({ title: `Mark ${p.id} failed?`, description: 'The bank returned the transfer. It can be released again.', confirmLabel: 'Mark failed', destructive: true, reason: { label: 'Reason', placeholder: 'e.g. Account closed' }, onConfirm: async (reason) => { await act(() => markPayoutFailed(p.id, reason), 'Payout marked failed'); refresh() } })
   const hold = (p: Payout) => confirmAction({ title: `Hold payout ${p.id}?`, confirmLabel: 'Place on hold', reason: { label: 'Reason', placeholder: 'Why is this payout on hold?' }, onConfirm: async (reason) => { await act(() => holdPayout(p.id, reason), 'Payout on hold'); refresh() } })
 
   const columns: Column<Payout>[] = [
@@ -50,6 +52,7 @@ export function PayoutsScreen() {
   const actions = (p: Payout): RowAction[] => [
     { label: 'View payout', icon: Eye, onSelect: () => setSelected(p) },
     ...(canRelease(p) ? [{ label: p.status === 'failed' ? 'Retry payout' : 'Release payout', icon: p.status === 'failed' ? RotateCcw : Play, onSelect: () => release(p) }] : []),
+    ...(p.status === 'processing' ? [{ label: 'Mark paid (UTR)', icon: CheckCircle2, onSelect: () => paid(p) }, { label: 'Mark failed', icon: XCircle, onSelect: () => failed(p) }] : []),
     ...(p.status === 'scheduled' || p.status === 'failed' ? [{ label: 'Place on hold', icon: PauseCircle, onSelect: () => hold(p) }] : []),
   ]
 

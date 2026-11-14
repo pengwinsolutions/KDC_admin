@@ -14,7 +14,8 @@ import { assignReviewer, getQueueStats, listQueue } from '@/services/verificatio
 import { openForm } from '@/store/overlay.store'
 import type { DoctorApplication } from '@/types'
 
-const filters: FilterDef[] = [
+/** Built on render: specialties and categories come from the server in live mode. */
+const filters = (): FilterDef[] => [
   { key: 'status', label: 'Stages', options: opts(['submitted', 'in_review', 'docs_requested']) },
   { key: 'specialty', label: 'Specialties', options: plainOpts(SPECIALTIES.map((s) => s.name)) },
   { key: 'sla', label: 'SLA', options: [{ value: 'breached', label: 'Past SLA' }, { value: 'ok', label: 'Within SLA' }] },
@@ -69,7 +70,7 @@ export function VerificationQueueScreen() {
           </>
         ) : null}
       </StatRow>
-      <DataTable fetcher={listQueue} columns={columns} rowKey={(a) => a.id} filters={filters} searchPlaceholder="Search name, ID, registration" onRowClick={(a) => router.push(`/doctors/verification/${a.id}`)} actions={actions} reloadSignal={signal} defaultSort={{ key: 'submittedAt', dir: 'asc' }} exportName="kdc-verification-queue" emptyTitle="The queue is clear" emptyBody="New applications will appear here." />
+      <DataTable fetcher={listQueue} columns={columns} rowKey={(a) => a.id} filters={filters()} searchPlaceholder="Search name, ID, registration" onRowClick={(a) => router.push(`/doctors/verification/${a.id}`)} actions={actions} reloadSignal={signal} defaultSort={{ key: 'submittedAt', dir: 'asc' }} exportName="kdc-verification-queue" emptyTitle="The queue is clear" emptyBody="New applications will appear here." />
     </>
   )
 }

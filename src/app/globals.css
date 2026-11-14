@@ -120,14 +120,16 @@
       opacity: 0;
     }
   }
+  /* Centring comes from the dialog's translate utilities (the separate `translate` property in Tailwind 4);
+     a translate here as well would offset the dialog twice and push tall forms off the top of the screen. */
   @keyframes pop-in {
     from {
       opacity: 0;
-      transform: translate(-50%, -48%) scale(0.98);
+      transform: translateY(1%) scale(0.98);
     }
     to {
       opacity: 1;
-      transform: translate(-50%, -50%) scale(1);
+      transform: none;
     }
   }
   @keyframes slide-in {

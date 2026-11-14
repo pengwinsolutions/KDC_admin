@@ -8,11 +8,13 @@ import { rupee } from '@/lib/format'
 import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { TEST_CATEGORIES } from '@/services/reference.service'
+import { LIVE } from '@/lib/api/config'
 import { createLabTest, deleteLabTest, listLabTests, updateLabTest, type LabTestInput } from '@/services/labs.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import type { LabTest } from '@/types'
 
-const filters: FilterDef[] = [
+/** Built on render: specialties and categories come from the server in live mode. */
+const filters = (): FilterDef[] => [
   { key: 'category', label: 'Categories', options: plainOpts(TEST_CATEGORIES) },
   { key: 'homeCollection', label: 'Collection', options: [{ value: 'true', label: 'Home collection' }, { value: 'false', label: 'Walk-in only' }] },
   { key: 'status', label: 'Statuses', options: opts(['active', 'inactive']) },
@@ -46,6 +48,7 @@ export function LabTestsScreen() {
         { name: 'price', label: 'Price (₹)', type: 'number', required: true, min: 1, validate: (v, all) => (Number(v) > Number(all.mrp) ? 'Price cannot exceed MRP.' : undefined) },
         { name: 'status', label: 'Status', type: 'select', required: true, options: opts(['active', 'inactive']) },
         { name: 'homeCollection', label: 'Home collection', type: 'switch' },
+        ...(LIVE && !t ? [{ name: 'sampleTypes' as const, label: 'Sample tubes', required: true, full: true, placeholder: 'EDTA, SST', hint: 'What the field agent collects: EDTA, SST, FLU, CIT or URN, separated by commas.' }] : []),
         { name: 'description', label: 'Description', type: 'textarea', required: true, full: true },
       ],
       initial: t ? { ...t } : { status: 'active', homeCollection: true },
@@ -56,13 +59,13 @@ export function LabTestsScreen() {
   const actions = (t: LabTest): RowAction[] => [
     { label: 'Edit', icon: Pencil, onSelect: () => form(t) },
     { label: t.status === 'active' ? 'Deactivate' : 'Activate', icon: Power, onSelect: () => fire(() => updateLabTest(t.id, { status: t.status === 'active' ? 'inactive' : 'active' }), 'Test updated', reload) },
-    { label: 'Delete', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Delete ${t.short}?`, confirmLabel: 'Delete', destructive: true, onConfirm: async () => { await act(() => deleteLabTest(t.id), 'Test deleted'); reload() } }) },
+    ...(LIVE ? [] : [{ label: 'Delete', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Delete ${t.short}?`, confirmLabel: 'Delete', destructive: true, onConfirm: async () => { await act(() => deleteLabTest(t.id), 'Test deleted'); reload() } }) }]),
   ]
 
   return (
     <>
       <PageHeader title="Lab tests" description="The diagnostics catalogue shown in the patient app." actions={<Button onClick={() => form()}><Plus />Add test</Button>} />
-      <DataTable fetcher={listLabTests} columns={columns} rowKey={(t) => t.id} filters={filters} searchPlaceholder="Search test or category" actions={actions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-lab-tests" emptyTitle="No tests" />
+      <DataTable fetcher={listLabTests} columns={columns} rowKey={(t) => t.id} filters={filters()} searchPlaceholder="Search test or category" actions={actions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-lab-tests" emptyTitle="No tests" />
     </>
   )
 }

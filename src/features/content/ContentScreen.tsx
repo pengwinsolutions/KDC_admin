@@ -10,6 +10,7 @@ import { count, date, fromDateTimeInputs, toDateInput } from '@/lib/format'
 import { nowIso, DAY } from '@/lib/clock'
 import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
+import { LIVE } from '@/lib/api/config'
 import { deleteContent, listArticles, listBanners, listFaqs, saveArticle, saveBanner, saveFaq, setContentStatus, type ArticleInput, type BannerInput, type FaqInput } from '@/services/content.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import type { Article, Banner, Faq, PublishStatus } from '@/types'
@@ -58,6 +59,7 @@ export function ContentScreen() {
         { name: 'category', label: 'Category', type: 'select', required: true, options: CATEGORIES },
         { name: 'author', label: 'Author', required: true, placeholder: 'Dr. Arjun Mehta' },
         { name: 'summary', label: 'Summary', type: 'textarea', required: true, full: true },
+        ...(LIVE ? [{ name: 'body' as const, label: 'Article text', type: 'textarea' as const, required: !a, full: true, hint: a ? 'Leave empty to keep the current text.' : 'Paragraphs separated by a blank line.' }] : []),
         { name: 'status', label: 'Status', type: 'select', required: true, options: STATUS, full: true },
       ],
       initial: a ? { ...a } : { status: 'draft' },

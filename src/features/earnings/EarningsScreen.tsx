@@ -18,7 +18,8 @@ import { getEarningLines, getEarningsStats, listDoctorEarnings } from '@/service
 import type { DoctorEarning } from '@/types'
 
 const PERIODS = [{ value: '30', label: 'Last 30 days' }, { value: '60', label: 'Last 60 days' }, { value: '90', label: 'Last 90 days' }]
-const filters: FilterDef[] = [{ key: 'specialty', label: 'Specialties', options: plainOpts(SPECIALTIES.map((s) => s.name)) }]
+/** Built on render: specialties and categories come from the server in live mode. */
+const filters = (): FilterDef[] => [{ key: 'specialty', label: 'Specialties', options: plainOpts(SPECIALTIES.map((s) => s.name)) }]
 
 const columns: Column<DoctorEarning>[] = [
   { key: 'doctorName', header: 'Doctor', sortable: true, cell: (r) => <PersonCell name={r.doctorName} sub={r.specialty} />, csv: (r) => r.doctorName },
@@ -52,7 +53,7 @@ export function EarningsScreen() {
           </>
         ) : null}
       </StatRow>
-      <DataTable fetcher={listDoctorEarnings} columns={columns} rowKey={(r) => r.id} filters={filters} fixedFilters={{ days }} searchPlaceholder="Search doctor or specialty" onRowClick={setSelected} defaultSort={{ key: 'net', dir: 'desc' }} exportName={`kdc-doctor-earnings-${days}d`} emptyTitle="No earnings in this period" toolbar={<Select value={days} onValueChange={setDays} options={PERIODS} ariaLabel="Period" className="w-[150px]" />} />
+      <DataTable fetcher={listDoctorEarnings} columns={columns} rowKey={(r) => r.id} filters={filters()} fixedFilters={{ days }} searchPlaceholder="Search doctor or specialty" onRowClick={setSelected} defaultSort={{ key: 'net', dir: 'desc' }} exportName={`kdc-doctor-earnings-${days}d`} emptyTitle="No earnings in this period" toolbar={<Select value={days} onValueChange={setDays} options={PERIODS} ariaLabel="Period" className="w-[150px]" />} />
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
         {selected ? <EarningDrawer row={selected} days={Number(days)} /> : null}
       </Sheet>

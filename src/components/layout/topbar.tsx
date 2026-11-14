@@ -13,7 +13,10 @@ import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { useResource } from '@/hooks/useResource'
 import { getNavCounts } from '@/services/dashboard.service'
 import { useAppStore } from '@/store/app.store'
-import { useSessionStore } from '@/store/session.store'
+import { can, useSessionStore } from '@/store/session.store'
+import { LIVE } from '@/lib/api/config'
+import { signOutLive } from '@/lib/api/session'
+import { forgetReference } from '@/services/live/reference.service'
 import { ALL_NAV, activeHref } from './nav'
 import { Logo, SidebarNav } from './sidebar'
 
@@ -40,8 +43,11 @@ export function Topbar() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  function handleSignOut() {
-    signOut()
+  async function handleSignOut() {
+    if (LIVE) {
+      await signOutLive()
+      forgetReference()
+    } else signOut()
     toast.success('Signed out')
     router.replace('/login')
   }
@@ -117,7 +123,7 @@ export function Topbar() {
 function JumpDialog({ onDone }: { onDone: () => void }) {
   const router = useRouter()
   const [q, setQ] = useState('')
-  const results = ALL_NAV.filter((n) => `${n.group} ${n.label}`.toLowerCase().includes(q.toLowerCase()))
+  const results = ALL_NAV.filter((n) => (!n.perm || can(n.perm)) && `${n.group} ${n.label}`.toLowerCase().includes(q.toLowerCase()))
   const go = (href: string) => {
     router.push(href)
     onDone()

@@ -1,6 +1,9 @@
 # KDC+ Admin Panel
 
-The operations console for KDC+ (consultations, pharmacy, diagnostics and KDC+ Plus membership). It is a standalone, frontend-only Next.js app. There is no backend: every screen reads and writes fictional mock data through typed service functions.
+The operations console for KDC+ (consultations, pharmacy, diagnostics and KDC+ Plus membership), built with Next.js. It runs in one of two modes, fixed when it is built:
+
+- **Live:** every screen works with the KDC+ backend (`../kdc-backend`). Set `NEXT_PUBLIC_KDC_API_URL`.
+- **Demo:** fictional data in the browser, as before the backend existed. Leave the variable unset. Never use the demo with real people's data.
 
 ## Requirements
 
@@ -20,7 +23,15 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:3100>. Sign in with any valid email and a password of 8 or more characters.
+Open <http://localhost:3100>. In demo mode, sign in with any valid email and a password of 8 or more characters.
+
+For live mode, run the backend and point the panel at it:
+
+```bash
+NEXT_PUBLIC_KDC_API_URL=http://localhost:4000/api/v1 npm run dev
+```
+
+The backend's `CORS_ORIGINS` must include the panel's address (e.g. `http://localhost:3100`). Admins sign in with their KDC+ admin account. New admins, and anyone who forgot their password, use **Forgot password, or new here?** to get an emailed code.
 
 ## Check and build
 
@@ -37,9 +48,18 @@ npm run start       # serve the production build on port 3100
 
 1. Import the repository and set **Root Directory** to `KDC-PLUS/admin-panel`.
 2. Leave the framework preset as Next.js, with the default build command and output.
-3. No environment variables are needed.
+3. Set the environment variables below (or none, for the demo).
 
 Or from this folder: `npx vercel --prod`.
+
+### Environment variables (live mode)
+
+| Variable | When | Value |
+| --- | --- | --- |
+| `NEXT_PUBLIC_KDC_API_URL` | Build time | The backend's public API base, e.g. `https://api.kdcplus.in/api/v1`. Browsers call it directly, so it must be reachable from admins' machines and listed in the backend's `CORS_ORIGINS` (with this panel's origin). |
+| `KDC_API_INTERNAL_URL` | Run time, optional | The same API as the panel server reaches it (e.g. a private address). Defaults to `NEXT_PUBLIC_KDC_API_URL`. |
+
+Serve the panel over HTTPS: the session cookie is `Secure` in production.
 
 ### Generic Node host
 
@@ -55,37 +75,43 @@ Put a reverse proxy (Nginx, Caddy) in front for TLS, and keep the process alive 
 
 ```
 public/brand/          KDC+ logos, unmodified
-src/app/               Routes: (auth)/login and (admin)/...
+src/app/               Routes: (auth)/login, (admin)/... and session/[action] (the session cookie)
 src/components/ui/     shadcn-style primitives built on Radix
 src/components/data/   DataTable, status badges, panels, stat tiles
 src/components/charts/ Recharts wrappers
 src/components/layout/ Sidebar, top bar, route guard, global dialogs
 src/features/<module>/ One folder per screen area
-src/services/          Typed async functions, one file per module
+src/services/          Typed async functions per module: live/ (backend) and mock/ (demo)
+src/lib/api/           HTTP client, sign-in and session, list paging
 src/store/             Zustand: session, UI flags, dialogs
 src/hooks/             Data loading and list state
 src/types/             Domain types
 src/mock-data/         Deterministic seed data
 ```
 
-### Connecting the real backend
+### How live mode works
 
-Screens never touch the mock arrays. They call functions in `src/services/`, and each function carries a comment naming its future REST endpoint, for example:
+- **Services:** screens call functions in `src/services/`. Each `x.service.ts` picks `live/x.service.ts` (the backend) or `mock/x.service.ts` (the demo); the type checker keeps the two identical in shape. HTTP goes through `src/lib/api/http.ts`, which unwraps the backend's `{code, message, data, errors}` envelope and turns failures into readable messages.
+- **Sign-in and the session:**
+  - The browser signs in with the backend directly, so the backend records the admin's own address. Two-factor accounts then enter the emailed code.
+  - The refresh token goes to this app's `/session` routes (`src/app/session/[action]/route.ts`), which keep it in an httpOnly, `Secure`, `SameSite=Strict` cookie limited to `/session`. Scripts never keep it.
+  - The short-lived access token stays in memory. A reload restores the session from the cookie.
+  - Refreshes run one at a time across tabs (Web Locks), and the `/session` route shares one refresh between identical requests arriving within 10 s. A refresh token works once, and reusing it signs the account out everywhere.
+  - **Several panel servers** need sticky sessions in front of them, because that sharing is kept in each server's memory.
+  - If the backend can't be reached, the admin stays signed in and sees a "can't reach the server" message.
+- **Permissions:** the sidebar, quick jump and pages follow the admin's role (from `GET /me`). A page their role can't open says so, and support staff land on their first screen instead of the dashboard.
+- **Reference lists:** specialties, categories and staff pick-lists load once after sign-in (`src/services/live/reference.service.ts`). Cities and their councils are a fixed list.
+- **Exports:** report CSVs come from the server (and are recorded there). Table exports page through the list, 100 rows per call.
+- **Demo-only actions are hidden in live mode:** the demo-data tab, messaging one patient, deleting admins and lab tests. The server keeps those records and uses block, activate or deactivate instead.
+- **Security headers:** pages refuse framing and sniffing (`next.config.ts`).
 
-```ts
-/** GET /v1/patients */
-export const listPatients = (params: ListParams) => ...
-```
-
-To move a module to the NestJS API, replace that function's body with a `fetch` that returns the same type. Every list uses one contract (`ListParams` in, `Paged<T>` out), which maps to `?q=&page=&limit=&sort=key:dir&<filter>=value`.
-
-### Mock data behaviour
+### Mock data behaviour (demo mode)
 
 - All data is fictional and generated from fixed seeds, so it is identical on every load.
-- The demo clock is fixed at Monday 5 Oct 2026, 11:30 AM IST, matching the doctor app's "today". See `src/lib/clock.ts`.
+- The demo clock is fixed at Monday 5 Oct 2026, 11:30 AM IST, matching the doctor app's "today" (live mode uses the real time). See `src/lib/clock.ts`.
 - Changes are stored in this browser's `localStorage` as differences from the seed, so they survive a reload but are not shared between people or browsers.
 - **Settings > Demo data** can reset everything, and can make every service call fail to show the error states.
-- The session is mock, kept in `localStorage`. Roles are displayed and editable, but permissions are not enforced in the UI yet.
+- The demo session is kept in `localStorage`, and every role sees everything.
 
 ### Design tokens
 

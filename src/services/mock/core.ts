@@ -4,12 +4,9 @@ import { useAppStore } from '@/store/app.store'
 import { useSessionStore } from '@/store/session.store'
 import { nowIso } from '@/lib/clock'
 
-export class ApiError extends Error {
-  constructor(message: string, readonly status = 500) {
-    super(message)
-    this.name = 'ApiError'
-  }
-}
+import { ApiError } from '@/lib/api/errors'
+
+export { ApiError }
 
 /** Simulated network: small latency, and rejection when failures are switched on in Settings. */
 export async function respond<T>(produce: () => T, ms = 130 + Math.random() * 170): Promise<T> {

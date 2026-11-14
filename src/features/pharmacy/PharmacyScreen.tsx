@@ -11,6 +11,7 @@ import { useResource } from '@/hooks/useResource'
 import { count, dateTime, rupee } from '@/lib/format'
 import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
+import { LIVE } from '@/lib/api/config'
 import { CITIES } from '@/services/reference.service'
 import { advanceOrder, cancelOrder, createPharmacy, deletePharmacy, getPharmacyStats, listOrders, listPharmacies, nextOrderStatus, updatePharmacy, verifyPrescription, type PharmacyInput } from '@/services/pharmacy.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
@@ -35,7 +36,33 @@ export function PharmacyScreen() {
     setSelected(null)
   }
 
-  const advance = (o: PharmacyOrder) => fire(() => advanceOrder(o.id), (r) => `Order moved to ${statusLabel(r.status).toLowerCase()}`, refresh)
+  const moved = (r: PharmacyOrder) => `Order moved to ${statusLabel(r.status).toLowerCase()}`
+  const advance = async (o: PharmacyOrder) => {
+    const next = nextOrderStatus(o.status)
+    // Live: the server needs the partner pharmacy to confirm, and the rider to send out.
+    if (LIVE && next === 'confirmed' && !o.pharmacyId) {
+      const partners = await listPharmacies({ page: 1, pageSize: 100, filters: { status: 'active' } }).catch(() => null)
+      return openForm<{ pharmacyCode: string }>({
+        title: `Confirm ${o.id}`,
+        description: 'Choose the partner pharmacy that will pack this order.',
+        fields: [{ name: 'pharmacyCode', label: 'Pharmacy', type: 'select', required: true, full: true, options: (partners?.rows ?? []).map((p) => ({ value: p.id, label: `${p.name}, ${p.city}` })) }],
+        submitLabel: 'Confirm order',
+        onSubmit: async (v) => { await act(() => advanceOrder(o.id, { pharmacyCode: v.pharmacyCode }), moved); refresh() },
+      })
+    }
+    if (LIVE && next === 'out_for_delivery') {
+      return openForm<{ riderName: string; riderMobile: string }>({
+        title: `Send ${o.id} out for delivery`,
+        fields: [
+          { name: 'riderName', label: 'Rider name', required: true },
+          { name: 'riderMobile', label: 'Rider mobile', type: 'tel', required: true, placeholder: '98765 43210' },
+        ],
+        submitLabel: 'Out for delivery',
+        onSubmit: async (v) => { await act(() => advanceOrder(o.id, { riderName: v.riderName, riderMobile: v.riderMobile.replace(/\D/g, '').slice(-10) }), moved); refresh() },
+      })
+    }
+    return fire(() => advanceOrder(o.id), moved, refresh)
+  }
   const verify = (o: PharmacyOrder) => fire(() => verifyPrescription(o.id), 'Prescription verified', refresh)
   const cancel = (o: PharmacyOrder) =>
     confirmAction({ title: `Cancel ${o.id}?`, description: `${rupee(o.total)} will be refunded to ${o.patientName}.`, confirmLabel: 'Cancel order', destructive: true, reason: { label: 'Reason', options: plainOpts(['Patient cancelled', 'Medicine out of stock', 'Prescription not valid', 'Delivery not serviceable']) }, onConfirm: async (reason) => { await act(() => cancelOrder(o.id, reason), 'Order cancelled and refunded'); refresh() } })

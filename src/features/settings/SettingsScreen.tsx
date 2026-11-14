@@ -1,4 +1,5 @@
 'use client'
+import { LIVE } from '@/lib/api/config'
 import { Bell, Building2, FlaskRound, Landmark, Pencil, RotateCcw, ShieldCheck, Stethoscope } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { DataTable, type Column, type FilterDef } from '@/components/data/data-table'
@@ -48,7 +49,7 @@ const SECTIONS: Section[] = [
       { name: 'audioMinutes', label: 'Audio slot (min)', type: 'number', required: true, min: 5, max: 60 },
       { name: 'clinicMinutes', label: 'In-person slot (min)', type: 'number', required: true, min: 5, max: 90 },
     ],
-    rows: (s) => [['Platform fee', rupee(s.platformFee)], ['Free cancellation', `${s.cancellationHours} hours before`], ['Video slot', `${s.videoMinutes} min`], ['Audio slot', `${s.audioMinutes} min`], ['In-person slot', `${s.clinicMinutes} min`]],
+    rows: (s) => [['Platform fee', rupee(s.platformFee)], ['Free cancellation', `${s.cancellationHours} ${s.cancellationHours === 1 ? 'hour' : 'hours'} before`], ['Video slot', `${s.videoMinutes} min`], ['Audio slot', `${s.audioMinutes} min`], ['In-person slot', `${s.clinicMinutes} min`]],
   },
   {
     id: 'finance', title: 'Finance and tax', description: 'Commission, TDS and settlement cycle.', icon: Landmark,
@@ -124,7 +125,7 @@ export function SettingsScreen() {
         <TabsList>
           <TabsTrigger value="config">Configuration</TabsTrigger>
           <TabsTrigger value="audit">Audit log</TabsTrigger>
-          <TabsTrigger value="demo">Demo data</TabsTrigger>
+          {!LIVE ? <TabsTrigger value="demo">Demo data</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="config">
           {data ? (

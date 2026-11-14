@@ -1,7 +1,18 @@
-/**
- * Fixed vocabularies for filters and forms: cities, specialties, categories and
- * staff pick-lists. They are read synchronously because filter definitions are
- * built at module scope; when the backend arrives these become GET /v1/reference,
- * fetched once at startup. Screens import them from here, never from mock-data.
- */
-export { ADMIN_MODULES, CITIES, MEDICINE_CATEGORIES, REVIEWERS, SPECIALTIES, SUPPORT_AGENTS, TEST_CATEGORIES } from '@/mock-data'
+// Live (KDC+ backend) or demo data: see src/lib/api/config.ts.
+import { LIVE } from '@/lib/api/config'
+import * as live from './live/reference.service'
+import * as mock from './mock/reference.service'
+
+/** Vocabularies for filters and forms. The demo's are fixed lists; live ones are loaded after sign-in (AdminShell). */
+interface Reference {
+  ADMIN_MODULES: readonly string[]
+  CITIES: (typeof mock.CITIES)[number][] | typeof mock.CITIES
+  MEDICINE_CATEGORIES: readonly string[]
+  REVIEWERS: readonly string[]
+  SPECIALTIES: readonly { name: string; qual: string; fee: number }[]
+  SUPPORT_AGENTS: readonly string[]
+  TEST_CATEGORIES: readonly string[]
+}
+
+const impl: Reference = LIVE ? live : mock
+export const { ADMIN_MODULES, CITIES, MEDICINE_CATEGORIES, REVIEWERS, SPECIALTIES, SUPPORT_AGENTS, TEST_CATEGORIES } = impl

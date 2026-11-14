@@ -11,6 +11,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
 import { downloadCsv } from '@/lib/csv'
+import { LIVE } from '@/lib/api/config'
+import { api, saveBlob } from '@/lib/api/http'
 import { count, date, percent, rupee, rupeeCompact } from '@/lib/format'
 import { plainOpts } from '@/lib/options'
 import { act } from '@/lib/task'
@@ -28,8 +30,16 @@ export function ReportsScreen() {
   const report = useResource(fetchReport, days)
   const data = report.data
 
-  function exportSummary() {
+  async function exportSummary() {
     if (!data) return
+    if (LIVE) {
+      // The server's file: the same figures plus refunds and net, recorded in the export history.
+      await act(async () => {
+        const f = await api.file('/admin/reports/collections/export', { days })
+        saveBlob(f.blob, f.name ?? `kdc-report-${days}d.csv`)
+      }, 'Report exported').catch(() => undefined)
+      return
+    }
     downloadCsv(`kdc-report-${days}d.csv`, ['Period end', 'Consultations', 'Pharmacy', 'Diagnostics', 'Membership'], data.trend.map((t) => [t.label, t.Consultations, t.Pharmacy, t.Diagnostics, t.Membership]))
     toast.success('Report exported')
   }

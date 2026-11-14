@@ -1,4 +1,5 @@
 'use client'
+import { LIVE } from '@/lib/api/config'
 import { useState } from 'react'
 import { KeyRound, Pencil, Plus, Power, RotateCcw, Save, Send, ShieldCheck, Trash2, UserPlus } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
@@ -62,7 +63,7 @@ export function AdminUsersScreen() {
     { label: 'Edit', icon: Pencil, onSelect: () => form(u) },
     ...(u.status === 'invited' ? [{ label: 'Resend invite', icon: Send, onSelect: () => fire(() => updateAdminUser(u.id, {}), `Invitation resent to ${u.email}`, reload) }] : []),
     u.status === 'disabled' ? { label: 'Enable', icon: Power, onSelect: () => fire(() => setAdminStatus(u.id, 'active'), 'Admin enabled', reload) } : { label: 'Disable', icon: Power, onSelect: () => confirmAction({ title: `Disable ${u.name}?`, description: 'They will lose access immediately.', confirmLabel: 'Disable', destructive: true, onConfirm: async () => { await act(() => setAdminStatus(u.id, 'disabled'), 'Admin disabled'); reload() } }) },
-    { label: 'Remove', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Remove ${u.name}?`, confirmLabel: 'Remove', destructive: true, onConfirm: async () => { await act(() => deleteAdminUser(u.id), 'Admin removed'); reload() } }) },
+    ...(LIVE ? [] : [{ label: 'Remove', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Remove ${u.name}?`, confirmLabel: 'Remove', destructive: true, onConfirm: async () => { await act(() => deleteAdminUser(u.id), 'Admin removed'); reload() } }) }]),
   ]
 
   return (
