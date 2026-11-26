@@ -1,24 +1,31 @@
 'use client'
 import { LIVE } from '@/lib/api/config'
-import { Bell, Building2, FlaskRound, Landmark, Pencil, RotateCcw, ShieldCheck, Stethoscope } from 'lucide-react'
+import { Bell, Building2, ChevronRight, CreditCard, Database, FlaskConical, FlaskRound, HardDrive, Landmark, Mail, MapPin, MessageSquare, Pencil, RotateCcw, ScrollText, ShieldCheck, Smartphone, Stethoscope, ToggleRight, Video, Wallet, type LucideIcon } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { DataTable, type Column, type FilterDef } from '@/components/data/data-table'
-import { ErrorState, KV, PageHeader, Panel } from '@/components/data/primitives'
+import { ErrorState, KV, PageHeader, Panel, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useResource } from '@/hooks/useResource'
 import { dateTime, rupee } from '@/lib/format'
 import { plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
+import { errorText } from '@/lib/api/errors'
+import { toast } from 'sonner'
+import { useState } from 'react'
 import { getSettings, listAudit, resetDemoData, updateSettings } from '@/services/settings.service'
+import { listFeatureFlags, listIntegrations } from '@/services/integrations.service'
+import { getDatabaseStatus, testDatabase, type DatabaseStatus } from '@/services/system.service'
+import { cn } from '@/lib/utils'
 import { useAppStore } from '@/store/app.store'
 import { confirmAction, openForm, type FormField } from '@/store/overlay.store'
-import type { AuditEntry, SystemSettings } from '@/types'
+import type { AuditEntry, Integration, SystemSettings } from '@/types'
 import { PharmacyMoneyPanel } from '../pharmacy-finance/PharmacyMoneyPanel'
 import { FeatureFlagsPanel } from './FeatureFlagsPanel'
 import { IntegrationsPanel } from './IntegrationsPanel'
+import { PROVIDERS, STATUS } from './integrations.meta'
 
 interface Section {
   id: string
@@ -100,11 +107,43 @@ const auditColumns: Column<AuditEntry>[] = [
   { key: 'entity', header: 'Record', hideBelow: 'md', cell: (a) => <span className="tnum text-ink-500">{a.entity}</span>, csv: (a) => a.entity },
 ]
 
+/* ------------------------------------------------------------------ cards */
+
+type CardId = string
+interface CardDef {
+  id: CardId
+  title: string
+  description: string
+  icon: LucideIcon
+  tint: string
+  /** Wider side panel for tables. */
+  wide?: boolean
+}
+
+const INTEGRATION_CARDS: (CardDef & { category: Integration['category'] })[] = [
+  { id: 'payments', category: 'payments', title: 'Payments', description: 'Razorpay and Cashfree: online payments for consultations, medicines, lab tests and subscriptions.', icon: CreditCard, tint: 'from-blue-500 to-indigo-600' },
+  { id: 'video', category: 'video', title: 'Video and audio calls', description: 'LiveKit and VideoSDK.live: the media server for consultations.', icon: Video, tint: 'from-violet-500 to-purple-600' },
+  { id: 'push', category: 'push', title: 'Push notifications', description: 'Firebase Cloud Messaging: alerts on patients’, doctors’ and agents’ phones.', icon: Smartphone, tint: 'from-amber-400 to-orange-500' },
+  { id: 'sms', category: 'sms', title: 'SMS', description: 'MSG91: sign-in codes and text alerts with DLT templates.', icon: MessageSquare, tint: 'from-cyan-500 to-sky-600' },
+  { id: 'email', category: 'email', title: 'Email', description: 'SMTP: receipts, invoices and account emails.', icon: Mail, tint: 'from-fuchsia-500 to-pink-600' },
+  { id: 'maps', category: 'maps', title: 'Maps', description: 'Google Maps: addresses, clinic locations and agent routes.', icon: MapPin, tint: 'from-teal-500 to-emerald-600' },
+  { id: 'storage', category: 'storage', title: 'File storage', description: 'Local disk or S3: prescriptions, lab reports and documents.', icon: HardDrive, tint: 'from-slate-500 to-slate-700' },
+]
+
+const CONFIG_TINTS: Record<string, string> = { general: 'from-blue-500 to-blue-600', booking: 'from-cyan-500 to-cyan-600', finance: 'from-indigo-500 to-indigo-600', security: 'from-violet-500 to-violet-600', notifications: 'from-fuchsia-500 to-fuchsia-600' }
+
+/** ?tab= links from before the cards (e.g. a "payments aren't set up" notice) open the matching card. */
+const LEGACY_TABS: Record<string, CardId> = { integrations: 'payments', features: 'features', audit: 'audit', demo: 'demo', config: '' }
+
 export function SettingsScreen() {
   const router = useRouter()
-  // ?tab=integrations links straight to a tab (e.g. from a "payments aren't set up" notice).
-  const tab = useSearchParams().get('tab') ?? 'config'
+  const params = useSearchParams()
+  const open = params.get('open') ?? LEGACY_TABS[params.get('tab') ?? ''] ?? ''
+  const setOpen = (id: CardId) => router.replace(id ? `/settings?open=${id}` : '/settings', { scroll: false })
   const { data, error, reload } = useResource(getSettings)
+  const integrations = useResource(listIntegrations)
+  const flags = useResource(listFeatureFlags)
+  const db = useResource(getDatabaseStatus)
   const simulateFailure = useAppStore((s) => s.simulateFailure)
   const setSimulateFailure = useAppStore((s) => s.setSimulateFailure)
 
@@ -129,53 +168,231 @@ export function SettingsScreen() {
       },
     })
 
+  const all = integrations.data ?? []
+  const verified = all.filter((i) => i.enabled && i.status === 'valid').length
+  const failing = all.filter((i) => i.status === 'invalid').length
+  const notSet = all.filter((i) => i.status === 'unconfigured').length
+  const flagsOn = flags.data?.filter((f) => f.enabled).length
+
+  const configCards: CardDef[] = SECTIONS.map((sec) => ({ id: sec.id, title: sec.title, description: sec.description, icon: sec.icon, tint: CONFIG_TINTS[sec.id] ?? 'from-brand-500 to-brand-600' }))
+  configCards.push({ id: 'pharmacy-money', title: 'Pharmacy money', description: 'Partner pharmacy returns, substitutions and settlements.', icon: Wallet, tint: 'from-emerald-500 to-teal-600' })
+  const platformCards: CardDef[] = [
+    { id: 'database', title: 'Database', description: 'The MySQL database the server runs on: status and connection test.', icon: Database, tint: 'from-sky-500 to-blue-700' },
+    { id: 'features', title: 'Features', description: 'Switch app features on or off for patients, doctors and agents.', icon: ToggleRight, tint: 'from-lime-500 to-green-600' },
+    { id: 'audit', title: 'Audit log', description: 'Who changed what, and when.', icon: ScrollText, tint: 'from-ink-500 to-ink-700', wide: true },
+    ...(!LIVE ? [{ id: 'demo', title: 'Demo data', description: 'This build has no backend. Data lives in this browser.', icon: FlaskRound, tint: 'from-caution-400 to-caution-600' }] : []),
+  ]
+  const every = [...configCards, ...INTEGRATION_CARDS, ...platformCards]
+  const current = every.find((c) => c.id === open)
+  const section = SECTIONS.find((sec) => sec.id === open)
+  const integ = INTEGRATION_CARDS.find((c) => c.id === open)
+
   return (
     <>
-      <PageHeader title="System settings" description="Platform configuration, integrations, features and the audit trail." />
-      <Tabs value={tab} onValueChange={(v) => router.replace(v === 'config' ? '/settings' : `/settings?tab=${v}`, { scroll: false })}>
-        <TabsList>
-          <TabsTrigger value="config">Configuration</TabsTrigger>
-          <TabsTrigger value="integrations">Integrations</TabsTrigger>
-          <TabsTrigger value="features">Features</TabsTrigger>
-          <TabsTrigger value="audit">Audit log</TabsTrigger>
-          {!LIVE ? <TabsTrigger value="demo">Demo data</TabsTrigger> : null}
-        </TabsList>
-        <TabsContent value="config">
-          {data ? (
-            <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-              {SECTIONS.map((s) => (
-                <Panel key={s.id} title={<span className="flex items-center gap-2"><s.icon className="size-4 text-ink-300" />{s.title}</span>} description={s.description} actions={<Button variant="secondary" size="sm" onClick={() => edit(s, data)} aria-label={`Edit ${s.title}`}><Pencil />Edit</Button>}>
-                  <KV items={s.rows(data)} />
-                </Panel>
-              ))}
+      <PageHeader title="System settings" description="Every platform setting and connection in one place. Open a card for its details, to edit it, or to test the connection." />
+
+      <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+        <StatTile label="Connections verified" value={integrations.data ? `${verified} / ${all.length}` : '—'} hint="Switched on and tested" icon={ShieldCheck} />
+        <StatTile label="Failing tests" value={integrations.data ? String(failing) : '—'} hint={failing ? 'Open the card to see why' : 'None'} icon={FlaskConical} alert={failing > 0} />
+        <StatTile label="Not set up" value={integrations.data ? String(notSet) : '—'} hint="Providers without credentials" icon={Pencil} />
+        <StatTile label="Database" value={db.data ? (db.data.ok ? 'Connected' : 'Down') : LIVE ? '—' : 'Demo'} hint={db.data?.ok ? `${db.data.latencyMs ?? '—'} ms · ${db.data.database}` : db.data?.error ?? 'Status from the server'} icon={Database} alert={db.data ? !db.data.ok : false} />
+      </div>
+
+      <CardGroup title="Platform configuration" description="Business rules, fees, tax, security and channels.">
+        {configCards.map((c) => {
+          const sec = SECTIONS.find((x) => x.id === c.id)
+          const rows = sec && data ? sec.rows(data).slice(0, 2) : []
+          return (
+            <SettingCard key={c.id} card={c} onOpen={() => setOpen(c.id)}>
+              {rows.length ? (
+                <dl className="grid grid-cols-2 gap-2">
+                  {rows.map(([k, v]) => (
+                    <div key={k} className="min-w-0 rounded-[10px] bg-ink-50/70 px-2.5 py-1.5">
+                      <dt className="truncate text-micro text-ink-400">{k}</dt>
+                      <dd className="tnum truncate text-caption font-semibold text-ink-800">{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : <p className="text-caption text-ink-400">Open to view and edit.</p>}
+            </SettingCard>
+          )
+        })}
+      </CardGroup>
+
+      <CardGroup title="Integrations and connections" description="Credentials are encrypted on the server. Each provider has a Test connection.">
+        {INTEGRATION_CARDS.map((c) => {
+          const items = all.filter((i) => i.category === c.category)
+          return (
+            <SettingCard key={c.id} card={c} onOpen={() => setOpen(c.id)}>
+              <ul className="space-y-1.5">
+                {items.length ? items.map((i) => {
+                  const st = STATUS[i.status]
+                  return (
+                    <li key={i.key} className="flex items-center justify-between gap-2 text-caption">
+                      <span className="flex min-w-0 items-center gap-1.5 truncate font-medium text-ink-700">
+                        <span className={cn('size-1.5 shrink-0 rounded-full', i.enabled ? 'bg-vital-500' : 'bg-ink-200')} aria-hidden />
+                        {PROVIDERS[i.key]?.title ?? i.label}
+                      </span>
+                      <StatusBadge label={i.enabled ? st.label : i.status === 'unconfigured' ? st.label : `${st.label} · off`} tone={st.tone} />
+                    </li>
+                  )
+                }) : <li className="text-caption text-ink-400">{integrations.data ? 'No providers' : 'Loading…'}</li>}
+              </ul>
+            </SettingCard>
+          )
+        })}
+      </CardGroup>
+
+      <CardGroup title="Platform" description="Database, app features and the audit trail.">
+        {platformCards.map((c) => (
+          <SettingCard key={c.id} card={c} onOpen={() => setOpen(c.id)}>
+            {c.id === 'database' ? (
+              db.data ? (
+                <div className="flex flex-wrap items-center gap-2 text-caption">
+                  <StatusBadge label={db.data.ok ? 'Connected' : 'Unreachable'} tone={db.data.ok ? 'success' : 'danger'} />
+                  <span className="tnum text-ink-500">{db.data.database} · MySQL {db.data.version ?? '—'}</span>
+                </div>
+              ) : <p className="text-caption text-ink-400">{LIVE ? 'Checking…' : 'Available with the server'}</p>
+            ) : c.id === 'features' ? (
+              <p className="text-caption text-ink-500">{flagsOn !== undefined ? <><span className="font-semibold text-ink-800">{flagsOn}</span> of {flags.data!.length} features on</> : 'Loading…'}</p>
+            ) : (
+              <p className="text-caption text-ink-400">Open to view.</p>
+            )}
+          </SettingCard>
+        ))}
+      </CardGroup>
+
+      <Sheet open={Boolean(current)} onOpenChange={(o) => (!o ? setOpen('') : undefined)}>
+        {current ? (
+          <SheetContent
+            title={<span className="flex items-center gap-2.5"><IconBadge icon={current.icon} tint={current.tint} />{current.title}</span>}
+            description={current.description}
+            className={current.wide ? 'max-w-[960px]' : 'max-w-[720px]'}
+            footer={section && data ? <Button onClick={() => edit(section, data)}><Pencil />Edit {section.title.toLowerCase()}</Button> : undefined}
+          >
+            {section ? (
+              data ? <KV items={section.rows(data)} /> : <Skeleton className="h-40" />
+            ) : integ ? (
+              <IntegrationsPanel category={integ.category} />
+            ) : open === 'pharmacy-money' ? (
               <PharmacyMoneyPanel />
-            </div>
-          ) : error ? <Panel><ErrorState message={error} onRetry={reload} /></Panel> : <Skeleton className="h-96 rounded-card" />}
-        </TabsContent>
-        <TabsContent value="integrations"><IntegrationsPanel /></TabsContent>
-        <TabsContent value="features"><FeatureFlagsPanel /></TabsContent>
-        <TabsContent value="audit">
-          <DataTable fetcher={listAudit} columns={auditColumns} rowKey={(a) => a.id} filters={auditFilters} searchPlaceholder="Search action or record" defaultSort={{ key: 'at', dir: 'desc' }} exportName="kdc-audit-log" emptyTitle="No audit entries" />
-        </TabsContent>
-        <TabsContent value="demo">
-          <Panel title={<span className="flex items-center gap-2"><FlaskRound className="size-4 text-ink-300" />Demo controls</span>} description="This build has no backend. Data lives in this browser.">
-            <div className="flex items-center justify-between gap-4 border-b border-ink-50 py-3">
+            ) : open === 'database' ? (
+              <DatabaseDetail status={db.data ?? null} onChange={db.reload} />
+            ) : open === 'features' ? (
+              <FeatureFlagsPanel />
+            ) : open === 'audit' ? (
+              <DataTable fetcher={listAudit} columns={auditColumns} rowKey={(a) => a.id} filters={auditFilters} searchPlaceholder="Search action or record" defaultSort={{ key: 'at', dir: 'desc' }} exportName="kdc-audit-log" emptyTitle="No audit entries" />
+            ) : open === 'demo' ? (
               <div>
-                <p className="font-medium text-ink-800">Simulate API failures</p>
-                <p className="text-caption text-ink-400">Every service call fails, so you can see the error states.</p>
+                <div className="flex items-center justify-between gap-4 border-b border-ink-50 py-3">
+                  <div>
+                    <p className="font-medium text-ink-800">Simulate API failures</p>
+                    <p className="text-caption text-ink-400">Every service call fails, so you can see the error states.</p>
+                  </div>
+                  <Switch aria-label="Simulate API failures" checked={simulateFailure} onCheckedChange={(v) => { setSimulateFailure(v); fire(async () => v, v ? 'API failures on. Lists will now show their error state.' : 'API failures off', reload) }} />
+                </div>
+                <div className="flex items-center justify-between gap-4 pt-3">
+                  <div>
+                    <p className="font-medium text-ink-800">Reset demo data</p>
+                    <p className="text-caption text-ink-400">Discards every change saved in this browser.</p>
+                  </div>
+                  <Button variant="destructive-soft" onClick={reset}><RotateCcw />Reset data</Button>
+                </div>
               </div>
-              <Switch aria-label="Simulate API failures" checked={simulateFailure} onCheckedChange={(v) => { setSimulateFailure(v); fire(async () => v, v ? 'API failures on. Lists will now show their error state.' : 'API failures off', reload) }} />
-            </div>
-            <div className="flex items-center justify-between gap-4 pt-3">
-              <div>
-                <p className="font-medium text-ink-800">Reset demo data</p>
-                <p className="text-caption text-ink-400">Discards every change saved in this browser.</p>
-              </div>
-              <Button variant="destructive-soft" onClick={reset}><RotateCcw />Reset data</Button>
-            </div>
-          </Panel>
-        </TabsContent>
-      </Tabs>
+            ) : null}
+          </SheetContent>
+        ) : null}
+      </Sheet>
     </>
+  )
+}
+
+function CardGroup({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+  return (
+    <section className="mb-7">
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <h2 className="flex items-center gap-2.5 font-display text-[17px] font-bold text-ink-900">
+          <span className="h-5 w-1 rounded-full bg-linear-to-b from-brand-500 to-violet-500" aria-hidden />
+          {title}
+        </h2>
+        <p className="text-caption text-ink-400">{description}</p>
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{children}</div>
+    </section>
+  )
+}
+
+function IconBadge({ icon: Icon, tint, size = 'sm' }: { icon: LucideIcon; tint: string; size?: 'sm' | 'lg' }) {
+  return (
+    <span className={cn('grid shrink-0 place-items-center bg-linear-to-br text-white shadow-[0_8px_16px_-8px_rgba(7,23,36,0.45)]', tint, size === 'lg' ? 'size-11 rounded-[13px]' : 'size-8 rounded-[10px]')}>
+      <Icon className={size === 'lg' ? 'size-5' : 'size-4'} />
+    </span>
+  )
+}
+
+function SettingCard({ card, onOpen, children }: { card: CardDef; onOpen: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onOpen} className="group flex min-h-[176px] flex-col rounded-[20px] bg-white p-4 text-left shadow-tile transition-all duration-200 hover:-translate-y-0.5 hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600">
+      <div className="flex items-start gap-3">
+        <IconBadge icon={card.icon} tint={card.tint} size="lg" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="truncate font-display text-[15px] font-bold text-ink-900">{card.title}</h3>
+            <ChevronRight className="size-4 shrink-0 text-ink-300 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-600" />
+          </div>
+          <p className="mt-0.5 line-clamp-2 text-caption text-ink-500">{card.description}</p>
+        </div>
+      </div>
+      <div className="mt-auto pt-3">{children}</div>
+    </button>
+  )
+}
+
+/** The database status, read-only, with a connection test. */
+function DatabaseDetail({ status, onChange }: { status: DatabaseStatus | null; onChange: () => void }) {
+  const [running, setRunning] = useState(false)
+  const [result, setResult] = useState<DatabaseStatus | null>(null)
+  const s = result ?? status
+  const run = async () => {
+    setRunning(true)
+    try {
+      const r = await testDatabase()
+      setResult(r)
+      if (r) toast[r.ok ? 'success' : 'error'](r.ok ? `Database connected · ${r.latencyMs} ms` : 'Database unreachable')
+      onChange()
+    } catch (e) {
+      toast.error(errorText(e))
+    } finally {
+      setRunning(false)
+    }
+  }
+  if (!LIVE) return <p className="text-body-sm text-ink-500">The demo build has no server or database.</p>
+  if (!s) return <Skeleton className="h-48" />
+  return (
+    <div className="space-y-4">
+      <div className={cn('flex items-center gap-3 rounded-[16px] px-4 py-3', s.ok ? 'bg-vital-50 text-vital-700' : 'bg-critical-50 text-critical-700')} role="status">
+        <Database className="size-5 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">{s.ok ? 'Connected' : 'Can’t reach the database'}</p>
+          <p className="text-caption opacity-80">{s.ok ? `Answered in ${s.latencyMs} ms · checked ${dateTime(s.checkedAt)}` : s.error}</p>
+        </div>
+        <Button size="sm" onClick={() => void run()} disabled={running}><FlaskConical />{running ? 'Testing…' : 'Test connection'}</Button>
+      </div>
+      <KV
+        items={[
+          ['Host', `${s.host}:${s.port}`],
+          ['Database', s.database],
+          ['User', s.user],
+          ['MySQL version', s.version ?? '—'],
+          ['Tables', s.tables ?? '—'],
+          ['Size', s.sizeMb !== null ? `${s.sizeMb} MB` : '—'],
+          ['Migrations applied', s.migrationsApplied ?? '—'],
+          ['Last migration', s.lastMigrationAt ? dateTime(s.lastMigrationAt) : '—'],
+        ]}
+      />
+      <p className="rounded-[14px] bg-ink-50/70 px-4 py-3 text-caption text-ink-500">
+        The connection is set in the server’s environment (<code className="font-mono">DATABASE_HOST</code>, <code className="font-mono">DATABASE_NAME</code>, … in <code className="font-mono">.env</code>), not here: the server needs the database before it can read any setting, so a wrong value saved here could never be undone from this screen. Change it on the server and restart.
+      </p>
+    </div>
   )
 }

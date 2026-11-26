@@ -21,8 +21,8 @@ import { CATEGORIES, PROVIDERS, STATUS, type ConfigField, type ProviderMeta } fr
 const readFile = (file: File) => file.text()
 const isBlank = (v: unknown) => v === undefined || v === null || String(v).trim() === ''
 
-/** Every payment, call, push, SMS, email, maps and storage provider, configured and tested from here. */
-export function IntegrationsPanel() {
+/** Every payment, call, push, SMS, email, maps and storage provider, configured and tested from here; `category` shows one type only. */
+export function IntegrationsPanel({ category }: { category?: Integration['category'] } = {}) {
   const { data, error, reload } = useResource(listIntegrations)
   const [editing, setEditing] = React.useState<Integration | null>(null)
   const [testing, setTesting] = React.useState<Integration | null>(null)
@@ -48,13 +48,13 @@ export function IntegrationsPanel() {
       <p className="text-body-sm text-ink-500">
         Credentials are encrypted on the server and never shown again after saving; you’ll see only whether each one is set. Changing anything marks the provider as not tested until you test it again. A provider is used only while it is switched on and its test has passed.
       </p>
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
-      {CATEGORIES.map((cat) => {
+      <div className={category ? 'space-y-4' : 'grid grid-cols-1 items-start gap-6 xl:grid-cols-2'}>
+      {CATEGORIES.filter((cat) => !category || cat.id === category).map((cat) => {
         const items = data.filter((i) => i.category === cat.id)
         if (!items.length) return null
         return (
           <section key={cat.id} aria-labelledby={`cat-${cat.id}`}>
-            <div className="mb-2 flex items-center gap-2">
+            <div className={category ? 'sr-only' : 'mb-2 flex items-center gap-2'}>
               <cat.icon className="size-4 text-ink-300" />
               <h3 id={`cat-${cat.id}`} className="font-display text-[15px] font-bold text-ink-900">{cat.title}</h3>
               <span className="hidden truncate text-caption text-ink-400 2xl:inline">{cat.description}</span>

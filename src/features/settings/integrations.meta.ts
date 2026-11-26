@@ -62,6 +62,27 @@ export const PROVIDERS: Record<string, ProviderMeta> = {
       { name: 'webhookSecret', label: 'Webhook secret', hint: 'The secret you typed when adding the webhook in Razorpay (at least 12 characters).' },
     ],
   },
+  'payments.cashfree': {
+    title: 'Cashfree Payments',
+    purpose: 'UPI, cards, net banking and wallets through Cashfree. Checkout still uses Razorpay until the Cashfree integration is built.',
+    docs: 'https://merchant.cashfree.com/merchants/pg/developers/api-keys',
+    config: [
+      { name: 'appId', label: 'App ID (client id)', placeholder: 'TEST1234567890abcdef', hint: 'From Cashfree → Developers → API keys. Use the Test App ID until you go live.' },
+      { name: 'environment', label: 'Environment', placeholder: 'sandbox', hint: 'sandbox (test money) or production (real money).' },
+      { name: 'apiVersion', label: 'API version', placeholder: '2023-08-01', advanced: true },
+    ],
+    secrets: [{ name: 'secretKey', label: 'Secret key', hint: 'Shown once by Cashfree when you generate the key (cfsk_ma_…).' }],
+  },
+  'video.videosdk': {
+    title: 'VideoSDK.live',
+    purpose: 'Video and audio consultations on VideoSDK.live. Consultations still run on LiveKit until the VideoSDK.live integration is built.',
+    docs: 'https://app.videosdk.live/api-keys',
+    config: [
+      { name: 'apiKey', label: 'API key', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', hint: 'From VideoSDK.live → API keys.' },
+      { name: 'apiEndpoint', label: 'API address', kind: 'url', placeholder: 'https://api.videosdk.live', advanced: true },
+    ],
+    secrets: [{ name: 'secret', label: 'Secret', hint: 'Signs the short-lived tokens the apps join calls with. Never leaves the server.' }],
+  },
   'video.livekit': {
     title: 'LiveKit',
     purpose: 'Video and audio consultations. LiveKit Cloud or your own LiveKit server.',
