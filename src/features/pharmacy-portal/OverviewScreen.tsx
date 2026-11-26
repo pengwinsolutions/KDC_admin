@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { useCallback } from 'react'
 import { Banknote, CalendarClock, CalendarX2, CheckCircle2, ClipboardList, PackageCheck, PackageMinus, PackageOpen, ShoppingBag, Truck } from 'lucide-react'
-import { PageHeader, Panel, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
+import { Panel, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
 import { SimpleTable } from '@/components/data/simple-table'
 import { Button } from '@/components/ui/button'
 import { useResource } from '@/hooks/useResource'
@@ -26,7 +26,7 @@ function InventoryAlerts({ fallback }: { fallback: { lowStock: number; expired: 
     : null
   return (
     <>
-      <h2 className="mb-2 text-micro font-semibold tracking-wide text-ink-400 uppercase">Stock alerts</h2>
+      <h2 className="mb-2.5 flex items-center gap-2 text-micro font-bold tracking-[0.08em] text-ink-500 uppercase"><span className="h-3.5 w-1 rounded-full bg-linear-to-b from-brand-500 to-violet-500" aria-hidden />Stock alerts</h2>
       {alerts.error && !fallback ? (
         <p className="mb-4 text-caption text-ink-400">Stock alerts aren’t available: {alerts.error}</p>
       ) : (
@@ -67,7 +67,35 @@ export function PharmacyOverviewScreen({ store: given, actions, children }: { st
 
   return (
     <>
-      <PageHeader title={store?.name ?? 'Overview'} description={[[store?.locality, store?.city].filter(Boolean).join(', ') || null, store?.status && store.status !== 'active' ? `Status: ${store.status}` : null].filter(Boolean).join(' · ') || 'Your store today.'} actions={<>{actions}{caps.viewOrders ? <Button asChild><Link href={href('/orders')}><ClipboardList />All orders</Link></Button> : null}</>} />
+      {/* Welcome banner: the store, where it is, and the three numbers that need someone now. */}
+      <section className="hero-gradient relative mb-5 overflow-hidden rounded-[24px] px-6 py-6 text-white shadow-card sm:px-8">
+        <span className="pointer-events-none absolute -top-16 right-24 size-56 rounded-full bg-white/10 blur-2xl" aria-hidden />
+        <div className="relative flex flex-wrap items-end justify-between gap-6">
+          <div className="min-w-0">
+            <p className="text-caption font-medium text-white/75">{[[store?.locality, store?.city].filter(Boolean).join(', ') || null, store?.status && store.status !== 'active' ? `Status: ${store.status}` : null].filter(Boolean).join(' · ') || 'Your store today'}</p>
+            <h1 className="mt-1 font-display text-[30px] leading-9 font-extrabold tracking-tight">{store?.name ?? 'Overview'}</h1>
+            <p className="mt-1 max-w-xl text-body-sm text-white/80">{session?.name ? `Welcome, ${session.name.split(' ')[0]}. ` : ''}Orders, stock and money for your store, at a glance.</p>
+            <div className="mt-4 flex flex-wrap gap-2 [&_a]:shadow-none [&_button]:shadow-none">
+              {caps.viewOrders ? <Button asChild className="bg-white text-brand-700 hover:bg-white/90"><Link href={href('/orders')}><ClipboardList />All orders</Link></Button> : null}
+              {actions}
+            </div>
+          </div>
+          {caps.dashboard && s ? (
+            <div className="grid w-full grid-cols-3 gap-2.5 sm:w-auto">
+              {[
+                { label: 'Orders today', value: count(s.today.orders) },
+                { label: 'To confirm', value: by('placed') },
+                { label: 'Out for delivery', value: by('out_for_delivery') },
+              ].map((x) => (
+                <div key={x.label} className="min-w-[120px] rounded-[16px] bg-white/10 px-4 py-3 ring-1 ring-white/20 backdrop-blur">
+                  <span className="tnum block font-display text-[24px] leading-8 font-extrabold">{x.value}</span>
+                  <span className="block truncate text-caption text-white/75">{x.label}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </section>
       {!caps.dashboard && !caps.viewStock && !caps.viewOrders && !children ? (
         <Panel>
           <p className="py-6 text-center text-body-sm text-ink-500">Your account can’t see the store’s orders, stock or reports yet. Ask the store’s owner to give you access.</p>
@@ -76,7 +104,7 @@ export function PharmacyOverviewScreen({ store: given, actions, children }: { st
       {caps.dashboard ? (
         <>
           {stats.error ? <p role="alert" className="mb-4 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">{stats.error} <button type="button" className="font-medium underline" onClick={stats.reload}>Try again</button></p> : null}
-          <h2 className="mb-2 text-micro font-semibold tracking-wide text-ink-400 uppercase">Today</h2>
+          <h2 className="mb-2.5 flex items-center gap-2 text-micro font-bold tracking-[0.08em] text-ink-500 uppercase"><span className="h-3.5 w-1 rounded-full bg-linear-to-b from-brand-500 to-violet-500" aria-hidden />Today</h2>
           <StatRow loading={!s && !stats.error} count={3}>
             {s ? (
               <>
@@ -86,7 +114,7 @@ export function PharmacyOverviewScreen({ store: given, actions, children }: { st
               </>
             ) : null}
           </StatRow>
-          <h2 className="mb-2 text-micro font-semibold tracking-wide text-ink-400 uppercase">Open orders</h2>
+          <h2 className="mb-2.5 flex items-center gap-2 text-micro font-bold tracking-[0.08em] text-ink-500 uppercase"><span className="h-3.5 w-1 rounded-full bg-linear-to-b from-brand-500 to-violet-500" aria-hidden />Open orders</h2>
           <StatRow loading={!s && !stats.error}>
             {s ? (
               <>

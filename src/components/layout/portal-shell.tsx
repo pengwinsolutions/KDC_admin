@@ -46,6 +46,8 @@ export interface PortalConfig {
   headerExtra?: ReactNode
   /** The menu's sign-out wording, and a question to confirm it first (the patient portal: "Log out of KDC+?"). */
   signOut?: { label: string; confirm?: { title: string; body: string } }
+  /** Dark navy sidebar, as in the Admin console (the Partner portal). */
+  dark?: boolean
 }
 
 const allowed = (item: PortalNavItem, s: Session | null, permissions: readonly string[] | null | undefined) => {
@@ -63,7 +65,7 @@ function activeItem(config: PortalConfig, pathname: string) {
     .sort((a, b) => b.href.length - a.href.length)[0]
 }
 
-function PortalNav({ config, onNavigate }: { config: PortalConfig; onNavigate?: () => void }) {
+function PortalNav({ config, onNavigate, dark }: { config: PortalConfig; onNavigate?: () => void; dark?: boolean }) {
   const pathname = usePathname()
   const session = useSessionStore((s) => s.session)
   const active = activeItem(config, pathname)?.href
@@ -72,14 +74,14 @@ function PortalNav({ config, onNavigate }: { config: PortalConfig; onNavigate?: 
     <nav aria-label="Primary" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-2.5 pb-4">
       {groups.map((g) => (
         <div key={g.group} className="mt-3 first:mt-1">
-          <div className="px-2.5 pb-1 text-micro font-semibold tracking-wide text-ink-300 uppercase">{g.group}</div>
+          <div className={cn('px-2.5 pb-1.5 text-[10.5px] font-bold tracking-[0.1em] uppercase', dark ? 'text-ink-400/80' : 'text-ink-300')}>{g.group}</div>
           <ul className="space-y-px">
             {g.items.map((item) => {
               const isActive = item.href === active
               return (
                 <li key={item.href}>
-                  <Link href={item.href} onClick={onNavigate} aria-current={isActive ? 'page' : undefined} className={cn('flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-body-sm font-medium transition-colors', isActive ? 'bg-brand-50 text-brand-700' : 'text-ink-500 hover:bg-ink-50 hover:text-ink-800')}>
-                    <item.icon className="size-[17px] shrink-0" />
+                  <Link href={item.href} onClick={onNavigate} aria-current={isActive ? 'page' : undefined} className={cn('flex h-9 items-center gap-2.5 rounded-[11px] px-2.5 text-body-sm font-medium transition-all', dark ? (isActive ? 'bg-linear-to-r from-brand-600 to-brand-500 text-white shadow-cta' : 'text-ink-300 hover:bg-white/[0.06] hover:text-white') : isActive ? 'bg-brand-50 text-brand-700' : 'text-ink-500 hover:bg-ink-50 hover:text-ink-800')}>
+                    <item.icon className={cn('size-[17px] shrink-0', dark && !isActive && 'text-ink-400')} />
                     <span className="truncate">{item.label}</span>
                   </Link>
                 </li>
@@ -112,7 +114,7 @@ function PortalTopbar({ config }: { config: PortalConfig }) {
   }
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-ink-50 bg-white/95 px-3 backdrop-blur print:hidden lg:px-6">
+    <header className={cn('sticky top-0 z-30 flex shrink-0 items-center gap-2 px-3 print:hidden lg:px-6', config.dark ? 'h-16 border-b border-ink-100/60 bg-white/80 backdrop-blur-xl' : 'h-14 border-b border-ink-50 bg-white/95 backdrop-blur')}>
       <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
         <Menu />
       </Button>
@@ -240,13 +242,27 @@ export function PortalShell({ config, children }: { config: PortalConfig; childr
 
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-[232px] shrink-0 flex-col border-r border-ink-50 bg-white print:hidden lg:flex">
-        <div className="flex h-14 shrink-0 items-baseline gap-2 pt-5 pl-5">
-          <Logo />
-          <span className="text-caption font-medium text-ink-400">{config.label}</span>
-        </div>
-        <PortalNav config={config} />
-      </aside>
+      {config.dark ? (
+        <aside className="sidebar-dark sticky top-0 hidden h-dvh w-[248px] shrink-0 flex-col print:hidden lg:flex">
+          <div className="flex h-16 shrink-0 items-center gap-2.5 px-4">
+            <span className="grid h-10 shrink-0 place-items-center rounded-[12px] bg-white px-3 shadow-[0_6px_16px_-6px_rgba(0,0,0,0.5)]"><Logo /></span>
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate text-[13px] font-bold text-white">{config.label}</span>
+              <span className="block text-[11px] text-ink-400">Partner portal</span>
+            </span>
+          </div>
+          <div className="mx-4 mb-1 h-px bg-white/10" />
+          <PortalNav config={config} dark />
+        </aside>
+      ) : (
+        <aside className="sticky top-0 hidden h-dvh w-[232px] shrink-0 flex-col border-r border-ink-50 bg-white print:hidden lg:flex">
+          <div className="flex h-14 shrink-0 items-baseline gap-2 pt-5 pl-5">
+            <Logo />
+            <span className="text-caption font-medium text-ink-400">{config.label}</span>
+          </div>
+          <PortalNav config={config} />
+        </aside>
+      )}
       <div className="flex min-w-0 flex-1 flex-col">
         <PortalTopbar config={config} />
         <main className="mx-auto w-full max-w-[1400px] flex-1 p-3 sm:p-4 lg:p-6 print:p-0">

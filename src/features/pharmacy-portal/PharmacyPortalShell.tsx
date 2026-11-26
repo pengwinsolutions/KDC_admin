@@ -11,6 +11,7 @@ import { HeaderStatusPill } from './settings/store-status'
 
 const CONFIG: PortalConfig = {
   kind: 'pharmacy',
+  dark: true,
   label: 'Pharmacy',
   nav: [
     { group: 'Store', items: [
