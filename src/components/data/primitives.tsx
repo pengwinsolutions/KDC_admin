@@ -67,10 +67,10 @@ export function PersonCell({ name, sub, gold }: { name: string; sub?: string; go
 
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="font-display text-title-lg text-ink-900">{title}</h1>
-        {description ? <p className="mt-0.5 text-body-sm text-ink-500">{description}</p> : null}
+        <h1 className="font-display text-[28px] leading-9 font-extrabold tracking-tight text-ink-900">{title}</h1>
+        {description ? <p className="mt-1 max-w-3xl text-body-sm text-ink-500">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
@@ -79,30 +79,40 @@ export function PageHeader({ title, description, actions }: { title: string; des
 
 export function Panel({ title, description, actions, className, children, flush }: { title?: React.ReactNode; description?: string; actions?: React.ReactNode; className?: string; children?: React.ReactNode; flush?: boolean }) {
   return (
-    <section className={cn('rounded-card bg-white shadow-tile', className)}>
+    <section className={cn('rounded-[20px] bg-white shadow-tile', className)}>
       {title || actions ? (
-        <header className="flex flex-wrap items-start justify-between gap-2 px-5 pt-4 pb-1">
-          <div className="min-w-0">
-            {title ? <h2 className="font-display text-[15px] leading-5 font-bold text-ink-900">{title}</h2> : null}
-            {description ? <p className="text-caption text-ink-400">{description}</p> : null}
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-50 px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {title ? <span className="h-5 w-1 shrink-0 rounded-full bg-linear-to-b from-brand-500 to-violet-500" aria-hidden /> : null}
+            <div className="min-w-0">
+              {title ? <h2 className="font-display text-[15px] leading-5 font-bold text-ink-900">{title}</h2> : null}
+              {description ? <p className="text-caption text-ink-400">{description}</p> : null}
+            </div>
           </div>
           {actions}
         </header>
       ) : null}
-      <div className={flush ? '' : 'px-5 pt-3 pb-5'}>{children}</div>
+      <div className={flush ? '' : 'px-5 pt-4 pb-5'}>{children}</div>
     </section>
   )
 }
 
 export function StatTile({ label, value, hint, icon: Icon, gold, alert }: { label: string; value: React.ReactNode; hint?: React.ReactNode; icon?: React.ComponentType<{ className?: string }>; gold?: boolean; alert?: boolean }) {
+  // Colours are in globals.css: each tile in a row takes the next accent (.stat-tile, .stat-gold).
   return (
-    <div className={cn('rounded-tile bg-white p-4 shadow-tile', gold && 'bg-gold-50 ring-1 ring-gold-200')}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-caption font-medium text-ink-500">{label}</span>
-        {Icon ? <Icon className={cn('size-4 shrink-0', gold ? 'text-gold-600' : 'text-ink-300')} /> : null}
+    <div className={cn('stat-tile group relative overflow-hidden rounded-[18px] bg-white p-4 shadow-tile transition-all duration-200 hover:-translate-y-0.5 hover:shadow-card', gold && 'stat-gold bg-gold-50/60 ring-1 ring-gold-200')}>
+      <span className="stat-bar absolute inset-x-0 top-0 h-[3px]" aria-hidden />
+      <span className="stat-glow pointer-events-none absolute -top-10 -right-10 size-32 opacity-[0.16] transition-opacity group-hover:opacity-25" aria-hidden />
+      <div className="relative flex items-start justify-between gap-3">
+        <span className="min-w-0 pt-0.5 text-caption font-semibold text-ink-500">{label}</span>
+        {Icon ? (
+          <span className="stat-icon grid size-10 shrink-0 place-items-center rounded-[12px] text-white">
+            <Icon className="size-[18px]" />
+          </span>
+        ) : null}
       </div>
-      <div className={cn('tnum mt-1.5 font-display text-[26px] leading-8 font-bold', alert ? 'text-critical-700' : 'text-ink-900')}>{value}</div>
-      {hint ? <div className="tnum mt-0.5 truncate text-caption text-ink-400">{hint}</div> : null}
+      <div className={cn('tnum relative -mt-1 font-display text-[28px] leading-9 font-extrabold tracking-tight', alert ? 'text-critical-700' : 'text-ink-900')}>{value}</div>
+      {hint ? <div className="tnum relative mt-1 truncate text-caption text-ink-400">{hint}</div> : null}
     </div>
   )
 }
@@ -111,7 +121,7 @@ export function StatRow({ children, loading, count = 4 }: { children?: React.Rea
   const cols = count >= 5 ? 'sm:grid-cols-3 xl:grid-cols-5' : count === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2 xl:grid-cols-4'
   return (
     <div className={cn('mb-4 grid grid-cols-2 gap-3', cols)}>
-      {loading ? Array.from({ length: count }, (_, i) => <div key={i} className="h-[100px] rounded-tile bg-white shadow-tile" />) : children}
+      {loading ? Array.from({ length: count }, (_, i) => <div key={i} className="h-[112px] animate-pulse rounded-[18px] bg-white shadow-tile" />) : children}
     </div>
   )
 }

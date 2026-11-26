@@ -60,12 +60,20 @@ export function StreamArea({ data, height = 260 }: { data: Record<string, string
       <div style={{ height }}>
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 600, height }}>
           <AreaChart data={data} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
-            <CartesianGrid vertical={false} stroke="#EDF2F7" />
+            <defs>
+              {series.map((key) => (
+                <linearGradient key={key} id={`fill-${key}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={STREAM_COLORS[key]} stopOpacity={0.35} />
+                  <stop offset="100%" stopColor={STREAM_COLORS[key]} stopOpacity={0.02} />
+                </linearGradient>
+              ))}
+            </defs>
+            <CartesianGrid vertical={false} stroke="#EDF2F7" strokeDasharray="4 4" />
             <XAxis dataKey="label" tick={axis} axisLine={false} tickLine={false} minTickGap={34} />
             <YAxis tick={axis} axisLine={false} tickLine={false} tickFormatter={rupeeCompact} width={52} />
             <Tooltip content={<ChartTooltip format={rupee} />} cursor={{ stroke: '#BBC8D5', strokeWidth: 1 }} />
             {series.map((key) => (
-              <Area key={key} dataKey={key} name={streamLabel(key)} stackId="1" type="monotone" stroke={STREAM_COLORS[key]} strokeWidth={2} fill={STREAM_COLORS[key]} fillOpacity={0.14} dot={false} activeDot={{ r: 4, stroke: '#fff', strokeWidth: 2 }} isAnimationActive={false} />
+              <Area key={key} dataKey={key} name={streamLabel(key)} stackId="1" type="monotone" stroke={STREAM_COLORS[key]} strokeWidth={2.5} fill={`url(#fill-${key})`} dot={false} activeDot={{ r: 4, stroke: '#fff', strokeWidth: 2 }} isAnimationActive={false} />
             ))}
           </AreaChart>
         </ResponsiveContainer>
@@ -81,10 +89,16 @@ export function RankedBars({ data, format = count, height, color = '#0068C8' }: 
     <div style={{ height: h }}>
       <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 400, height: h }}>
         <BarChart data={data} layout="vertical" margin={{ top: 0, right: 56, bottom: 0, left: 0 }} barCategoryGap={9}>
+          <defs>
+            <linearGradient id={`bar-${color.slice(1)}`} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor={color} stopOpacity={0.75} />
+              <stop offset="100%" stopColor={color} stopOpacity={1} />
+            </linearGradient>
+          </defs>
           <XAxis type="number" hide />
           <YAxis type="category" dataKey="name" width={136} tick={{ ...axis, fill: '#425D77' }} axisLine={false} tickLine={false} />
           <Tooltip content={<ChartTooltip format={format} />} cursor={{ fill: '#EDF2F7' }} />
-          <Bar dataKey="value" name="Value" fill={color} radius={[0, 4, 4, 0]} maxBarSize={18} isAnimationActive={false} label={{ position: 'right', fontSize: 11, fill: '#425D77', formatter: (v: unknown) => format(Number(v)) }} />
+          <Bar dataKey="value" name="Value" fill={`url(#bar-${color.slice(1)})`} radius={[0, 8, 8, 0]} maxBarSize={20} background={{ fill: '#F3F6FA', radius: 8 }} isAnimationActive={false} label={{ position: 'right', fontSize: 11, fill: '#425D77', formatter: (v: unknown) => format(Number(v)) }} />
         </BarChart>
       </ResponsiveContainer>
     </div>

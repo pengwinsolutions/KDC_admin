@@ -180,7 +180,7 @@ export function DataTable<T>({ fetcher, columns: allColumns, rowKey, filters, se
   }
 
   return (
-    <section className="rounded-card bg-white shadow-tile">
+    <section className="rounded-[20px] bg-white shadow-tile">
       <div className="flex flex-wrap items-center gap-2 p-3">
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-300" />
@@ -289,9 +289,9 @@ export function DataTable<T>({ fetcher, columns: allColumns, rowKey, filters, se
               {columns.map((c) => {
                 const active = list.sort?.key === c.key
                 return (
-                  <th key={c.key} aria-sort={active ? (list.sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={cn('border-y border-ink-50 bg-ink-50/60 px-3 py-2 text-caption font-medium whitespace-nowrap text-ink-500 first:pl-5 last:pr-5', c.align === 'right' && 'text-right', c.hideBelow && HIDE[c.hideBelow])}>
+                  <th key={c.key} aria-sort={active ? (list.sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={cn('border-y border-ink-50 bg-ink-50/70 px-3 py-2.5 text-[11px] font-semibold tracking-[0.06em] whitespace-nowrap text-ink-400 uppercase first:pl-5 last:pr-5', c.align === 'right' && 'text-right', c.hideBelow && HIDE[c.hideBelow])}>
                     {c.sortable ? (
-                      <button type="button" onClick={() => list.toggleSort(c.key)} className={cn('inline-flex items-center gap-1 hover:text-ink-800', active && 'text-brand-700', c.align === 'right' && 'flex-row-reverse')}>
+                      <button type="button" onClick={() => list.toggleSort(c.key)} className={cn('inline-flex items-center gap-1 font-semibold tracking-[0.06em] uppercase hover:text-ink-800', active && 'text-brand-700', c.align === 'right' && 'flex-row-reverse')}>
                         {c.header}
                         {active ? list.sort!.dir === 'asc' ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" /> : <ArrowUpDown className="size-3 opacity-40" />}
                       </button>

@@ -53,7 +53,7 @@ export function Topbar() {
   }
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-ink-50 bg-white/95 px-3 backdrop-blur lg:px-6">
+    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b border-ink-100/60 bg-white/80 px-3 backdrop-blur-xl lg:px-6">
       <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu" onClick={() => setMobileOpen(true)}>
         <Menu />
       </Button>
@@ -66,10 +66,10 @@ export function Topbar() {
           ) : null}
         </div>
       </div>
-      <Button variant="secondary" size="sm" className="hidden sm:inline-flex" onClick={() => setJump(true)}>
+      <Button variant="secondary" size="sm" className="hidden w-60 justify-start rounded-full bg-ink-50/70 text-ink-400 shadow-none ring-1 ring-ink-100 hover:bg-white sm:inline-flex" onClick={() => setJump(true)}>
         <Search />
-        Jump to…
-        <kbd className="ml-1 rounded bg-ink-50 px-1 text-micro text-ink-400">⌘K</kbd>
+        Search modules…
+        <kbd className="ml-auto rounded-md bg-white px-1.5 text-micro text-ink-400 ring-1 ring-ink-100">⌘K</kbd>
       </Button>
       <Button variant="ghost" size="icon" className="relative" aria-label={`Notifications, ${counts?.notifications ?? 0} unread`} asChild>
         <Link href="/notifications">
