@@ -28,19 +28,26 @@ export type KpiTone = 'default' | 'alert' | 'warn' | 'good'
 export function Kpi({ label, value, hint, delta, deltaLabel, upIsGood = true, tone = 'default', href, icon: Icon }: { label: string; value: React.ReactNode; hint?: React.ReactNode; delta?: number | null; deltaLabel?: string; upIsGood?: boolean; tone?: KpiTone; href?: string; icon?: React.ComponentType<{ className?: string }> }) {
   const body = (
     <>
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-caption font-medium text-ink-500">{label}</span>
-        {Icon ? <Icon className={cn('size-4 shrink-0', tone === 'alert' ? 'text-critical-500' : tone === 'warn' ? 'text-caution-500' : 'text-ink-300')} aria-hidden /> : null}
+      <span className="stat-bar absolute inset-x-0 top-0 h-[3px]" aria-hidden />
+      <span className="stat-glow pointer-events-none absolute -top-10 -right-10 size-28 opacity-[0.14] transition-opacity group-hover:opacity-25" aria-hidden />
+      <div className="relative flex items-start justify-between gap-2">
+        <span className="min-w-0 pt-0.5 text-caption font-semibold text-ink-500">{label}</span>
+        {Icon ? (
+          <span className="stat-icon grid size-9 shrink-0 place-items-center rounded-[11px] text-white" aria-hidden>
+            <Icon className="size-4" />
+          </span>
+        ) : null}
       </div>
-      <div className={cn('tnum mt-1 font-display text-[22px] leading-7 font-bold', tone === 'alert' ? 'text-critical-700' : tone === 'warn' ? 'text-caution-700' : tone === 'good' ? 'text-vital-700' : 'text-ink-900')}>{value}</div>
-      <div className="mt-0.5 flex min-h-4 flex-wrap items-center gap-x-1.5 text-caption text-ink-400">
+      <div className={cn('tnum relative -mt-1 font-display text-[24px] leading-8 font-extrabold tracking-tight', tone === 'alert' ? 'text-critical-700' : tone === 'warn' ? 'text-caution-700' : tone === 'good' ? 'text-vital-700' : 'text-ink-900')}>{value}</div>
+      <div className="relative mt-0.5 flex min-h-4 flex-wrap items-center gap-x-1.5 text-caption text-ink-400">
         {delta !== undefined ? <Delta value={delta} upIsGood={upIsGood} /> : null}
         {deltaLabel ? <span className="truncate">{deltaLabel}</span> : null}
         {hint ? <span className="tnum truncate">{hint}</span> : null}
       </div>
     </>
   )
-  const cls = cn('block min-w-0 rounded-tile bg-white px-4 py-3 shadow-tile', tone === 'alert' && 'ring-1 ring-critical-100', tone === 'warn' && 'ring-1 ring-caution-100', href && 'transition-shadow hover:shadow-lift focus-visible:outline-2 focus-visible:outline-brand-600')
+  // Colours come from .stat-tile in globals.css (each tile in a row takes the next accent); tone still marks alerts and warnings.
+  const cls = cn('stat-tile group relative block min-w-0 overflow-hidden rounded-[18px] bg-white px-4 py-3.5 shadow-tile transition-all duration-200 hover:-translate-y-0.5 hover:shadow-card', tone === 'alert' && 'ring-1 ring-critical-200', tone === 'warn' && 'ring-1 ring-caution-200', href && 'focus-visible:outline-2 focus-visible:outline-brand-600')
   return href ? (
     <Link href={href} className={cls}>
       {body}
@@ -67,8 +74,8 @@ export function Delta({ value, upIsGood = true }: { value: number | null; upIsGo
 export function KpiStrip({ children, cols = 4, loading, className }: { children?: React.ReactNode; cols?: 3 | 4 | 5 | 6; loading?: boolean; className?: string }) {
   const grid = { 3: 'sm:grid-cols-3', 4: 'sm:grid-cols-2 lg:grid-cols-4', 5: 'sm:grid-cols-3 xl:grid-cols-5', 6: 'sm:grid-cols-3 xl:grid-cols-6' }[cols]
   return (
-    <div className={cn('mb-3 grid grid-cols-2 gap-2.5', grid, className)} aria-busy={loading || undefined}>
-      {loading ? Array.from({ length: cols }, (_, i) => <div key={i} className="h-[86px] animate-pulse rounded-tile bg-white shadow-tile" />) : children}
+    <div className={cn('mb-4 grid grid-cols-2 gap-3', grid, className)} aria-busy={loading || undefined}>
+      {loading ? Array.from({ length: cols }, (_, i) => <div key={i} className="h-[100px] animate-pulse rounded-[18px] bg-white shadow-tile" />) : children}
     </div>
   )
 }
@@ -77,7 +84,7 @@ export function KpiStrip({ children, cols = 4, loading, className }: { children?
 export function CountTabs<K extends string>({ tabs, value, onChange, label }: { tabs: { key: K; label: string; count?: number | null; tone?: 'alert' | 'warn' }[]; value: K; onChange: (k: K) => void; label: string }) {
   return (
     <div className="scrollbar-thin -mx-3 mb-3 overflow-x-auto px-3 sm:mx-0 sm:px-0">
-      <div role="tablist" aria-label={label} className="flex min-w-max gap-1 border-b border-ink-100">
+      <div role="tablist" aria-label={label} className="flex w-fit min-w-max gap-1 rounded-[14px] bg-ink-50/80 p-1 ring-1 ring-ink-100/70">
         {tabs.map((t) => {
           const active = t.key === value
           return (
@@ -87,7 +94,7 @@ export function CountTabs<K extends string>({ tabs, value, onChange, label }: { 
               role="tab"
               aria-selected={active}
               onClick={() => onChange(t.key)}
-              className={cn('-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-body-sm font-medium whitespace-nowrap transition-colors', active ? 'border-brand-600 text-brand-700' : 'border-transparent text-ink-500 hover:text-ink-800')}
+              className={cn('inline-flex items-center gap-1.5 rounded-[10px] px-3.5 py-1.5 text-body-sm font-medium whitespace-nowrap transition-all', active ? 'bg-white font-semibold text-brand-700 shadow-tile' : 'text-ink-500 hover:text-ink-800')}
             >
               {t.label}
               {t.count !== undefined && t.count !== null ? (
@@ -106,7 +113,7 @@ export function CountChips({ chips, label }: { chips: { label: string; href: str
   return (
     <nav aria-label={label} className="mb-3 flex flex-wrap gap-1.5">
       {chips.map((c) => (
-        <Link key={c.label} href={c.href} scroll={false} aria-current={c.active ? 'true' : undefined} className={cn('inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-caption font-medium ring-1 ring-inset transition-colors', c.active ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-ink-600 ring-ink-100 hover:bg-ink-50')}>
+        <Link key={c.label} href={c.href} scroll={false} aria-current={c.active ? 'true' : undefined} className={cn('inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-caption font-medium ring-1 ring-inset transition-colors', c.active ? 'bg-linear-to-r from-brand-600 to-violet-600 text-white shadow-cta ring-transparent' : 'bg-white text-ink-600 ring-ink-100 hover:bg-ink-50')}>
           {c.label}
           {c.count !== undefined && c.count !== null ? <span className={cn('tnum rounded-full px-1.5 text-micro leading-4 font-semibold', c.active ? 'bg-white/20 text-white' : c.count && c.tone === 'alert' ? 'bg-critical-50 text-critical-700' : c.count && c.tone === 'warn' ? 'bg-caution-50 text-caution-700' : 'bg-ink-50 text-ink-500')}>{count(c.count)}</span> : null}
         </Link>

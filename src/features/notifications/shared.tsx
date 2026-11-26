@@ -34,12 +34,12 @@ export function NotificationsNav() {
   if (visible.length < 2) return null
   return (
     <nav aria-label="Notifications" className="scrollbar-thin -mx-3 mb-4 overflow-x-auto px-3 sm:mx-0 sm:px-0">
-      <ul className="flex min-w-max gap-1 border-b border-ink-50">
+      <ul className="flex w-fit min-w-max gap-1 rounded-[14px] bg-white p-1 shadow-tile">
         {visible.map((s) => {
           const active = 'exact' in s && s.exact ? pathname === s.href : pathname === s.href || pathname.startsWith(s.href + '/')
           return (
             <li key={s.href}>
-              <Link href={s.href} aria-current={active ? 'page' : undefined} className={cn('-mb-px inline-flex h-9 items-center border-b-2 px-3 text-body-sm font-medium whitespace-nowrap transition-colors', active ? 'border-brand-600 text-brand-700' : 'border-transparent text-ink-500 hover:text-ink-800')}>
+              <Link href={s.href} aria-current={active ? 'page' : undefined} className={cn('inline-flex h-9 items-center rounded-[10px] px-3.5 text-body-sm font-medium whitespace-nowrap transition-all', active ? 'bg-linear-to-r from-brand-600 to-violet-600 font-semibold text-white shadow-cta' : 'text-ink-500 hover:bg-ink-50 hover:text-ink-800')}>
                 {s.label}
               </Link>
             </li>

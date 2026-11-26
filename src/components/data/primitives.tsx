@@ -171,10 +171,10 @@ export function SectionTitle({ children, className }: { children: React.ReactNod
 export function EmptyState({ title = 'Nothing here yet', body, action }: { title?: string; body?: string; action?: React.ReactNode }) {
   return (
     <div className="flex flex-col items-center px-6 py-14 text-center">
-      <div className="mb-3 grid size-11 place-items-center rounded-tile bg-ink-50 text-ink-300">
-        <Inbox className="size-5" />
+      <div className="mb-3 grid size-14 place-items-center rounded-full bg-linear-to-br from-brand-50 to-violet-100 text-brand-500 ring-8 ring-brand-50/50">
+        <Inbox className="size-6" />
       </div>
-      <p className="font-medium text-ink-700">{title}</p>
+      <p className="font-semibold text-ink-800">{title}</p>
       {body ? <p className="mt-0.5 max-w-sm text-body-sm text-ink-400">{body}</p> : null}
       {action ? <div className="mt-3">{action}</div> : null}
     </div>
