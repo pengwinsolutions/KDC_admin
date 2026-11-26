@@ -148,6 +148,22 @@ export function KV({ items, className }: { items: [string, React.ReactNode][]; c
   )
 }
 
+/** A detail-page section: a soft card with a coloured icon badge (tint is a Tailwind gradient, e.g. "from-blue-500 to-blue-600"). */
+export function InfoCard({ icon: Icon, title, tint = 'from-brand-500 to-brand-600', actions, className, children }: { icon: React.ComponentType<{ className?: string }>; title: React.ReactNode; tint?: string; actions?: React.ReactNode; className?: string; children: React.ReactNode }) {
+  return (
+    <section className={cn('min-w-0 rounded-[16px] bg-ink-50/40 p-4 ring-1 ring-ink-100/80', className)}>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2.5 text-body-sm font-bold text-ink-900">
+          <span className={cn('grid size-7 shrink-0 place-items-center rounded-[9px] bg-linear-to-br text-white', tint)}><Icon className="size-3.5" /></span>
+          {title}
+        </h3>
+        {actions}
+      </div>
+      {children}
+    </section>
+  )
+}
+
 export function SectionTitle({ children, className }: { children: React.ReactNode; className?: string }) {
   return <h3 className={cn('mb-2 mt-5 text-micro font-semibold tracking-wide text-ink-400 uppercase first:mt-0', className)}>{children}</h3>
 }

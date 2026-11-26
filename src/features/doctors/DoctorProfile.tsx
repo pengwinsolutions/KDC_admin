@@ -2,9 +2,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { ArrowLeft, Ban, CalendarOff, Copy, FileText, History, Pencil, Pin, PinOff, RotateCcw, ShieldCheck, Star, StickyNote, Wallet } from 'lucide-react'
+import { ArrowLeft, Award, Ban, CalendarClock, CalendarOff, Copy, FileText, History, IndianRupee, MapPin, Pencil, Pin, PinOff, RotateCcw, ShieldCheck, Star, StickyNote, Timer, TrendingUp, UserRound, UserX, Video, Wallet } from 'lucide-react'
 import { DataTable, type Column } from '@/components/data/data-table'
-import { Avatar, EmptyState, ErrorState, KV, Panel, SectionTitle, StatTile, StatusBadge } from '@/components/data/primitives'
+import { Avatar, EmptyState, ErrorState, InfoCard, KV, Panel, SectionTitle, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/input'
@@ -84,10 +84,11 @@ export function DoctorProfile({ id }: { id: string }) {
   return (
     <>
       <BackLink />
-      <section className="mb-3 rounded-card bg-white p-4 shadow-tile sm:p-5">
-        <div className="flex flex-wrap items-start gap-4">
-          <Avatar name={d.name} size="lg" />
-          <div className="min-w-0 flex-1">
+      <section className="mb-4 overflow-hidden rounded-[22px] bg-white shadow-tile">
+        <div className="hero-gradient h-20" aria-hidden />
+        <div className="flex flex-wrap items-start gap-4 px-5 pb-5 sm:px-6">
+          <span className="-mt-9 rounded-full bg-white p-1 shadow-card"><Avatar name={d.name} size="lg" /></span>
+          <div className="min-w-0 flex-1 pt-3">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate font-display text-title-md text-ink-900">{d.name}</h1>
               <DoctorStatusBadge d={d} />
@@ -105,7 +106,7 @@ export function DoctorProfile({ id }: { id: string }) {
             </p>
             {d.statusReason && d.status !== 'active' ? <p className={cn('mt-2 rounded-chip px-3 py-2 text-caption', d.status === 'suspended' ? 'bg-critical-50 text-critical-700' : 'bg-ink-50 text-ink-600')}>{humanize(d.status)}: {d.statusReason}</p> : null}
           </div>
-          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <div className="flex w-full flex-wrap gap-2 pt-3 sm:w-auto">
             {canEdit ? (
               <Button variant="secondary" size="sm" asChild>
                 <Link href={editHref(d)}><Pencil />Edit</Link>
@@ -132,19 +133,19 @@ export function DoctorProfile({ id }: { id: string }) {
         </div>
       </section>
 
-      <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-        <StatTile label="Consults (30 days)" value={count(d.consults30d)} hint={`${count(d.consults)} all time`} />
-        <StatTile label="Rating" value={d.reviews ? d.rating.toFixed(2) : '—'} hint={d.reviews ? `${count(d.reviews)} reviews` : 'No reviews yet'} alert={d.reviews > 0 && d.rating < 3.5} />
-        <StatTile label="No-show rate (90 days)" value={pct(d.noShowRate90d)} hint={`30d ${pct(d.noShowRate30d)} · cancelled ${pct(d.cancellationRate90d)}`} alert={(d.noShowRate30d ?? 0) >= 10 && (d.noShowRate30d ?? 0) > (d.noShowRate90d ?? 0)} />
+      <div className="mb-4 grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
+        <StatTile label="Consults (30 days)" value={count(d.consults30d)} hint={`${count(d.consults)} all time`} icon={Video} />
+        <StatTile label="Rating" value={d.reviews ? d.rating.toFixed(2) : '—'} hint={d.reviews ? `${count(d.reviews)} reviews` : 'No reviews yet'} alert={d.reviews > 0 && d.rating < 3.5} icon={Star} />
+        <StatTile label="No-show rate (90 days)" value={pct(d.noShowRate90d)} hint={`30d ${pct(d.noShowRate30d)} · cancelled ${pct(d.cancellationRate90d)}`} alert={(d.noShowRate30d ?? 0) >= 10 && (d.noShowRate30d ?? 0) > (d.noShowRate90d ?? 0)} icon={UserX} />
         {d.earnings30d ? (
           <>
-            <StatTile label="Earnings (30 days)" value={rupee(d.earnings30d.net)} hint={`Gross ${rupee(d.earnings30d.gross)} · before TDS`} />
-            <StatTile label="Pending payout" value={rupee(d.pendingPayout ?? 0)} hint="Earned, not yet paid out" />
+            <StatTile label="Earnings (30 days)" value={rupee(d.earnings30d.net)} hint={`Gross ${rupee(d.earnings30d.gross)} · before TDS`} icon={IndianRupee} />
+            <StatTile label="Pending payout" value={rupee(d.pendingPayout ?? 0)} hint="Earned, not yet paid out" icon={Wallet} />
           </>
         ) : (
           <>
-            <StatTile label="Next free slot" value={<span className="text-[20px]">{d.nextSlotAt ? slotLabel(d.nextSlotAt) : '—'}</span>} hint={d.nextSlotAt ? 'In the next 7 days' : 'None in the next 7 days'} />
-            <StatTile label="Last active" value={<span className="text-[20px]">{relative(d.lastActiveAt)}</span>} hint={d.lastActiveAt ? dateTime(d.lastActiveAt) : 'Never'} />
+            <StatTile label="Next free slot" value={<span className="text-[20px]">{d.nextSlotAt ? slotLabel(d.nextSlotAt) : '—'}</span>} hint={d.nextSlotAt ? 'In the next 7 days' : 'None in the next 7 days'} icon={CalendarClock} />
+            <StatTile label="Last active" value={<span className="text-[20px]">{relative(d.lastActiveAt)}</span>} hint={d.lastActiveAt ? dateTime(d.lastActiveAt) : 'Never'} icon={Timer} />
           </>
         )}
       </div>
@@ -188,10 +189,9 @@ const notOffered = <span className="text-ink-400">Not offered</span>
 function Overview({ d }: { d: DoctorDetail }) {
   const perf = useResource(useCallback(() => getDoctorPerformance(d.id), [d.id]), d.id)
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-      <div className="min-w-0 space-y-5">
-        <section>
-          <SectionTitle className="mt-0">Profile</SectionTitle>
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="min-w-0 space-y-4">
+        <InfoCard icon={UserRound} title="Profile" tint="from-blue-500 to-blue-600">
           <KV
             items={[
               ['Doctor code', d.code],
@@ -203,9 +203,8 @@ function Overview({ d }: { d: DoctorDetail }) {
             ]}
           />
           {d.about ? <p className="mt-3 text-body-sm text-ink-600">{d.about}</p> : null}
-        </section>
-        <section>
-          <SectionTitle>Credentials</SectionTitle>
+        </InfoCard>
+        <InfoCard icon={Award} title="Credentials" tint="from-violet-500 to-violet-600">
           <KV
             items={[
               ['Qualification', d.qualification || '—'],
@@ -215,9 +214,8 @@ function Overview({ d }: { d: DoctorDetail }) {
               ['Experience', d.experience !== null ? `${d.experience} years` : '—'],
             ]}
           />
-        </section>
-        <section>
-          <SectionTitle>Contact and clinic</SectionTitle>
+        </InfoCard>
+        <InfoCard icon={MapPin} title="Contact and clinic" tint="from-cyan-500 to-cyan-600">
           <KV
             items={[
               ['Mobile', d.mobile || '—'],
@@ -228,14 +226,13 @@ function Overview({ d }: { d: DoctorDetail }) {
               ['Clinic phone', d.clinic.phone || '—'],
             ]}
           />
-        </section>
+        </InfoCard>
       </div>
-      <div className="min-w-0 space-y-5">
-        <section>
-          <SectionTitle className="mt-0">Fees by consultation type</SectionTitle>
+      <div className="min-w-0 space-y-4">
+        <InfoCard icon={IndianRupee} title="Fees by consultation type" tint="from-indigo-500 to-indigo-600">
           <ul className="grid grid-cols-3 gap-2">
             {MODES.map((m) => (
-              <li key={m} className={cn('rounded-tile border p-3', d.fees[m] === null ? 'border-dashed border-ink-100' : 'border-ink-100')}>
+              <li key={m} className={cn('rounded-tile border bg-white p-3', d.fees[m] === null ? 'border-dashed border-ink-100' : 'border-ink-100')}>
                 <div className="text-caption text-ink-500">{MODE_LABEL[m]}</div>
                 <div className="tnum mt-0.5 font-display text-title-sm text-ink-900">{d.fees[m] === null ? notOffered : rupee(d.fees[m]!)}</div>
               </li>
@@ -243,9 +240,8 @@ function Overview({ d }: { d: DoctorDetail }) {
           </ul>
           <KV className="mt-3" items={[['Commission', <Commission key="c" c={d.commission} />], ['Free follow-up', d.freeFollowUp ? 'Yes' : 'No'], ['Slot length', `${d.slotMinutes} min`]]} />
           <p className="mt-2 text-caption text-ink-400">Doctors choose which consultation types they offer in the app. Fee and commission changes apply to new bookings only.</p>
-        </section>
-        <section>
-          <SectionTitle>Performance</SectionTitle>
+        </InfoCard>
+        <InfoCard icon={TrendingUp} title="Performance" tint="from-fuchsia-500 to-fuchsia-600">
           {perf.error ? <ErrorState message={perf.error} onRetry={perf.reload} /> : !perf.data ? <Skeleton className="h-40" /> : (
             <>
               <PerformanceTable w30={perf.data.windows.d30} w90={perf.data.windows.d90} />
@@ -261,7 +257,7 @@ function Overview({ d }: { d: DoctorDetail }) {
               </div>
             </>
           )}
-        </section>
+        </InfoCard>
       </div>
     </div>
   )

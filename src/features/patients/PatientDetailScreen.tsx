@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Activity as ActivityIcon, AlertTriangle, ArrowLeft, Ban, Bell, ChevronRight, Copy, Crown, ExternalLink, FileText, FlaskConical, History, MapPin, Pencil, Pill, Pin, PinOff, RotateCcw, ShieldCheck, Smartphone, StickyNote, UserRound, Users, Video, Wallet } from 'lucide-react'
-import { EmptyState, ErrorState, KV, Panel, SectionTitle, StatTile, StatusBadge } from '@/components/data/primitives'
+import { EmptyState, ErrorState, InfoCard, KV, Panel, SectionTitle, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/input'
@@ -356,18 +356,6 @@ function Overview({ p }: { p: PatientDetail }) {
   )
 }
 
-/** An Overview section: a soft card with a coloured icon badge. */
-function InfoCard({ icon: Icon, title, tint, children }: { icon: React.ComponentType<{ className?: string }>; title: string; tint: string; children: React.ReactNode }) {
-  return (
-    <section className="rounded-[16px] bg-ink-50/40 p-4 ring-1 ring-ink-100/80">
-      <h3 className="mb-3 flex items-center gap-2.5 text-body-sm font-bold text-ink-900">
-        <span className={`grid size-7 place-items-center rounded-[9px] bg-linear-to-br text-white ${tint}`}><Icon className="size-3.5" /></span>
-        {title}
-      </h3>
-      {children}
-    </section>
-  )
-}
 
 function Membership({ p, activity }: { p: PatientDetail; activity: { planName: string; status: string; discount: number; pricePaid: number; startedAt: string; renewsAt: string; saved?: Record<string, number> } | null }) {
   const m = p.membership
