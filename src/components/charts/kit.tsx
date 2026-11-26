@@ -54,6 +54,8 @@ export function Legend({ items }: { items: { name: string; color: string }[] }) 
 /** Stacked revenue by stream over time. */
 export function StreamArea({ data, height = 260 }: { data: Record<string, string | number>[]; height?: number }) {
   const series = Object.keys(STREAM_COLORS)
+  // Only streams with money are drawn: an empty stream stacked on top would trace the others' outline in its colour.
+  const drawn = series.filter((key) => data.some((d) => Number(d[key] ?? 0) > 0))
   return (
     <>
       <Legend items={series.map((name) => ({ name: streamLabel(name), color: STREAM_COLORS[name] }))} />
@@ -61,7 +63,7 @@ export function StreamArea({ data, height = 260 }: { data: Record<string, string
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 600, height }}>
           <AreaChart data={data} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
             <defs>
-              {series.map((key) => (
+              {drawn.map((key) => (
                 <linearGradient key={key} id={`fill-${key}`} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={STREAM_COLORS[key]} stopOpacity={0.35} />
                   <stop offset="100%" stopColor={STREAM_COLORS[key]} stopOpacity={0.02} />
@@ -72,7 +74,7 @@ export function StreamArea({ data, height = 260 }: { data: Record<string, string
             <XAxis dataKey="label" tick={axis} axisLine={false} tickLine={false} minTickGap={34} />
             <YAxis tick={axis} axisLine={false} tickLine={false} tickFormatter={rupeeCompact} width={52} />
             <Tooltip content={<ChartTooltip format={rupee} />} cursor={{ stroke: '#BBC8D5', strokeWidth: 1 }} />
-            {series.map((key) => (
+            {drawn.map((key) => (
               <Area key={key} dataKey={key} name={streamLabel(key)} stackId="1" type="monotone" stroke={STREAM_COLORS[key]} strokeWidth={2.5} fill={`url(#fill-${key})`} dot={false} activeDot={{ r: 4, stroke: '#fff', strokeWidth: 2 }} isAnimationActive={false} />
             ))}
           </AreaChart>

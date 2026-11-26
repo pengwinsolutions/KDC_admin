@@ -2,6 +2,7 @@
 import Link from 'next/link'
 import { ArrowDownRight, ArrowUpRight, BarChart3, CalendarDays, ClipboardCheck, Crown, HandCoins, Headphones, IndianRupee, Stethoscope, Users, Video } from 'lucide-react'
 import { RankedBars, StreamArea } from '@/components/charts/kit'
+import { TodayAndMoney } from './DashboardDetails'
 import { ErrorState, Panel, StatTile, StatusBadge, EmptyState } from '@/components/data/primitives'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
@@ -50,6 +51,7 @@ export function DashboardScreen() {
         <StatTile label="Open tickets" value={count(k.openTickets)} hint={`${count(k.urgentTickets)} marked urgent`} icon={Headphones} />
         <StatTile label="Payouts due" value={rupeeCompact(k.payoutDue)} hint={`${count(k.payoutDueCount)} doctors`} icon={HandCoins} />
       </div>
+      <TodayAndMoney series={data.series} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Panel title="Collections by stream" description="Daily, last 30 days" className="xl:col-span-2">
           <StreamArea data={data.series} height={416} />
