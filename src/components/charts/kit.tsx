@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { rupee, rupeeCompact, count } from '@/lib/format'
 
 /**
@@ -103,6 +103,46 @@ export function RankedBars({ data, format = count, height, color = '#0068C8' }: 
           <Bar dataKey="value" name="Value" fill={`url(#bar-${color.slice(1)})`} radius={[0, 8, 8, 0]} maxBarSize={20} background={{ fill: '#F3F6FA', radius: 8 }} isAnimationActive={false} label={{ position: 'right', fontSize: 11, fill: '#425D77', formatter: (v: unknown) => format(Number(v)) }} />
         </BarChart>
       </ResponsiveContainer>
+    </div>
+  )
+}
+
+/**
+ * Donut with a figure in the middle and a legend with each slice's share.
+ * Empty data draws a grey ring and says so.
+ */
+export function Donut({ data, center, centerLabel, size = 148, format = count, stacked }: { data: { name: string; value: number; color: string }[]; center: string; centerLabel: string; size?: number; format?: Formatter; stacked?: boolean }) {
+  const shown = data.filter((d) => d.value > 0)
+  const total = shown.reduce((s, d) => s + d.value, 0)
+  const ring = Math.round(size * 0.13)
+  return (
+    <div className={stacked ? 'flex flex-col items-center gap-4' : 'flex flex-wrap items-center gap-5'}>
+      <div className="relative shrink-0" style={{ width: size, height: size }}>
+        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: size, height: size }}>
+          <PieChart>
+            <Pie data={shown.length ? shown : [{ name: 'None', value: 1, color: '#EDF2F7' }]} dataKey="value" innerRadius={size / 2 - ring - 6} outerRadius={size / 2 - 2} paddingAngle={shown.length > 1 ? 3 : 0} cornerRadius={shown.length > 1 ? 4 : 0} stroke="none" isAnimationActive={false}>
+              {(shown.length ? shown : [{ name: 'None', color: '#EDF2F7' }]).map((d) => <Cell key={d.name} fill={d.color} />)}
+            </Pie>
+            {shown.length ? <Tooltip content={<ChartTooltip format={format} />} /> : null}
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
+          <div>
+            <div className="tnum font-display text-[19px] leading-6 font-extrabold text-ink-900">{center}</div>
+            <div className="text-micro text-ink-400">{centerLabel}</div>
+          </div>
+        </div>
+      </div>
+      <ul className={stacked ? 'w-full space-y-2' : 'min-w-[150px] flex-1 space-y-2'}>
+        {data.map((d) => (
+          <li key={d.name} className="flex items-center gap-2 text-caption">
+            <span className="size-2.5 shrink-0 rounded-full" style={{ background: d.color }} />
+            <span className="truncate text-ink-500">{d.name}</span>
+            <span className="tnum ml-auto font-semibold text-ink-800">{format(d.value)}</span>
+            <span className="tnum w-10 text-right text-ink-400">{total ? `${Math.round((d.value / total) * 100)}%` : '—'}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

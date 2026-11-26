@@ -1,10 +1,10 @@
 'use client'
 import { useCallback, useState } from 'react'
-import { CalendarClock, Download, Trash2 } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, Ban, CalendarCheck, CalendarClock, Crown, Download, IndianRupee, Medal, Stethoscope, Trash2, Undo2, UserPlus, Video, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
-import { RankedBars, StreamArea, streamLabel } from '@/components/charts/kit'
+import { Donut, RankedBars, STREAM_COLORS, StreamArea, streamLabel } from '@/components/charts/kit'
 import { DataTable, type Column, type FilterDef } from '@/components/data/data-table'
-import { ErrorState, PageHeader, Panel, StatRow, StatTile } from '@/components/data/primitives'
+import { Avatar, EmptyState, ErrorState, PageHeader, Panel, StatTile } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -15,6 +15,7 @@ import { LIVE } from '@/lib/api/config'
 import { api, saveBlob } from '@/lib/api/http'
 import { count, date, percent, rupee, rupeeCompact } from '@/lib/format'
 import { plainOpts } from '@/lib/options'
+import { cn } from '@/lib/utils'
 import { act } from '@/lib/task'
 import { deleteScheduledReport, getReport, listScheduledReports, scheduleReport } from '@/services/reports.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
@@ -71,43 +72,130 @@ export function ReportsScreen() {
         <Button variant="secondary" onClick={exportSummary} disabled={!data}><Download />Export CSV</Button>
         <Button onClick={schedule}><CalendarClock />Schedule report</Button>
       </>} />
-      {report.error ? <Panel><ErrorState message={report.error} onRetry={report.reload} /></Panel> : (
-        <>
-          <StatRow loading={!data} count={5}>
-            {data ? (
-              <>
-                <StatTile label="Collections" value={rupeeCompact(data.totals.revenue)} />
-                <StatTile label="Consultations completed" value={count(data.totals.consults)} />
-                <StatTile label="Cancellation rate" value={percent(data.totals.cancelRate, 1)} hint={`No-show ${percent(data.totals.noShowRate, 1)}`} />
-                <StatTile label="New patients" value={count(data.totals.newPatients)} />
-                <StatTile label="New subscribers" value={count(data.totals.newMembers)} gold />
-              </>
-            ) : null}
-          </StatRow>
-          <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
-            <Panel title="Collections by stream" description="Paid transactions" className="xl:col-span-2">
-              {data ? <StreamArea data={data.trend} height={280} /> : <Skeleton className="h-72" />}
-            </Panel>
-            <Panel title="Total by stream">{data ? <RankedBars data={data.stream.map((s) => ({ ...s, name: streamLabel(s.name) }))} format={rupeeCompact} height={328} /> : <Skeleton className="h-40" />}</Panel>
-            <Panel title="Fees by specialty" description="Completed consultations" className="xl:col-span-2">
-              {data ? <RankedBars data={data.bySpecialty} format={rupeeCompact} /> : <Skeleton className="h-72" />}
-            </Panel>
-            <Panel title="Most-booked tests">{data ? <RankedBars data={data.topTests} height={416} /> : <Skeleton className="h-40" />}</Panel>
-          </div>
-          <Panel title="Top doctors" description="By fees earned in this period" flush className="mt-3">
-            {data ? (
-              <div className="scrollbar-thin overflow-x-auto pb-2">
-                <table className="tnum w-full min-w-[520px] text-body-sm">
-                  <thead><tr className="text-caption text-ink-400"><th className="px-5 py-2 text-left font-medium">Doctor</th><th className="px-3 py-2 text-left font-medium">Specialty</th><th className="px-3 py-2 text-right font-medium">Consults</th><th className="px-5 py-2 text-right font-medium">Fees</th></tr></thead>
-                  <tbody>{data.topDoctors.map((d) => <tr key={d.name} className="border-t border-ink-50"><td className="px-5 py-2 font-medium text-ink-800">{d.name}</td><td className="px-3 py-2 text-ink-500">{d.specialty}</td><td className="px-3 py-2 text-right">{count(d.consults)}</td><td className="px-5 py-2 text-right">{rupee(d.gross)}</td></tr>)}</tbody>
-                </table>
-              </div>
-            ) : <Skeleton className="m-5 h-40" />}
-          </Panel>
-        </>
+      {report.error ? <Panel><ErrorState message={report.error} onRetry={report.reload} /></Panel> : !data ? <ReportSkeleton /> : (
+        <ReportBody data={data} days={Number(days)} />
       )}
-      <h2 className="mt-5 mb-2 font-display text-[15px] font-bold text-ink-900">Scheduled reports</h2>
+      <h2 className="mt-6 mb-2.5 flex items-center gap-2.5 font-display text-[17px] font-bold text-ink-900">
+        <span className="h-5 w-1 rounded-full bg-linear-to-b from-brand-500 to-violet-500" aria-hidden />
+        Scheduled reports
+      </h2>
       <DataTable fetcher={listScheduledReports} columns={scheduleColumns} rowKey={(r) => r.id} filters={scheduleFilters} searchPlaceholder="Search scheduled reports" reloadSignal={signal} pageSize={10} emptyTitle="No scheduled reports" actions={(r) => [{ label: 'Remove', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Remove ${r.name}?`, confirmLabel: 'Remove', destructive: true, onConfirm: async () => { await act(() => deleteScheduledReport(r.id), 'Schedule removed'); reload() } }) }]} />
     </>
+  )
+}
+
+type ReportData = Awaited<ReturnType<typeof getReport>>
+/** Live reports also carry refunds, net, bookings and the previous period (the demo dataset doesn't). */
+type LiveExtras = { totals: { refunds?: number; net?: number; booked?: number }; previous?: { revenue: number; consults: number } }
+
+function Delta({ now, before, days }: { now: number; before?: number; days: number }) {
+  if (before === undefined) return null
+  if (!before) return <span className="text-ink-400">{now ? `new vs previous ${days} days` : `none in the previous ${days} days`}</span>
+  const d = ((now - before) / before) * 100
+  const up = d >= 0
+  const Icon = up ? ArrowUpRight : ArrowDownRight
+  return (
+    <span className="inline-flex items-center gap-0.5 font-semibold text-ink-600">
+      <Icon className="size-3.5" />
+      {percent(Math.abs(d), 1)} <span className="font-normal text-ink-400">vs previous {days} days</span>
+    </span>
+  )
+}
+
+function ReportBody({ data, days }: { data: ReportData; days: number }) {
+  const x = data as ReportData & LiveExtras
+  const t = x.totals
+  const prev = x.previous
+  const mix = data.stream.map((st) => ({ name: streamLabel(st.name), value: st.value, color: STREAM_COLORS[st.name] ?? '#90A4B6' }))
+  const topGross = data.topDoctors[0]?.gross ?? 0
+  return (
+    <>
+      <div className="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4">
+        <StatTile label="Collections" value={rupeeCompact(t.revenue)} hint={<Delta now={t.revenue} before={prev?.revenue} days={days} />} icon={IndianRupee} />
+        {t.net !== undefined ? <StatTile label="Net after refunds" value={rupeeCompact(t.net)} hint={t.refunds !== undefined ? `${rupee(t.refunds)} refunded` : undefined} icon={Wallet} /> : null}
+        <StatTile label="Consultations completed" value={count(t.consults)} hint={<Delta now={t.consults} before={prev?.consults} days={days} />} icon={Video} />
+        {t.booked !== undefined ? <StatTile label="Consultations booked" value={count(t.booked)} hint={t.booked ? `${percent((t.consults / t.booked) * 100, 0)} completed` : 'No bookings'} icon={CalendarCheck} /> : null}
+        <StatTile label="Cancellation rate" value={percent(t.cancelRate, 1)} hint={`No-show ${percent(t.noShowRate, 1)}`} icon={Ban} />
+        {t.refunds !== undefined ? <StatTile label="Refunds" value={rupeeCompact(t.refunds)} hint={t.revenue ? `${percent((t.refunds / t.revenue) * 100, 0)} of collections` : undefined} icon={Undo2} /> : null}
+        <StatTile label="New patients" value={count(t.newPatients)} hint={`In the last ${days} days`} icon={UserPlus} />
+        <StatTile label="New subscribers" value={count(t.newMembers)} hint="KDC+ Plus" icon={Crown} gold />
+      </div>
+
+      <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <Panel title="Collections by stream" description={`Paid transactions, last ${days} days`} className="xl:col-span-2">
+          <StreamArea data={data.trend} height={300} />
+        </Panel>
+        <Panel title="Revenue mix" description="Share of collections by stream">
+          <Donut data={mix} center={rupeeCompact(t.revenue)} centerLabel="collected" format={rupeeCompact} size={140} stacked />
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <Figure label="Cancelled" value={percent(t.cancelRate, 1)} bar={t.cancelRate} color="#90a4b6" />
+            <Figure label="No-show" value={percent(t.noShowRate, 1)} bar={t.noShowRate} color="#d99c2b" />
+          </div>
+        </Panel>
+      </div>
+
+      <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <Panel title="Fees by specialty" description="Completed consultations">
+          {data.bySpecialty.length ? <RankedBars data={data.bySpecialty} format={rupeeCompact} /> : <EmptyState title="No completed consultations" body={`Nothing in the last ${days} days.`} />}
+        </Panel>
+        <Panel title="Most-booked tests" description="Diagnostics bookings">
+          {data.topTests.length ? <RankedBars data={data.topTests} color="#7c3aed" /> : <EmptyState title="No tests booked" body={`Nothing in the last ${days} days.`} />}
+        </Panel>
+      </div>
+
+      <Panel title="Top doctors" description="By fees earned in this period" flush>
+        {data.topDoctors.length ? (
+          <ol className="divide-y divide-ink-50">
+            {data.topDoctors.map((d, i) => (
+              <li key={d.name} className="flex items-center gap-4 px-5 py-3">
+                <Rank n={i + 1} />
+                <Avatar name={d.name} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-semibold text-ink-900">{d.name}</div>
+                  <div className="flex items-center gap-1 truncate text-caption text-ink-400"><Stethoscope className="size-3" />{d.specialty}</div>
+                </div>
+                <div className="hidden w-48 sm:block">
+                  <div className="h-2 overflow-hidden rounded-full bg-ink-50">
+                    <span className="block h-full rounded-full bg-linear-to-r from-brand-400 to-violet-500" style={{ width: `${topGross ? (d.gross / topGross) * 100 : 0}%` }} />
+                  </div>
+                </div>
+                <div className="tnum w-20 text-right text-body-sm text-ink-500">{count(d.consults)} <span className="text-caption text-ink-400">{d.consults === 1 ? 'consult' : 'consults'}</span></div>
+                <div className="tnum w-24 text-right font-display text-[16px] font-bold text-ink-900">{rupee(d.gross)}</div>
+              </li>
+            ))}
+          </ol>
+        ) : <EmptyState title="No fees earned yet" body={`No completed consultations in the last ${days} days.`} />}
+      </Panel>
+    </>
+  )
+}
+
+function Rank({ n }: { n: number }) {
+  const medal = n === 1 ? 'from-amber-300 to-yellow-500 text-amber-950' : n === 2 ? 'from-slate-200 to-slate-400 text-slate-800' : n === 3 ? 'from-orange-300 to-amber-600 text-orange-950' : ''
+  return (
+    <span className={cn('grid size-8 shrink-0 place-items-center rounded-full text-caption font-bold', medal ? `bg-linear-to-br ${medal} shadow-tile` : 'bg-ink-50 text-ink-500')}>
+      {n <= 3 ? <Medal className="size-4" /> : n}
+    </span>
+  )
+}
+
+function Figure({ label, value, bar, color }: { label: string; value: string; bar: number; color: string }) {
+  return (
+    <div className="rounded-[14px] bg-ink-50/60 px-3 py-2.5">
+      <div className="text-micro text-ink-400">{label}</div>
+      <div className="tnum font-display text-[17px] leading-6 font-bold text-ink-900">{value}</div>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white">
+        <span className="block h-full rounded-full" style={{ width: `${Math.min(100, bar)}%`, background: color }} />
+      </div>
+    </div>
+  )
+}
+
+function ReportSkeleton() {
+  return (
+    <div aria-busy>
+      <div className="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-[112px] rounded-[18px]" />)}</div>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3"><Skeleton className="h-[380px] rounded-[20px] xl:col-span-2" /><Skeleton className="h-[380px] rounded-[20px]" /></div>
+    </div>
   )
 }
