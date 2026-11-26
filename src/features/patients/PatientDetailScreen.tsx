@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { AlertTriangle, ArrowLeft, Ban, Bell, ChevronRight, Copy, Crown, ExternalLink, FileText, History, MapPin, Pencil, Pin, PinOff, RotateCcw, ShieldCheck, Smartphone, StickyNote } from 'lucide-react'
+import { Activity as ActivityIcon, AlertTriangle, ArrowLeft, Ban, Bell, ChevronRight, Copy, Crown, ExternalLink, FileText, FlaskConical, History, MapPin, Pencil, Pill, Pin, PinOff, RotateCcw, ShieldCheck, Smartphone, StickyNote, UserRound, Users, Video, Wallet } from 'lucide-react'
 import { EmptyState, ErrorState, KV, Panel, SectionTitle, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -101,10 +101,11 @@ export function PatientDetailScreen({ id }: { id: string }) {
     <>
       <BackLink />
       {/* Header card */}
-      <section className="mb-3 rounded-card bg-white p-4 shadow-tile sm:p-5">
-        <div className="flex flex-wrap items-start gap-4">
-          <PatientAvatar name={p.name} member={p.isMember} size="lg" />
-          <div className="min-w-0 flex-1">
+      <section className="mb-4 overflow-hidden rounded-[22px] bg-white shadow-tile">
+        <div className={p.isMember ? 'h-20 bg-linear-to-r from-amber-300 via-yellow-400 to-amber-500' : 'hero-gradient h-20'} aria-hidden />
+        <div className="flex flex-wrap items-start gap-4 px-5 pb-5 sm:px-6">
+          <span className="-mt-9 rounded-full bg-white p-1 shadow-card"><PatientAvatar name={p.name} member={p.isMember} size="lg" /></span>
+          <div className="min-w-0 flex-1 pt-3">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate font-display text-title-md text-ink-900">{p.name}</h1>
               <StatusBadge status={p.status} />
@@ -130,7 +131,7 @@ export function PatientDetailScreen({ id }: { id: string }) {
             ) : null}
             {p.status === 'suspended' && p.suspendReason ? <p className="mt-2 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">Suspended: {p.suspendReason}</p> : null}
           </div>
-          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <div className="flex w-full flex-wrap gap-2 pt-3 sm:w-auto">
             {canEdit ? (
               <Button variant="secondary" size="sm" asChild>
                 <Link href={editHref(p)}><Pencil />Edit</Link>
@@ -150,12 +151,12 @@ export function PatientDetailScreen({ id }: { id: string }) {
       </section>
 
       {/* KPI tiles */}
-      <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-        <StatTile label="Consults" value={count(p.consults)} hint={`${count(p.appointmentCount ?? 0)} appointments in all`} />
-        <StatTile label="Pharmacy orders" value={count(p.orderCount ?? a?.orders.length ?? 0)} />
-        <StatTile label="Lab bookings" value={count(p.labBookingCount ?? a?.bookings.length ?? 0)} />
-        <StatTile label="Lifetime value" value={rupee(p.lifetimeValue ?? 0)} hint="Paid minus refunds" gold={p.isMember} />
-        <StatTile label="Last activity" value={<span className="text-[20px]">{relative(p.lastActivityAt)}</span>} hint={p.lastActivityAt ? dateTime(p.lastActivityAt) : 'No activity yet'} />
+      <div className="mb-4 grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
+        <StatTile label="Consults" value={count(p.consults)} hint={`${count(p.appointmentCount ?? 0)} appointments in all`} icon={Video} />
+        <StatTile label="Pharmacy orders" value={count(p.orderCount ?? a?.orders.length ?? 0)} icon={Pill} />
+        <StatTile label="Lab bookings" value={count(p.labBookingCount ?? a?.bookings.length ?? 0)} icon={FlaskConical} />
+        <StatTile label="Lifetime value" value={rupee(p.lifetimeValue ?? 0)} hint="Paid minus refunds" gold={p.isMember} icon={Wallet} />
+        <StatTile label="Last activity" value={<span className="text-[20px]">{relative(p.lastActivityAt)}</span>} hint={p.lastActivityAt ? dateTime(p.lastActivityAt) : 'No activity yet'} icon={ActivityIcon} />
       </div>
 
       <Panel>
@@ -286,10 +287,9 @@ function Overview({ p }: { p: PatientDetail }) {
   const family = p.medical.filter((m) => !m.isSelf)
   const list = (items: string[], empty: string) => (items.length ? items.join(', ') : <span className="text-ink-400">{empty}</span>)
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-      <div className="space-y-5">
-        <section>
-          <SectionTitle className="mt-0">Profile</SectionTitle>
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="space-y-4">
+        <InfoCard icon={UserRound} title="Profile" tint="from-blue-500 to-blue-600">
           <KV
             items={[
               ['Patient code', p.code ?? p.id],
@@ -302,9 +302,8 @@ function Overview({ p }: { p: PatientDetail }) {
               ['Family members', count(p.familyCount ?? family.length)],
             ]}
           />
-        </section>
-        <section>
-          <SectionTitle><span className="inline-flex items-center gap-1.5"><Smartphone className="size-4 text-ink-400" />Sign-in and devices</span></SectionTitle>
+        </InfoCard>
+        <InfoCard icon={Smartphone} title="Sign-in and devices" tint="from-violet-500 to-violet-600">
           {p.access ? (
             <KV
               items={[
@@ -317,11 +316,10 @@ function Overview({ p }: { p: PatientDetail }) {
               ]}
             />
           ) : <p className="text-body-sm text-ink-500">Not available.</p>}
-        </section>
+        </InfoCard>
       </div>
-      <div className="space-y-5">
-        <section>
-          <SectionTitle className="mt-0"><span className="inline-flex items-center gap-1.5"><ShieldCheck className="size-4 text-ink-400" />Medical information</span></SectionTitle>
+      <div className="space-y-4">
+        <InfoCard icon={ShieldCheck} title="Medical information" tint="from-cyan-500 to-cyan-600">
           {self ? (
             <KV
               items={[
@@ -335,10 +333,9 @@ function Overview({ p }: { p: PatientDetail }) {
               ]}
             />
           ) : <p className="text-body-sm text-ink-500">The patient hasn’t finished their profile in the app.</p>}
-          <p className="mt-2 text-caption text-ink-400">Entered by the patient in the app; read-only here.</p>
-        </section>
-        <section>
-          <SectionTitle>Family</SectionTitle>
+          <p className="mt-3 text-caption text-ink-400">Entered by the patient in the app; read-only here.</p>
+        </InfoCard>
+        <InfoCard icon={Users} title="Family" tint="from-fuchsia-500 to-fuchsia-600">
           {family.length ? (
             <ul className="divide-y divide-ink-50">
               {family.map((f) => (
@@ -353,9 +350,22 @@ function Overview({ p }: { p: PatientDetail }) {
               ))}
             </ul>
           ) : <p className="text-body-sm text-ink-500">No family members added.</p>}
-        </section>
+        </InfoCard>
       </div>
     </div>
+  )
+}
+
+/** An Overview section: a soft card with a coloured icon badge. */
+function InfoCard({ icon: Icon, title, tint, children }: { icon: React.ComponentType<{ className?: string }>; title: string; tint: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-[16px] bg-ink-50/40 p-4 ring-1 ring-ink-100/80">
+      <h3 className="mb-3 flex items-center gap-2.5 text-body-sm font-bold text-ink-900">
+        <span className={`grid size-7 place-items-center rounded-[9px] bg-linear-to-br text-white ${tint}`}><Icon className="size-3.5" /></span>
+        {title}
+      </h3>
+      {children}
+    </section>
   )
 }
 

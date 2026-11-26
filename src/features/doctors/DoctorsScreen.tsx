@@ -339,7 +339,7 @@ export function DoctorsScreen() {
               aria-selected={active}
               title={v.hint}
               onClick={() => pickView(v.key)}
-              className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-chip px-3 py-1.5 text-body-sm font-medium whitespace-nowrap transition-colors', active ? 'bg-brand-600 text-white' : 'text-ink-600 hover:bg-ink-50')}
+              className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-chip px-3 py-1.5 text-body-sm font-medium whitespace-nowrap transition-colors', active ? 'bg-linear-to-r from-brand-600 to-violet-600 text-white shadow-cta' : 'text-ink-600 hover:bg-ink-50')}
             >
               {Icon ? <Icon className="size-3.5" /> : null}
               {v.label}

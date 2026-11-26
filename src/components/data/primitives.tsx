@@ -45,9 +45,18 @@ export function StatusBadge({ status, label, tone }: { status?: string; label?: 
   )
 }
 
+/** Soft colour pairs for initials; a person keeps the same one everywhere (from their name). */
+const AVATAR_TONES = ['bg-blue-50 text-blue-700', 'bg-violet-50 text-violet-700', 'bg-cyan-50 text-cyan-700', 'bg-indigo-50 text-indigo-700', 'bg-fuchsia-50 text-fuchsia-700', 'bg-sky-50 text-sky-700', 'bg-teal-50 text-teal-700']
+
+function avatarTone(name: string) {
+  let h = 0
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0
+  return AVATAR_TONES[h % AVATAR_TONES.length]
+}
+
 export function Avatar({ name, size = 'md', gold }: { name: string; size?: 'sm' | 'md' | 'lg'; gold?: boolean }) {
   return (
-    <span className={cn('grid shrink-0 place-items-center rounded-full font-semibold', gold ? 'bg-gold-100 text-gold-700' : 'bg-brand-50 text-brand-700', size === 'sm' ? 'size-7 text-micro' : size === 'lg' ? 'size-14 text-title-sm' : 'size-8 text-caption')}>
+    <span className={cn('grid shrink-0 place-items-center rounded-full font-semibold ring-2 ring-white', gold ? 'bg-gold-100 text-gold-700' : avatarTone(name), size === 'sm' ? 'size-7 text-micro' : size === 'lg' ? 'size-14 text-title-sm' : 'size-8 text-caption')}>
       {initials(name)}
     </span>
   )

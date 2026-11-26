@@ -236,7 +236,7 @@ export function AgentsScreen() {
           const active = v.key === view
           const n = !s || v.key === 'delivery' ? null : v.key === 'all' ? s.total : v.key === 'on_duty' ? s.onDutyNow : v.key === 'idle' ? s.liveStates.idle : v.key === 'overloaded' ? s.overloaded : v.key === 'cash' ? s.holdingCash : v.key === 'late' ? s.lowOnTime : null
           return (
-            <button key={v.key} type="button" role="tab" aria-selected={active} title={v.hint} onClick={() => pickView(v.key)} className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-chip px-3 py-1.5 text-body-sm font-medium whitespace-nowrap transition-colors', active ? 'bg-brand-600 text-white' : 'text-ink-600 hover:bg-ink-50')}>
+            <button key={v.key} type="button" role="tab" aria-selected={active} title={v.hint} onClick={() => pickView(v.key)} className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-chip px-3 py-1.5 text-body-sm font-medium whitespace-nowrap transition-colors', active ? 'bg-linear-to-r from-brand-600 to-violet-600 text-white shadow-cta' : 'text-ink-600 hover:bg-ink-50')}>
               {v.key === 'all' ? <Users className="size-3.5" /> : v.key === 'delivery' ? <Bike className="size-3.5" /> : null}
               {v.label}
               {n !== null ? <span className={cn('tnum rounded-full px-1.5 text-micro leading-[18px] font-semibold', active ? 'bg-white/20 text-white' : (v.key === 'overloaded' || v.key === 'late') && n ? 'bg-caution-50 text-caution-700' : 'bg-ink-50 text-ink-500')}>{count(n)}</span> : null}
