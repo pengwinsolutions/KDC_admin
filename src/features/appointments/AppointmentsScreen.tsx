@@ -106,7 +106,7 @@ export function AppointmentsScreen() {
           ) : undefined}>
             <KV items={[
               ['Patient', selected.patientName], ['Doctor', selected.doctorName], ['Specialty', selected.specialty], ['Mode', modeLabel(selected.mode)], ['Duration', `${selected.durationMin} min`], ['Follow-up', selected.isFollowUp ? 'Yes' : 'No'],
-              ['Consultation fee', rupee(selected.fee)], ['Platform fee', rupee(selected.platformFee)], ['Member discount', selected.memberDiscount ? `−${rupee(selected.memberDiscount)}` : 'None'], ['Patient paid', rupee(selected.fee + selected.platformFee - selected.memberDiscount)], ['Paid via', selected.paidVia], ['Location', selected.location ?? 'Online'],
+              ['Consultation fee', rupee(selected.fee)], ['Platform fee', rupee(selected.platformFee)], ['Subscriber discount', selected.memberDiscount ? `−${rupee(selected.memberDiscount)}` : 'None'], ['Patient paid', rupee(selected.fee + selected.platformFee - selected.memberDiscount)], ['Paid via', selected.paidVia], ['Location', selected.location ?? 'Online'],
             ]} />
             <div className="mt-4 rounded-chip bg-ink-50 p-3">
               <p className="text-caption text-ink-400">Reason for visit</p>

@@ -1,4 +1,5 @@
 'use client'
+import { LIVE } from '@/lib/api/config'
 import { useState } from 'react'
 import { BadgeCheck, CalendarCheck2, ChevronRight, Eye, FileCheck2, FlaskConical, Hourglass, Pencil, Plus, Power, Trash2, XCircle } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
@@ -29,7 +30,9 @@ const bookingFilters: FilterDef[] = [
 const FLOW: BookingStatus[] = ['scheduled', 'sample_collected', 'processing', 'report_ready']
 const nextStep = (s: BookingStatus) => {
   const i = FLOW.indexOf(s)
-  return i >= 0 && i < FLOW.length - 1 ? FLOW[i + 1] : null
+  const next = i >= 0 && i < FLOW.length - 1 ? FLOW[i + 1] : null
+  // Live: "report ready" comes with publishing the report, which the panel can't do yet.
+  return LIVE && next === 'report_ready' ? null : next
 }
 const expiringSoon = (iso: string) => new Date(iso).getTime() - new Date(nowIso()).getTime() < 30 * DAY
 
@@ -79,7 +82,9 @@ export function LabsScreen() {
 
   const labActions = (l: Lab): RowAction[] => [
     { label: 'Edit lab', icon: Pencil, onSelect: () => labForm(l) },
-    { label: l.status === 'active' ? 'Deactivate' : 'Activate', icon: Power, onSelect: () => fire(() => updateLab(l.id, { status: l.status === 'active' ? 'inactive' : 'active' }), 'Lab updated', reload) },
+    l.status === 'active'
+      ? { label: 'Deactivate', icon: Power, onSelect: () => confirmAction({ title: `Deactivate ${l.name}, ${l.locality}?`, description: 'The lab stops receiving new bookings until activated again.', confirmLabel: 'Deactivate', destructive: true, onConfirm: async () => { await act(() => updateLab(l.id, { status: 'inactive' }), 'Lab deactivated'); reload() } }) }
+      : { label: 'Activate', icon: Power, onSelect: () => fire(() => updateLab(l.id, { status: 'active' }), 'Lab updated', reload) },
     { label: 'Remove lab', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Remove ${l.name}, ${l.locality}?`, description: 'The lab will stop receiving bookings.', confirmLabel: 'Remove', destructive: true, onConfirm: async () => { await act(() => deleteLab(l.id), 'Lab removed'); reload() } }) },
   ]
 

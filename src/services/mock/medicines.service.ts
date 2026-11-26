@@ -11,13 +11,14 @@ export const listMedicines = (params: ListParams) =>
     },
   }))
 
-export type MedicineInput = Omit<Medicine, 'id'>
+/** Stock isn't edited here: it is the total the partner pharmacies hold (derived on the server). */
+export type MedicineInput = Omit<Medicine, 'id' | 'stock'>
 
 /** POST /v1/medicines */
 export const createMedicine = (input: MedicineInput) =>
   respond(() => {
     const d = db()
-    const row = { ...input, id: `KDC-MD-${nextId('', d.medicines).padStart(4, '0')}` }
+    const row: Medicine = { ...input, stock: 0, id: `KDC-MD-${nextId('', d.medicines).padStart(4, '0')}` }
     d.medicines.unshift(row)
     commit('medicines')
     audit('Added medicine', row.id)
@@ -41,15 +42,5 @@ export const deleteMedicine = (id: string) =>
     d.medicines = d.medicines.filter((m) => m.id !== id)
     commit('medicines')
     audit('Deleted medicine', id)
-    return true
-  })
-
-/** POST /v1/medicines/bulk-stock */
-export const setStockBulk = (ids: string[], stock: number) =>
-  respond(() => {
-    const d = db()
-    for (const id of ids) byId(d.medicines, id).stock = stock
-    commit('medicines')
-    audit(`Set stock to ${stock}`, `${ids.length} medicines`)
     return true
   })

@@ -1,7 +1,7 @@
 'use client'
 import { LIVE } from '@/lib/api/config'
 import { Bell, Building2, FlaskRound, Landmark, Pencil, RotateCcw, ShieldCheck, Stethoscope } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { DataTable, type Column, type FilterDef } from '@/components/data/data-table'
 import { ErrorState, KV, PageHeader, Panel } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,9 @@ import { getSettings, listAudit, resetDemoData, updateSettings } from '@/service
 import { useAppStore } from '@/store/app.store'
 import { confirmAction, openForm, type FormField } from '@/store/overlay.store'
 import type { AuditEntry, SystemSettings } from '@/types'
+import { PharmacyMoneyPanel } from '../pharmacy-finance/PharmacyMoneyPanel'
+import { FeatureFlagsPanel } from './FeatureFlagsPanel'
+import { IntegrationsPanel } from './IntegrationsPanel'
 
 interface Section {
   id: string
@@ -66,33 +69,41 @@ const SECTIONS: Section[] = [
     id: 'security', title: 'Security', description: 'Access rules for this console.', icon: ShieldCheck,
     fields: [
       { name: 'sessionTimeoutMin', label: 'Session timeout (minutes)', type: 'number', required: true, min: 5, max: 480 },
-      { name: 'ipAllowlist', label: 'IP allowlist', placeholder: 'Comma separated, blank for any', full: true },
-      { name: 'enforce2fa', label: 'Require two-factor authentication', type: 'switch', full: true },
+      // Not on the server yet (two-step sign-in is set per admin under Admin users): demo only.
+      ...(LIVE ? [] : [
+        { name: 'ipAllowlist', label: 'IP allowlist', placeholder: 'Comma separated, blank for any', full: true },
+        { name: 'enforce2fa', label: 'Require two-factor authentication', type: 'switch' as const, full: true },
+      ]),
       { name: 'maintenanceMode', label: 'Maintenance mode', type: 'switch', full: true },
     ],
-    rows: (s) => [['Session timeout', `${s.sessionTimeoutMin} min`], ['Two-factor', onOff(s.enforce2fa)], ['IP allowlist', s.ipAllowlist || 'Any IP'], ['Maintenance mode', onOff(s.maintenanceMode)]],
+    rows: (s) => [['Session timeout', `${s.sessionTimeoutMin} min`], ...(LIVE ? [] : [['Two-factor', onOff(s.enforce2fa)], ['IP allowlist', s.ipAllowlist || 'Any IP']] as [string, string][]), ['Maintenance mode', onOff(s.maintenanceMode)]],
   },
   {
-    id: 'notifications', title: 'Notification channels', description: 'Delivery channels available to campaigns.', icon: Bell,
+    id: 'notifications', title: 'Notification channels', description: 'Channels used for alerts and campaigns. Credentials are under Integrations.', icon: Bell,
     fields: [
+      { name: 'notifyPush', label: 'Push notifications', type: 'switch', full: true },
       { name: 'notifyEmail', label: 'Email', type: 'switch', full: true },
       { name: 'notifySms', label: 'SMS', type: 'switch', full: true },
-      { name: 'notifyWhatsapp', label: 'WhatsApp', type: 'switch', full: true },
+      // WhatsApp isn't on the server yet: demo only.
+      ...(LIVE ? [] : [{ name: 'notifyWhatsapp', label: 'WhatsApp', type: 'switch' as const, full: true }]),
     ],
-    rows: (s) => [['Email', onOff(s.notifyEmail)], ['SMS', onOff(s.notifySms)], ['WhatsApp', onOff(s.notifyWhatsapp)]],
+    rows: (s) => [['Push', onOff(s.notifyPush)], ['Email', onOff(s.notifyEmail)], ['SMS', onOff(s.notifySms)], ...(LIVE ? [] : [['WhatsApp', onOff(s.notifyWhatsapp)]] as [string, string][])],
   },
 ]
 
-const auditFilters: FilterDef[] = [{ key: 'actor', label: 'Actors', options: plainOpts(['Nithya Raman', 'Farah Siddiqui', 'Vivek Bhargava', 'Lakshmi Prabhu', 'Anirudh Varma', 'Geeta Menon']) }]
+// The server doesn't filter the audit log by person, and these are demo names: demo only.
+const auditFilters: FilterDef[] = LIVE ? [] : [{ key: 'actor', label: 'Actors', options: plainOpts(['Nithya Raman', 'Farah Siddiqui', 'Vivek Bhargava', 'Lakshmi Prabhu', 'Anirudh Varma', 'Geeta Menon']) }]
 const auditColumns: Column<AuditEntry>[] = [
   { key: 'at', header: 'When', sortable: true, cell: (a) => <span className="whitespace-nowrap">{dateTime(a.at)}</span>, csv: (a) => dateTime(a.at) },
-  { key: 'actor', header: 'Who', sortable: true, cell: (a) => a.actor, csv: (a) => a.actor },
-  { key: 'action', header: 'Action', sortable: true, cell: (a) => <span className="line-clamp-1">{a.action}</span>, csv: (a) => a.action },
+  { key: 'actor', header: 'Who', sortable: !LIVE, cell: (a) => a.actor, csv: (a) => a.actor },
+  { key: 'action', header: 'Action', sortable: !LIVE, cell: (a) => <span className="line-clamp-1">{a.action}</span>, csv: (a) => a.action },
   { key: 'entity', header: 'Record', hideBelow: 'md', cell: (a) => <span className="tnum text-ink-500">{a.entity}</span>, csv: (a) => a.entity },
 ]
 
 export function SettingsScreen() {
   const router = useRouter()
+  // ?tab=integrations links straight to a tab (e.g. from a "payments aren't set up" notice).
+  const tab = useSearchParams().get('tab') ?? 'config'
   const { data, error, reload } = useResource(getSettings)
   const simulateFailure = useAppStore((s) => s.simulateFailure)
   const setSimulateFailure = useAppStore((s) => s.setSimulateFailure)
@@ -120,10 +131,12 @@ export function SettingsScreen() {
 
   return (
     <>
-      <PageHeader title="System settings" description="Platform configuration, audit trail and demo controls." />
-      <Tabs defaultValue="config">
+      <PageHeader title="System settings" description="Platform configuration, integrations, features and the audit trail." />
+      <Tabs value={tab} onValueChange={(v) => router.replace(v === 'config' ? '/settings' : `/settings?tab=${v}`, { scroll: false })}>
         <TabsList>
           <TabsTrigger value="config">Configuration</TabsTrigger>
+          <TabsTrigger value="integrations">Integrations</TabsTrigger>
+          <TabsTrigger value="features">Features</TabsTrigger>
           <TabsTrigger value="audit">Audit log</TabsTrigger>
           {!LIVE ? <TabsTrigger value="demo">Demo data</TabsTrigger> : null}
         </TabsList>
@@ -135,9 +148,12 @@ export function SettingsScreen() {
                   <KV items={s.rows(data)} />
                 </Panel>
               ))}
+              <PharmacyMoneyPanel />
             </div>
           ) : error ? <Panel><ErrorState message={error} onRetry={reload} /></Panel> : <Skeleton className="h-96 rounded-card" />}
         </TabsContent>
+        <TabsContent value="integrations"><IntegrationsPanel /></TabsContent>
+        <TabsContent value="features"><FeatureFlagsPanel /></TabsContent>
         <TabsContent value="audit">
           <DataTable fetcher={listAudit} columns={auditColumns} rowKey={(a) => a.id} filters={auditFilters} searchPlaceholder="Search action or record" defaultSort={{ key: 'at', dir: 'desc' }} exportName="kdc-audit-log" emptyTitle="No audit entries" />
         </TabsContent>

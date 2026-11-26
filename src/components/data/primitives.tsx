@@ -23,7 +23,7 @@ const STATUS_TONE: Record<string, Tone> = {
   // Blue: moving through the system.
   in_progress: 'info', live: 'info', processing: 'info', packed: 'info', out_for_delivery: 'info', ready: 'info',
   // Red: failures and destructive outcomes only.
-  failed: 'danger', rejected: 'danger', suspended: 'danger', mismatch: 'danger', dropped: 'danger', poor: 'danger',
+  failed: 'danger', rejected: 'danger', suspended: 'danger', blocked: 'danger', mismatch: 'danger', dropped: 'danger', poor: 'danger',
   // Neutral: everything that simply stopped.
   inactive: 'neutral', cancelled: 'neutral', expired: 'neutral', closed: 'neutral', draft: 'neutral', archived: 'neutral', no_show: 'neutral', discontinued: 'neutral', on_leave: 'neutral', returned: 'neutral', disabled: 'neutral', refunded: 'neutral',
 }

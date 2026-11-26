@@ -45,7 +45,7 @@ export function Topbar() {
 
   async function handleSignOut() {
     if (LIVE) {
-      await signOutLive()
+      await signOutLive('admin')
       forgetReference()
     } else signOut()
     toast.success('Signed out')
@@ -89,17 +89,25 @@ export function Topbar() {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent>
-          <DropdownMenuLabel className="max-w-56 truncate">{session?.email}</DropdownMenuLabel>
+          <DropdownMenuLabel className="max-w-64">
+            <span className="block truncate font-medium text-ink-800">{session?.name}</span>
+            <span className="block truncate">{session?.role} · KDC+ Admin console</span>
+            <span className="block truncate text-ink-400">{session?.email}</span>
+          </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => router.push('/admin-users')}>
-            <ShieldCheck />
-            Admin users & roles
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => router.push('/settings')}>
-            <Settings />
-            System settings
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
+          {can('admin_users.view') ? (
+            <DropdownMenuItem onSelect={() => router.push('/admin-users')}>
+              <ShieldCheck />
+              Admin users & roles
+            </DropdownMenuItem>
+          ) : null}
+          {can('settings.view') ? (
+            <DropdownMenuItem onSelect={() => router.push('/settings')}>
+              <Settings />
+              System settings
+            </DropdownMenuItem>
+          ) : null}
+          {can('admin_users.view') || can('settings.view') ? <DropdownMenuSeparator /> : null}
           <DropdownMenuItem destructive onSelect={handleSignOut}>
             <LogOut />
             Sign out

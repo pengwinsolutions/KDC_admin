@@ -16,7 +16,7 @@ import type { Transaction } from '@/types'
 
 const filters: FilterDef[] = [
   { key: 'status', label: 'Statuses', options: opts(['paid', 'pending', 'failed', 'refunded']) },
-  { key: 'type', label: 'Types', options: plainOpts(['Consultation', 'Pharmacy', 'Diagnostics', 'Membership']) },
+  { key: 'type', label: 'Types', options: [...plainOpts(['Consultation', 'Pharmacy', 'Diagnostics']), { value: 'Membership', label: 'Subscription' }] },
   { key: 'window', label: 'Periods', options: [{ value: '7', label: 'Last 7 days' }, { value: '30', label: 'Last 30 days' }, { value: '90', label: 'Last 90 days' }] },
 ]
 
@@ -36,7 +36,7 @@ export function TransactionsScreen() {
     { key: 'id', header: 'Transaction', sortable: true, cell: (t) => <span className="tnum font-medium whitespace-nowrap text-ink-700">{t.id}</span>, csv: (t) => t.id },
     { key: 'patientName', header: 'Patient', sortable: true, cell: (t) => <PersonCell name={t.patientName} />, csv: (t) => t.patientName },
     { key: 'title', header: 'For', hideBelow: 'lg', cell: (t) => <span className="line-clamp-1">{t.title}</span>, csv: (t) => t.title },
-    { key: 'type', header: 'Type', sortable: true, hideBelow: 'md', cell: (t) => (t.type === 'Membership' ? <StatusBadge label="Membership" tone="gold" /> : t.type), csv: (t) => t.type },
+    { key: 'type', header: 'Type', sortable: true, hideBelow: 'md', cell: (t) => (t.type === 'Membership' ? <StatusBadge label="Subscription" tone="gold" /> : t.type), csv: (t) => (t.type === 'Membership' ? 'Subscription' : t.type) },
     { key: 'method', header: 'Method', hideBelow: 'xl', cell: (t) => <span className="line-clamp-1">{t.method}</span>, csv: (t) => t.method },
     { key: 'at', header: 'Date', sortable: true, hideBelow: 'md', cell: (t) => <span className="whitespace-nowrap">{dateTime(t.at)}</span>, csv: (t) => dateTime(t.at) },
     { key: 'amount', header: 'Amount', sortable: true, align: 'right', cell: (t) => rupee(t.amount), csv: (t) => t.amount },
@@ -52,7 +52,7 @@ export function TransactionsScreen() {
   const s = stats.data
   return (
     <>
-      <PageHeader title="Transactions" description="Payments across consultations, pharmacy, diagnostics and membership." />
+      <PageHeader title="Transactions" description="Payments across consultations, pharmacy, diagnostics and subscriptions." />
       <StatRow loading={!s}>
         {s ? (
           <>

@@ -1,0 +1,721 @@
+'use client'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import { ArrowLeft, Ban, CheckCircle2, Download, FileSpreadsheet, FileText, Paperclip, Plus, Save, Trash2, Upload, X } from 'lucide-react'
+import { ErrorState, KV, PageHeader, Panel, StatusBadge } from '@/components/data/primitives'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
+import { Input, Label } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
+import { useResource } from '@/hooks/useResource'
+import { ApiError, errorText } from '@/lib/api/errors'
+import { saveBlob } from '@/lib/api/http'
+import { GSTIN } from '@/lib/india'
+import { count, date, dateTime, rupee } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { fileContent, lineAmounts, uploadSupplierInvoice, type Receipt, type ReceiptInput } from '@/services/portal/inventory'
+import { confirmAction } from '@/store/overlay.store'
+import { GST_RATES } from '@/types'
+import { MedicinePicker } from './MedicinePicker'
+import { downloadTemplate, parseReceiptCsv, type CsvResult } from './receipt-csv'
+import { LinkedPoPanel, useLinkedPo, type LinkedPo } from '../kdc-store/linked-po'
+import { SupplierPicker, type SupplierRef } from '../kdc-store/SupplierPicker'
+import { RECEIPT_TONE } from './ReceiptsScreen'
+import { useStoreCaps, useStoreScope } from './store-scope'
+
+/* ---------------------------------------------------------------- model */
+
+interface DraftLine {
+  key: string
+  medicineCode: string
+  medicineName: string
+  pack: string
+  /** The catalogue selling price, when known: MRP may not be below it. */
+  price: number | null
+  batchNo: string
+  mfgDate: string
+  expiryDate: string
+  qty: string
+  freeQty: string
+  purchaseRate: string
+  discountPct: string
+  gstRate: string
+  mrp: string
+  rackLocation: string
+  /** KDC+ Store: the purchase-order line this receives against (receipts made from a PO). */
+  poLineId: string | null
+}
+
+interface Header {
+  supplierName: string
+  supplierGstin: string
+  supplierInvoiceNo: string
+  supplierInvoiceDate: string
+}
+
+let seq = 0
+const newKey = () => `l${++seq}`
+const blankLine = (): DraftLine => ({ key: newKey(), medicineCode: '', medicineName: '', pack: '', price: null, batchNo: '', mfgDate: '', expiryDate: '', qty: '', freeQty: '', purchaseRate: '', discountPct: '', gstRate: '', mrp: '', rackLocation: '', poLineId: null })
+const isBlank = (l: DraftLine) => !l.medicineCode && !l.batchNo.trim() && !l.qty && !l.purchaseRate && !l.mrp
+const numOr = (v: string, d = 0) => (v.trim() === '' ? d : Number(v))
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+
+const fromReceipt = (r: Receipt): DraftLine[] =>
+  r.lines.map((l) => ({ key: newKey(), medicineCode: l.medicineCode, medicineName: l.medicineName, pack: l.pack, price: null, batchNo: l.batchNo, mfgDate: l.mfgDate ?? '', expiryDate: l.expiryDate ?? '', qty: String(l.qty), freeQty: l.freeQty ? String(l.freeQty) : '', purchaseRate: String(l.purchaseRate), discountPct: l.discountPct ? String(l.discountPct) : '', gstRate: String(l.gstRate), mrp: String(l.mrp), rackLocation: l.rackLocation ?? '', poLineId: l.poLineId ?? null }))
+
+/** Checks what the browser can; the server is the authority (and checks MRP against the catalogue, existing batches…). */
+function validate(h: Header, lines: DraftLine[], po?: LinkedPo | null): Record<string, string> {
+  const e: Record<string, string> = {}
+  if (!h.supplierName.trim()) e.supplierName = 'Supplier name is required.'
+  if (h.supplierGstin.trim() && !GSTIN.test(h.supplierGstin.trim().toUpperCase())) e.supplierGstin = 'GSTIN is 15 characters, starting with the 2-digit state code.'
+  if (!h.supplierInvoiceNo.trim()) e.supplierInvoiceNo = 'Invoice number is required.'
+  if (!h.supplierInvoiceDate) e.supplierInvoiceDate = 'Invoice date is required.'
+  else if (h.supplierInvoiceDate > today()) e.supplierInvoiceDate = 'Invoice date can’t be in the future.'
+  if (!lines.length) e.lines = 'Add at least one line.'
+  lines.forEach((l, i) => {
+    const k = (f: string) => `lines.${i}.${f}`
+    if (!l.medicineCode) e[k('medicineCode')] = 'Choose the medicine.'
+    if (!l.batchNo.trim()) e[k('batchNo')] = 'Required.'
+    if (!l.expiryDate) e[k('expiryDate')] = 'Required.'
+    else if (l.expiryDate <= today()) e[k('expiryDate')] = 'Must be after today.'
+    else if (l.mfgDate && l.expiryDate <= l.mfgDate) e[k('expiryDate')] = 'Must be after the mfg. date.'
+    const qty = Number(l.qty)
+    if (!l.qty || !Number.isInteger(qty) || qty < 1) e[k('qty')] = 'Whole packs, at least 1.'
+    else if (po && l.poLineId) {
+      // Free packs don't count towards what was ordered; the same PO line may be split over batches.
+      const left = po.outstanding.get(l.poLineId)
+      const onLine = lines.filter((x) => x.poLineId === l.poLineId).reduce((t, x) => t + (Number(x.qty) || 0), 0)
+      if (left !== undefined && onLine > left) e[k('qty')] = `Only ${left} outstanding on the PO${onLine !== qty ? ' (over all batches of this line)' : ''}.`
+    }
+    if (l.freeQty && (!Number.isInteger(Number(l.freeQty)) || Number(l.freeQty) < 0)) e[k('freeQty')] = 'Whole packs.'
+    const mrp = Number(l.mrp)
+    if (!l.mrp || !(mrp > 0)) e[k('mrp')] = 'Required.'
+    else if (l.price !== null && mrp < l.price) e[k('mrp')] = `At least the selling price ${rupee(l.price)}.`
+    const rate = Number(l.purchaseRate)
+    if (l.purchaseRate === '' || !(rate >= 0)) e[k('purchaseRate')] = 'Required.'
+    else if (mrp > 0 && rate > mrp) e[k('purchaseRate')] = 'Can’t exceed MRP.'
+    if (l.discountPct && !(Number(l.discountPct) >= 0 && Number(l.discountPct) <= 100)) e[k('discountPct')] = '0–100.'
+    if (l.gstRate === '') e[k('gstRate')] = 'Required.'
+  })
+  return e
+}
+
+const toInput = (h: Header, lines: DraftLine[], attachmentFileId: string | null, supplierCode?: string | null): ReceiptInput => ({
+  supplierName: h.supplierName,
+  supplierCode,
+  supplierGstin: h.supplierGstin,
+  supplierInvoiceNo: h.supplierInvoiceNo,
+  supplierInvoiceDate: h.supplierInvoiceDate,
+  attachmentFileId,
+  lines: lines.map((l) => ({ medicineCode: l.medicineCode, batchNo: l.batchNo, mfgDate: l.mfgDate || null, expiryDate: l.expiryDate || null, qty: numOr(l.qty), freeQty: numOr(l.freeQty), purchaseRate: numOr(l.purchaseRate), discountPct: numOr(l.discountPct), gstRate: numOr(l.gstRate), mrp: numOr(l.mrp), rackLocation: l.rackLocation || null, poLineId: l.poLineId })),
+})
+
+/** Server field errors: the first message per key (`supplierName`, `lines.3.expiryDate`…). */
+const fieldErrors = (e: unknown) => (e instanceof ApiError ? Object.fromEntries(Object.entries(e.fields).filter(([, v]) => v?.[0]).map(([k, v]) => [k, v[0]])) : {})
+
+/* ---------------------------------------------------------------- screen */
+
+export function PharmacyReceiptScreen({ code }: { code?: string }) {
+  const { inv } = useStoreScope()
+  const caps = useStoreCaps()
+  const fetchReceipt = useCallback(() => (code ? inv.getReceipt(code) : Promise.resolve(null)), [inv, code])
+  const res = useResource(fetchReceipt, code ?? 'new')
+  const [updated, setUpdated] = useState<Receipt | null>(null)
+  const receipt = updated && updated.code === code ? updated : res.data
+
+  if (res.error) return <ErrorState message={res.error} onRetry={res.reload} />
+  if (code && !receipt) {
+    return (
+      <div className="space-y-3" aria-busy>
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    )
+  }
+  // Read-only (admin pharmacy.view): drafts are shown, not edited.
+  if (receipt && (receipt.status !== 'draft' || !caps.receive)) return <ReceiptView receipt={receipt} />
+  if (!caps.receive) return <ErrorState message="You can view receipts but not create them." onRetry={() => history.back()} />
+  return <ReceiptEditor key={receipt?.code ?? 'new'} receipt={receipt ?? null} onChanged={setUpdated} />
+}
+
+function BackLink() {
+  const { href } = useStoreScope()
+  return (
+    <Link href={href('/receipts')} className="mb-3 inline-flex items-center gap-1 text-caption font-medium text-brand-700 hover:underline">
+      <ArrowLeft className="size-3.5" />
+      All receipts
+    </Link>
+  )
+}
+
+function Totals({ taxable, gst, total, className }: { taxable: number; gst: number; total: number; className?: string }) {
+  return (
+    <dl className={cn('tnum grid grid-cols-3 gap-3 text-body-sm sm:flex sm:justify-end sm:gap-8', className)} aria-label="Totals">
+      <div><dt className="text-caption text-ink-400">Taxable value</dt><dd className="font-medium text-ink-800">{rupee2(taxable)}</dd></div>
+      <div><dt className="text-caption text-ink-400">GST</dt><dd className="font-medium text-ink-800">{rupee2(gst)}</dd></div>
+      <div><dt className="text-caption text-ink-400">Total</dt><dd className="font-display text-title-sm text-ink-900">{rupee2(total)}</dd></div>
+    </dl>
+  )
+}
+const inr2 = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const rupee2 = (n: number) => `₹${inr2.format(n)}`
+
+function Attachment({ id, name }: { id: string; name: string | null }) {
+  const [busy, setBusy] = useState(false)
+  const open = async () => {
+    setBusy(true)
+    try {
+      const f = await fileContent(id)
+      saveBlob(f.blob, f.name ?? name ?? `supplier-invoice-${id}`)
+    } catch (e) {
+      toast.error(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Button variant="ghost" size="sm" onClick={open} disabled={busy}>
+      <Download />
+      {busy ? 'Downloading…' : (name ?? 'Supplier invoice')}
+    </Button>
+  )
+}
+
+/* ---------------------------------------------------------------- posted / cancelled */
+
+function ReceiptView({ receipt: r }: { receipt: Receipt }) {
+  const po = useLinkedPo(r.purchaseOrderCode)
+  const { href } = useStoreScope()
+  const { poView } = useStoreCaps()
+  return (
+    <>
+      <BackLink />
+      <PageHeader title={r.code} description={`${r.supplierName} · invoice ${r.supplierInvoiceNo || '—'}, ${date(r.supplierInvoiceDate)}`} actions={<StatusBadge label={r.status === 'posted' ? 'Posted' : r.status === 'draft' ? 'Draft' : 'Cancelled'} tone={RECEIPT_TONE[r.status]} />} />
+      {r.purchaseOrderCode ? <LinkedPoPanel code={r.purchaseOrderCode} po={po} lines={r.lines} className="mb-4" /> : null}
+      <Panel title="Receipt">
+        <KV
+          items={[
+            ['Supplier', poView && r.supplierCode ? <Link key="s" href={href(`/suppliers/${encodeURIComponent(r.supplierCode)}`)} className="text-brand-700 hover:underline">{r.supplierName} <span className="tnum text-caption text-ink-400">{r.supplierCode}</span></Link> : r.supplierName],
+            ['Supplier GSTIN', r.supplierGstin ?? '—'],
+            ['Invoice', `${r.supplierInvoiceNo}, ${date(r.supplierInvoiceDate)}`],
+            ['Invoice file', r.attachmentFileId ? <Attachment key="a" id={r.attachmentFileId} name={r.attachmentName} /> : '—'],
+            ['Created', [dateTime(r.createdAt), r.createdBy].filter((x) => x && x !== '—').join(' · ') || '—'],
+            ...(r.status === 'posted' ? ([['Posted', [dateTime(r.postedAt), r.postedBy].filter((x) => x && x !== '—').join(' · ') || '—']] as [string, string][]) : []),
+          ]}
+        />
+      </Panel>
+      <Panel title={`Lines (${count(r.lines.length)})`} className="mt-4" flush>
+        <div className="scrollbar-thin relative overflow-x-auto">
+          <table className="w-full text-body-sm">
+            <caption className="sr-only">Receipt lines</caption>
+            <thead>
+              <tr className="border-b border-ink-50 text-left text-caption text-ink-400">
+                {['Medicine', 'Batch', 'Mfg', 'Expiry', 'Qty', 'Free', 'Rate', 'Disc.', 'GST', 'MRP', 'Rack', 'Amount'].map((h, i) => <th key={h} scope="col" className={cn('px-3 py-2 font-medium whitespace-nowrap first:pl-4 last:pr-4', i >= 4 && i !== 10 && 'text-right')}>{h}</th>)}
+              </tr>
+            </thead>
+            <tbody className="tnum divide-y divide-ink-50">
+              {r.lines.map((l, i) => {
+                const a = lineAmounts(l)
+                return (
+                  <tr key={i}>
+                    <td className="px-3 py-2 pl-4"><div className="font-medium text-ink-800">{l.medicineName || l.medicineCode}</div><div className="text-micro text-ink-400">{[l.pack, l.medicineCode].filter(Boolean).join(' · ')}</div></td>
+                    <td className="px-3 py-2">{l.batchNo}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{date(l.mfgDate)}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{date(l.expiryDate)}</td>
+                    <td className="px-3 py-2 text-right">{l.qty}</td>
+                    <td className="px-3 py-2 text-right">{l.freeQty || '—'}</td>
+                    <td className="px-3 py-2 text-right">{rupee2(l.purchaseRate)}</td>
+                    <td className="px-3 py-2 text-right">{l.discountPct ? `${l.discountPct}%` : '—'}</td>
+                    <td className="px-3 py-2 text-right">{l.gstRate}%</td>
+                    <td className="px-3 py-2 text-right">{rupee2(l.mrp)}</td>
+                    <td className="px-3 py-2">{l.rackLocation ?? '—'}</td>
+                    <td className="px-3 py-2 pr-4 text-right font-medium">{rupee2(a.total)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {r.totals ? (
+          <div className="border-t border-ink-50 px-4 py-3">
+            <Totals {...r.totals} />
+          </div>
+        ) : null}
+      </Panel>
+    </>
+  )
+}
+
+/* ---------------------------------------------------------------- draft editor */
+
+function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChanged: (r: Receipt) => void }) {
+  const router = useRouter()
+  const { inv, href } = useStoreScope()
+  const { poView } = useStoreCaps()
+  const { cancelReceipt, createReceipt, postReceipt, searchCatalogue, updateReceipt } = inv
+  const poCode = receipt?.purchaseOrderCode ?? null
+  // Manual receipts: optionally linked to one of the store's suppliers (a PO receipt keeps its PO's supplier); partners since Wave 4.
+  const pickSupplier = poView && !poCode
+  const [supplier, setSupplier] = useState<SupplierRef | null>(() => (receipt?.supplierCode ? { code: receipt.supplierCode, name: receipt.supplierName, gstin: receipt.supplierGstin } : null))
+  const po = useLinkedPo(poCode)
+  const linked = po.data
+  const [header, setHeader] = useState<Header>(() => ({ supplierName: receipt?.supplierName ?? '', supplierGstin: receipt?.supplierGstin ?? '', supplierInvoiceNo: receipt?.supplierInvoiceNo ?? '', supplierInvoiceDate: receipt?.supplierInvoiceDate ?? '' }))
+  const [lines, setLines] = useState<DraftLine[]>(() => (receipt?.lines.length ? fromReceipt(receipt) : [blankLine()]))
+  const [attachment, setAttachment] = useState<{ id: string; name: string | null } | null>(() => (receipt?.attachmentFileId ? { id: receipt.attachmentFileId, name: receipt.attachmentName } : null))
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [general, setGeneral] = useState<string | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const [busy, setBusy] = useState<null | 'save' | 'post' | 'cancel' | 'upload' | 'import'>(null)
+  const [csv, setCsv] = useState<(CsvResult & { name: string }) | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const csvRef = useRef<HTMLInputElement>(null)
+  const code = receipt?.code ?? null
+
+  // Leaving with unsaved changes asks first.
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  const touch = () => {
+    setDirty(true)
+    setGeneral(null)
+  }
+  const setH = (k: keyof Header, v: string) => {
+    setHeader((h) => ({ ...h, [k]: v }))
+    setErrors((e) => ({ ...e, [k]: '' }))
+    touch()
+  }
+  const setL = (i: number, patch: Partial<DraftLine>) => {
+    setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)))
+    setErrors((e) => {
+      const next = { ...e }
+      for (const f of Object.keys(patch)) delete next[`lines.${i}.${f}`]
+      delete next[`lines.${i}`]
+      return next
+    })
+    touch()
+  }
+  const removeLine = (i: number) => {
+    setLines((ls) => (ls.length > 1 ? ls.filter((_, k) => k !== i) : [blankLine()]))
+    // Line errors are positional: they no longer match after a removal.
+    setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('lines.'))))
+    touch()
+  }
+
+  const totals = lines.reduce(
+    (t, l) => {
+      const a = lineAmounts({ qty: numOr(l.qty), purchaseRate: numOr(l.purchaseRate), discountPct: numOr(l.discountPct), gstRate: numOr(l.gstRate) })
+      return { taxable: t.taxable + a.taxable, gst: t.gst + a.gst, total: t.total + a.total }
+    },
+    { taxable: 0, gst: 0, total: 0 },
+  )
+
+  /** Saves the draft (create or update); returns it, or null when something needs fixing. */
+  async function save(source: DraftLine[] = lines, quiet = false): Promise<Receipt | null> {
+    const kept = source.filter((l) => !isBlank(l))
+    if (kept.length !== source.length) setLines(kept.length ? kept : [blankLine()])
+    const problems = validate(header, kept, linked)
+    setErrors(problems)
+    if (Object.keys(problems).length) {
+      setGeneral(`Fix ${count(Object.keys(problems).length)} problem${Object.keys(problems).length > 1 ? 's' : ''} before saving.`)
+      return null
+    }
+    try {
+      const input = toInput(header, kept, attachment?.id ?? null, pickSupplier ? (supplier?.code ?? null) : undefined)
+      const saved = code ? await updateReceipt(code, input) : await createReceipt(input)
+      setDirty(false)
+      setGeneral(null)
+      if (!quiet) toast.success(code ? 'Draft saved' : `Draft ${saved.code} saved`)
+      return saved
+    } catch (e) {
+      showServerErrors(e)
+      return null
+    }
+  }
+
+  function showServerErrors(e: unknown) {
+    const fields = fieldErrors(e)
+    setErrors(fields)
+    const n = Object.keys(fields).length
+    const msg = n ? `The server found ${count(n)} problem${n > 1 ? 's' : ''}: see the highlighted fields.` : errorText(e)
+    setGeneral(msg)
+    toast.error(n ? (Object.values(fields)[0] ?? msg) : msg)
+  }
+
+  async function onSave() {
+    setBusy('save')
+    const saved = await save()
+    setBusy(null)
+    if (!saved) return
+    if (!code) router.replace(href(`/receipts/${encodeURIComponent(saved.code)}`))
+    else onChanged(saved)
+  }
+
+  const onPost = () =>
+    confirmAction({
+      title: 'Post this receipt?',
+      description: `${count(lines.filter((l) => !isBlank(l)).length)} lines, ${rupee2(totals.total)}. The stock is added to your inventory and the receipt can’t be edited afterwards.`,
+      confirmLabel: 'Post receipt',
+      onConfirm: async () => {
+        setBusy('post')
+        try {
+          // Unsaved changes are saved first; problems show on the form (the dialog closes).
+          const saved = dirty || !code ? await save(lines, true) : receipt
+          if (!saved) return
+          try {
+            const posted = await postReceipt(saved.code)
+            po.reload() // the PO's received and outstanding quantities moved on
+            setDirty(false)
+            toast.success(`${posted.code} posted: stock added`)
+            if (!code) router.replace(href(`/receipts/${encodeURIComponent(posted.code)}`))
+            else onChanged(posted)
+          } catch (e) {
+            showServerErrors(e)
+            po.reload() // e.g. the PO changed meanwhile: show what is outstanding now
+            if (!code) router.replace(href(`/receipts/${encodeURIComponent(saved.code)}`))
+          }
+        } finally {
+          setBusy(null)
+        }
+      },
+    })
+
+  const onCancel = () =>
+    confirmAction({
+      title: code ? `Cancel draft ${code}?` : 'Discard this receipt?',
+      description: code ? 'Nothing was added to stock. The draft is kept as cancelled.' : 'Nothing has been saved yet.',
+      confirmLabel: code ? 'Cancel draft' : 'Discard',
+      destructive: true,
+      onConfirm: async () => {
+        if (!code) {
+          setDirty(false)
+          router.push(href('/receipts'))
+          return
+        }
+        try {
+          const c = await cancelReceipt(code)
+          setDirty(false)
+          toast.success('Draft cancelled')
+          onChanged(c)
+        } catch (e) {
+          toast.error(errorText(e))
+          throw e
+        }
+      },
+    })
+
+  async function onUpload(file: File | undefined) {
+    if (!file) return
+    if (file.size > 10 * 1024 * 1024) return toast.error('The file is over 10 MB.')
+    setBusy('upload')
+    try {
+      const f = await uploadSupplierInvoice(file)
+      setAttachment({ id: String(f.id), name: f.name ?? file.name })
+      touch()
+      toast.success('Invoice attached. Save the draft to keep it.')
+    } catch (e) {
+      toast.error(errorText(e))
+    } finally {
+      setBusy(null)
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  async function onCsvFile(file: File | undefined) {
+    if (!file) return
+    try {
+      const text = await file.text()
+      setCsv({ ...parseReceiptCsv(text), name: file.name })
+    } catch {
+      toast.error('Couldn’t read that file.')
+    } finally {
+      if (csvRef.current) csvRef.current.value = ''
+    }
+  }
+
+  /** Adds the previewed lines (names looked up in the catalogue), then saves so the server checks them. */
+  async function importCsv() {
+    if (!csv) return
+    setBusy('import')
+    try {
+      const codes = [...new Set(csv.lines.map((l) => l.values.medicineCode).filter(Boolean))].slice(0, 60)
+      const found = new Map<string, { name: string; pack: string; price: number }>()
+      await Promise.all(
+        codes.map((c) =>
+          searchCatalogue(c).then(
+            (rows) => {
+              const m = rows.find((r) => r.code.toUpperCase() === c)
+              if (m) found.set(c, { name: m.name, pack: m.pack, price: m.price })
+            },
+            () => undefined,
+          ),
+        ),
+      )
+      const added: DraftLine[] = csv.lines.map((r) => {
+        const v = r.values
+        const m = found.get(v.medicineCode)
+        return { key: newKey(), medicineCode: v.medicineCode, medicineName: m?.name ?? `${v.medicineCode} (not found in the catalogue)`, pack: m?.pack ?? '', price: m?.price ?? null, batchNo: v.batchNo, mfgDate: v.mfgDate, expiryDate: v.expiryDate, qty: v.qty, freeQty: v.freeQty, purchaseRate: v.purchaseRate, discountPct: v.discountPct, gstRate: v.gstRate, mrp: v.mrp, rackLocation: v.rackLocation, poLineId: null }
+      })
+      const next = [...lines.filter((l) => !isBlank(l)), ...added]
+      setLines(next)
+      setCsv(null)
+      setDirty(true)
+      toast.success(`${count(added.length)} lines added`)
+      // Header first: the server can only check the lines with a valid header.
+      if (validate(header, []).supplierName || validate(header, []).supplierInvoiceNo || validate(header, []).supplierInvoiceDate) {
+        setErrors(validate(header, next))
+        setGeneral('Lines added. Fill in the supplier and invoice, then save the draft to check them.')
+        return
+      }
+      const saved = await save(next)
+      if (saved && !code) router.replace(href(`/receipts/${encodeURIComponent(saved.code)}`))
+      else if (saved) onChanged(saved)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const err = (k: string) => errors[k] || undefined
+  const lineErrorsLeft = Object.keys(errors).filter((k) => k.startsWith('lines.') && errors[k]).length
+
+  return (
+    <>
+      <BackLink />
+      <PageHeader
+        title={code ?? 'New receipt'}
+        description={code ? 'Draft: not in stock until posted.' : 'Enter the supplier invoice and what arrived. Nothing is added to stock until you post it.'}
+        actions={
+          <>
+            <StatusBadge label={dirty ? 'Unsaved changes' : code ? 'Draft' : 'New'} tone={dirty ? 'pending' : 'neutral'} />
+            <Button variant="destructive-soft" onClick={onCancel} disabled={Boolean(busy)}><Ban />{code ? 'Cancel draft' : 'Discard'}</Button>
+            <Button variant="secondary" onClick={onSave} disabled={Boolean(busy)}><Save />{busy === 'save' ? 'Saving…' : 'Save draft'}</Button>
+            <Button variant="success" onClick={onPost} disabled={Boolean(busy)}><CheckCircle2 />{busy === 'post' ? 'Posting…' : 'Post receipt'}</Button>
+          </>
+        }
+      />
+      {general ? <p role="alert" className="mb-4 rounded-chip bg-critical-50 px-3 py-2 text-body-sm text-critical-700">{general}</p> : null}
+      {poCode ? <LinkedPoPanel code={poCode} po={po} className="mb-4" editing /> : null}
+
+      <Panel title="Supplier invoice">
+        {pickSupplier ? (
+          <div className="mb-3 max-w-md">
+            <Label htmlFor="r-store-supplier">Store supplier <span className="font-normal text-ink-400">(optional)</span></Label>
+            <SupplierPicker
+              id="r-store-supplier"
+              value={supplier}
+              invalid={Boolean(err('supplierCode'))}
+              describedBy="r-store-supplier-hint"
+              onPick={(x) => {
+                setSupplier({ code: x.code, name: x.name, gstin: x.gstin })
+                setHeader((h) => ({ ...h, supplierName: x.name, supplierGstin: x.gstin ?? h.supplierGstin }))
+                setErrors((e) => ({ ...e, supplierCode: '', supplierName: '', supplierGstin: '' }))
+                touch()
+              }}
+              onClear={() => {
+                setSupplier(null)
+                setErrors((e) => ({ ...e, supplierCode: '' }))
+                touch()
+              }}
+            />
+            <p id="r-store-supplier-hint" className={cn('mt-1 text-caption', err('supplierCode') ? 'text-critical-700' : 'text-ink-500')}>{err('supplierCode') ?? 'Links the receipt to the supplier’s history and reorder suggestions; fills the name and GSTIN.'}</p>
+          </div>
+        ) : null}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Field id="r-supplier" label="Supplier name" required error={err('supplierName')}>
+            <Input id="r-supplier" value={header.supplierName} onChange={(e) => setH('supplierName', e.target.value)} aria-invalid={Boolean(err('supplierName'))} aria-describedby={err('supplierName') ? 'r-supplier-err' : undefined} maxLength={120} />
+          </Field>
+          <Field id="r-gstin" label="Supplier GSTIN" error={err('supplierGstin')}>
+            <Input id="r-gstin" value={header.supplierGstin} onChange={(e) => setH('supplierGstin', e.target.value.toUpperCase())} aria-invalid={Boolean(err('supplierGstin'))} aria-describedby={err('supplierGstin') ? 'r-gstin-err' : undefined} maxLength={15} className="tnum uppercase" placeholder="36ABCDE1234F1Z5" />
+          </Field>
+          <Field id="r-invno" label="Invoice no." required error={err('supplierInvoiceNo')}>
+            <Input id="r-invno" value={header.supplierInvoiceNo} onChange={(e) => setH('supplierInvoiceNo', e.target.value)} aria-invalid={Boolean(err('supplierInvoiceNo'))} aria-describedby={err('supplierInvoiceNo') ? 'r-invno-err' : undefined} maxLength={40} className="tnum" />
+          </Field>
+          <Field id="r-invdate" label="Invoice date" required error={err('supplierInvoiceDate')}>
+            <Input id="r-invdate" type="date" max={today()} value={header.supplierInvoiceDate} onChange={(e) => setH('supplierInvoiceDate', e.target.value)} aria-invalid={Boolean(err('supplierInvoiceDate'))} aria-describedby={err('supplierInvoiceDate') ? 'r-invdate-err' : undefined} className="tnum" />
+          </Field>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input ref={fileRef} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="sr-only" id="r-file" onChange={(e) => void onUpload(e.target.files?.[0])} />
+          {attachment ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 text-body-sm text-ink-600"><Paperclip className="size-4 text-ink-400" aria-hidden />Invoice file:</span>
+              <Attachment id={attachment.id} name={attachment.name} />
+              <Button variant="ghost" size="sm" onClick={() => { setAttachment(null); touch() }} aria-label="Remove the invoice file"><X />Remove</Button>
+            </>
+          ) : (
+            <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()} disabled={busy === 'upload'}>
+              <Upload />
+              {busy === 'upload' ? 'Uploading…' : 'Attach supplier invoice (PDF or photo)'}
+            </Button>
+          )}
+          {err('attachmentFileId') ? <span className="text-caption text-critical-700">{err('attachmentFileId')}</span> : null}
+        </div>
+      </Panel>
+
+      <Panel
+        title={`Lines (${count(lines.filter((l) => !isBlank(l)).length)})`}
+        description="Quantities are in packs. Rate is the purchase price per pack before GST; free packs aren’t charged."
+        className="mt-4"
+        flush
+        actions={
+          <span className="flex flex-wrap gap-2">
+            <input ref={csvRef} type="file" accept=".csv,text/csv" className="sr-only" id="r-csv" onChange={(e) => void onCsvFile(e.target.files?.[0])} />
+            <Button variant="ghost" size="sm" onClick={downloadTemplate}><FileText />CSV template</Button>
+            <Button variant="secondary" size="sm" onClick={() => csvRef.current?.click()} disabled={Boolean(busy)}><FileSpreadsheet />Import CSV</Button>
+          </span>
+        }
+      >
+        {err('lines') ? <p className="px-4 pb-2 text-caption text-critical-700">{err('lines')}</p> : null}
+        {lineErrorsLeft ? <p className="px-4 pb-2 text-caption text-critical-700" role="status">{count(lineErrorsLeft)} line field{lineErrorsLeft > 1 ? 's' : ''} need{lineErrorsLeft > 1 ? '' : 's'} attention.</p> : null}
+        <div className="scrollbar-thin relative overflow-x-auto">
+          <table className="w-full min-w-[1180px] text-body-sm">
+            <caption className="sr-only">Receipt lines</caption>
+            <thead>
+              <tr className="border-b border-ink-50 text-left text-caption text-ink-400">
+                <th scope="col" className="w-8 py-2 pl-4 font-medium">#</th>
+                <th scope="col" className="px-2 py-2 font-medium">Medicine *</th>
+                <th scope="col" className="px-2 py-2 font-medium">Batch no. *</th>
+                <th scope="col" className="px-2 py-2 font-medium">Mfg</th>
+                <th scope="col" className="px-2 py-2 font-medium">Expiry *</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium">Qty *</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium">Free</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium">Rate ₹ *</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium">Disc. %</th>
+                <th scope="col" className="px-2 py-2 font-medium">GST *</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium">MRP ₹ *</th>
+                <th scope="col" className="px-2 py-2 font-medium">Rack</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium">Amount</th>
+                <th scope="col" className="py-2 pr-4"><span className="sr-only">Remove</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l, i) => {
+                const n = i + 1
+                const a = lineAmounts({ qty: numOr(l.qty), purchaseRate: numOr(l.purchaseRate), discountPct: numOr(l.discountPct), gstRate: numOr(l.gstRate) })
+                const cell = (f: keyof DraftLine, label: string, props: React.ComponentProps<'input'> = {}) => {
+                  const e = err(`lines.${i}.${f}`)
+                  const id = `line-${l.key}-${f}`
+                  return (
+                    <td className="px-2 py-1.5 align-top">
+                      <Input id={id} value={String(l[f] ?? '')} onChange={(ev) => setL(i, { [f]: ev.target.value } as Partial<DraftLine>)} aria-label={`Line ${n} ${label}`} aria-invalid={Boolean(e)} aria-describedby={e ? `${id}-err` : undefined} {...props} className={cn('h-8 px-2 text-body-sm', props.className)} />
+                      {e ? <p id={`${id}-err`} className="mt-0.5 max-w-[160px] text-micro text-critical-700">{e}</p> : null}
+                    </td>
+                  )
+                }
+                // Errors about the row itself (wrong medicine, not a line of the PO) show under the medicine.
+                const medErr = err(`lines.${i}.medicineCode`) ?? err(`lines.${i}.poLineId`) ?? err(`lines.${i}`)
+                return (
+                  <tr key={l.key} className={cn('border-b border-ink-50', Object.keys(errors).some((k) => k.startsWith(`lines.${i}.`) || k === `lines.${i}`) && 'bg-critical-50/40')}>
+                    <td className="tnum py-1.5 pl-4 align-top text-caption leading-8 text-ink-400">{n}</td>
+                    <td className="px-2 py-1.5 align-top">
+                      <MedicinePicker
+                        label={`Line ${n} medicine`}
+                        value={l.medicineCode ? { code: l.medicineCode, name: l.medicineName, pack: l.pack } : null}
+                        invalid={Boolean(medErr)}
+                        describedBy={medErr ? `line-${l.key}-med-err` : undefined}
+                        onPick={(m) => setL(i, { medicineCode: m.code, medicineName: m.name, pack: m.pack, price: m.price, gstRate: l.gstRate || (m.gstRate !== null ? String(m.gstRate) : ''), mrp: l.mrp || (m.mrp ? String(m.mrp) : '') })}
+                        onClear={() => setL(i, { medicineCode: '', medicineName: '', pack: '', price: null })}
+                      />
+                      {medErr ? <p id={`line-${l.key}-med-err`} className="mt-0.5 max-w-[220px] text-micro text-critical-700">{medErr}</p> : null}
+                      {l.poLineId ? <p className="tnum mt-0.5 text-micro text-brand-700">PO line{linked?.outstanding.has(l.poLineId) ? ` · ${linked.outstanding.get(l.poLineId)} outstanding` : ''}</p> : null}
+                    </td>
+                    {cell('batchNo', 'batch number', { maxLength: 40, className: 'w-28 uppercase' })}
+                    {cell('mfgDate', 'manufacturing date', { type: 'date', className: 'w-36 tnum' })}
+                    {cell('expiryDate', 'expiry date', { type: 'date', min: today(), className: 'w-36 tnum' })}
+                    {cell('qty', 'quantity in packs', { type: 'number', min: 1, step: 1, inputMode: 'numeric', className: 'w-20 text-right tnum', title: l.poLineId && linked?.outstanding.has(l.poLineId) ? `${linked.outstanding.get(l.poLineId)} outstanding on ${poCode}` : undefined })}
+                    {cell('freeQty', 'free packs', { type: 'number', min: 0, step: 1, inputMode: 'numeric', className: 'w-16 text-right tnum' })}
+                    {cell('purchaseRate', 'purchase rate per pack', { type: 'number', min: 0, step: 'any', inputMode: 'decimal', className: 'w-24 text-right tnum' })}
+                    {cell('discountPct', 'discount percent', { type: 'number', min: 0, max: 100, step: 'any', inputMode: 'decimal', className: 'w-16 text-right tnum' })}
+                    <td className="px-2 py-1.5 align-top">
+                      <Select value={l.gstRate} onValueChange={(v) => setL(i, { gstRate: v })} options={GST_RATES.map((r) => ({ value: String(r), label: `${r}%` }))} placeholder="—" ariaLabel={`Line ${n} GST rate`} invalid={Boolean(err(`lines.${i}.gstRate`))} className="h-8 w-20" />
+                      {err(`lines.${i}.gstRate`) ? <p className="mt-0.5 max-w-[100px] text-micro text-critical-700">{err(`lines.${i}.gstRate`)}</p> : null}
+                    </td>
+                    {cell('mrp', 'MRP per pack', { type: 'number', min: 0, step: 'any', inputMode: 'decimal', className: 'w-24 text-right tnum' })}
+                    {cell('rackLocation', 'rack location', { maxLength: 40, className: 'w-20' })}
+                    <td className="tnum px-2 py-1.5 text-right align-top leading-8 whitespace-nowrap text-ink-800">{rupee2(a.total)}</td>
+                    <td className="py-1.5 pr-4 align-top">
+                      <Button variant="ghost" size="icon-sm" onClick={() => removeLine(i)} aria-label={`Remove line ${n}`}><Trash2 /></Button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-50 px-4 py-3">
+          <Button variant="secondary" size="sm" onClick={() => { setLines((ls) => [...ls, blankLine()]); touch() }}><Plus />Add line</Button>
+          <Totals {...totals} />
+        </div>
+      </Panel>
+
+      <CsvPreview data={csv} busy={busy === 'import'} onClose={() => setCsv(null)} onImport={() => void importCsv()} />
+    </>
+  )
+}
+
+function Field({ id, label, required, error, children }: { id: string; label: string; required?: boolean; error?: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <Label htmlFor={id}>
+        {label}
+        {required ? <span className="text-critical-600"> *</span> : null}
+      </Label>
+      {children}
+      {error ? <p id={`${id}-err`} className="mt-1 text-caption text-critical-700">{error}</p> : null}
+    </div>
+  )
+}
+
+function CsvPreview({ data, busy, onClose, onImport }: { data: (CsvResult & { name: string }) | null; busy: boolean; onClose: () => void; onImport: () => void }) {
+  const bad = data?.lines.filter((l) => l.problems.length).length ?? 0
+  return (
+    <Dialog open={Boolean(data)} onOpenChange={(o) => !o && !busy && onClose()}>
+      {data ? (
+        <DialogContent title={`Import ${data.name}`} description="Check the lines read from the file. They are added to this receipt and saved as a draft, which the server then checks line by line." className="max-w-4xl">
+          <DialogBody>
+            {data.errors.map((e) => <p key={e} role="alert" className="mb-2 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">{e}</p>)}
+            {data.ignoredColumns.length ? <p className="mb-2 text-caption text-ink-500">Ignored columns: {data.ignoredColumns.join(', ')}.</p> : null}
+            {data.lines.length ? (
+              <>
+                <p className="mb-2 text-body-sm text-ink-600">{count(data.lines.length)} lines{bad ? <>, <span className="font-medium text-critical-700">{count(bad)} with problems</span> (you can import and fix them in the grid)</> : null}.</p>
+                <div className="scrollbar-thin max-h-[50vh] overflow-auto rounded-chip ring-1 ring-ink-100">
+                  <table className="w-full text-caption">
+                    <caption className="sr-only">Lines in the file</caption>
+                    <thead className="sticky top-0 bg-ink-50 text-left text-ink-500">
+                      <tr>{['Row', 'Code', 'Batch', 'Mfg', 'Expiry', 'Qty', 'Free', 'Rate', 'Disc', 'GST', 'MRP', 'Rack', 'Problems'].map((h) => <th key={h} scope="col" className="px-2 py-1.5 font-medium whitespace-nowrap">{h}</th>)}</tr>
+                    </thead>
+                    <tbody className="tnum divide-y divide-ink-50">
+                      {data.lines.map((l) => {
+                        const v = l.values
+                        return (
+                          <tr key={l.row} className={l.problems.length ? 'bg-critical-50/50' : undefined}>
+                            <td className="px-2 py-1 text-ink-400">{l.row}</td>
+                            {[v.medicineCode, v.batchNo, v.mfgDate, v.expiryDate, v.qty, v.freeQty, v.purchaseRate, v.discountPct, v.gstRate, v.mrp, v.rackLocation].map((x, k) => <td key={k} className="px-2 py-1 whitespace-nowrap">{x || '—'}</td>)}
+                            <td className="px-2 py-1 text-critical-700">{l.problems.join('; ')}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : !data.errors.length ? (
+              <p className="text-body-sm text-ink-500">No lines in this file.</p>
+            ) : null}
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="ghost" onClick={downloadTemplate}><FileText />Template</Button>
+            <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+            <Button onClick={onImport} disabled={busy || !data.lines.length}>{busy ? 'Adding…' : `Add ${count(data.lines.length)} lines`}</Button>
+          </DialogFooter>
+        </DialogContent>
+      ) : null}
+    </Dialog>
+  )
+}

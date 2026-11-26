@@ -1,16 +1,19 @@
 'use client'
-import { PackageX, Pencil, Plus, Power, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Power, Trash2 } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { PageHeader, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useReloader } from '@/hooks/useReloader'
-import { count, rupee } from '@/lib/format'
+import { count, humanize, rupee } from '@/lib/format'
 import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { MEDICINE_CATEGORIES } from '@/services/reference.service'
-import { createMedicine, deleteMedicine, listMedicines, setStockBulk, updateMedicine, type MedicineInput } from '@/services/medicines.service'
-import { confirmAction, openForm } from '@/store/overlay.store'
-import type { Medicine } from '@/types'
+import { createMedicine, deleteMedicine, listMedicines, updateMedicine, type MedicineInput } from '@/services/medicines.service'
+import { confirmAction, openForm, type FieldValue } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
+import { DOSAGE_FORMS, DRUG_SCHEDULES, GST_RATES, type Medicine } from '@/types'
+import { CategoriesPanel } from './CategoriesPanel'
 
 /** Built on render: specialties and categories come from the server in live mode. */
 const filters = (): FilterDef[] => [
@@ -20,78 +23,119 @@ const filters = (): FilterDef[] => [
   { key: 'status', label: 'Statuses', options: opts(['active', 'discontinued']) },
 ]
 
+/** Stock is what the partner pharmacies hold and can sell (derived on the server), read-only here. */
 function stockBadge(m: Medicine) {
   if (m.stock === 0) return <StatusBadge label="Out of stock" tone="danger" />
   if (m.stock < 30) return <StatusBadge label={`Low · ${m.stock}`} tone="pending" />
   return <StatusBadge label={`In stock · ${count(m.stock)}`} tone="success" />
 }
 
+const SCHEDULE_LABEL: Record<string, string> = { otc: 'OTC', H: 'Schedule H', H1: 'Schedule H1', X: 'Schedule X', G: 'Schedule G' }
+
 const columns: Column<Medicine>[] = [
   { key: 'name', header: 'Medicine', sortable: true, cell: (m) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{m.name}</div><div className="truncate text-caption text-ink-400">{m.generic}</div></div>, csv: (m) => m.name },
-  { key: 'brand', header: 'Brand', sortable: true, hideBelow: 'lg', cell: (m) => m.brand, csv: (m) => m.brand },
+  { key: 'brand', header: 'Brand', sortable: true, hideBelow: 'lg', cell: (m) => <div className="min-w-0"><div className="truncate">{m.brand}</div>{m.manufacturer ? <div className="truncate text-caption text-ink-400">{m.manufacturer}</div> : null}</div>, csv: (m) => m.brand },
+  { key: 'manufacturer', header: 'Manufacturer', csvOnly: true, cell: () => null, csv: (m) => m.manufacturer ?? '' },
   { key: 'category', header: 'Category', sortable: true, hideBelow: 'md', cell: (m) => m.category, csv: (m) => m.category },
-  { key: 'pack', header: 'Pack', hideBelow: 'xl', cell: (m) => m.pack, csv: (m) => m.pack },
-  { key: 'rx', header: 'Type', hideBelow: 'lg', cell: (m) => (m.rx ? 'Rx' : 'OTC'), csv: (m) => (m.rx ? 'Rx' : 'OTC') },
+  { key: 'pack', header: 'Pack', hideBelow: 'xl', cell: (m) => <div className="min-w-0"><div className="truncate">{m.pack}</div>{m.dosageForm || m.unitsPerPack ? <div className="truncate text-caption text-ink-400">{[m.dosageForm ? humanize(m.dosageForm) : null, m.unitsPerPack ? `${m.unitsPerPack} / pack` : null].filter(Boolean).join(' · ')}</div> : null}</div>, csv: (m) => m.pack },
+  { key: 'dosageForm', header: 'Dosage form', csvOnly: true, cell: () => null, csv: (m) => m.dosageForm ?? '' },
+  { key: 'unitsPerPack', header: 'Units per pack', csvOnly: true, cell: () => null, csv: (m) => m.unitsPerPack ?? '' },
+  { key: 'rx', header: 'Type', hideBelow: 'lg', cell: (m) => <div className="whitespace-nowrap">{m.rx ? 'Rx' : 'OTC'}{m.schedule && m.schedule !== 'otc' ? <div className="text-caption text-ink-400">{SCHEDULE_LABEL[m.schedule]}</div> : null}</div>, csv: (m) => (m.rx ? 'Rx' : 'OTC') },
+  { key: 'schedule', header: 'Schedule', csvOnly: true, cell: () => null, csv: (m) => m.schedule ?? '' },
+  { key: 'tax', header: 'HSN · GST', hideBelow: 'xl', cell: (m) => (m.hsnCode || (m.gstRate !== null && m.gstRate !== undefined) ? <span className="tnum whitespace-nowrap">{m.hsnCode ?? '—'} · {m.gstRate ?? '—'}%</span> : <StatusBadge label="Tax not set" tone="pending" />), csv: (m) => m.hsnCode ?? '' },
+  { key: 'gstRate', header: 'GST %', csvOnly: true, cell: () => null, csv: (m) => m.gstRate ?? '' },
   { key: 'mrp', header: 'MRP', sortable: true, align: 'right', hideBelow: 'md', cell: (m) => rupee(m.mrp), csv: (m) => m.mrp },
   { key: 'price', header: 'Price', sortable: true, align: 'right', cell: (m) => rupee(m.price), csv: (m) => m.price },
-  { key: 'stock', header: 'Stock', sortable: true, cell: stockBadge, csv: (m) => m.stock },
+  { key: 'stock', header: 'Stock (partners)', sortable: true, cell: stockBadge, csv: (m) => m.stock },
   { key: 'status', header: 'Status', sortable: true, hideBelow: 'md', cell: (m) => <StatusBadge status={m.status} />, csv: (m) => m.status },
 ]
 
+type MedicineForm = Omit<MedicineInput, 'gstRate' | 'dosageForm' | 'schedule'> & { gstRate: string; dosageForm: string; schedule: string }
+
+const NOT_SET = { value: '', label: 'Not set' }
+
 export function MedicinesScreen() {
   const [signal, reload] = useReloader()
+  const canEdit = can('pharmacy.edit')
 
   const form = (m?: Medicine) =>
-    openForm<MedicineInput>({
+    openForm<MedicineForm>({
       title: m ? `Edit ${m.name}` : 'Add medicine',
+      description: 'Stock isn’t set here: it is what the partner pharmacies hold, from the stock they receive.',
       fields: [
         { name: 'name', label: 'Name', required: true, full: true },
         { name: 'generic', label: 'Generic / composition', required: true, full: true },
         { name: 'brand', label: 'Brand', required: true },
+        { name: 'manufacturer', label: 'Manufacturer', placeholder: 'e.g. Sun Pharma' },
         { name: 'category', label: 'Category', type: 'select', required: true, options: plainOpts(MEDICINE_CATEGORIES) },
         { name: 'pack', label: 'Pack size', required: true, placeholder: 'Strip of 15 tablets' },
-        { name: 'stock', label: 'Stock', type: 'number', required: true, min: 0, max: 100000 },
+        { name: 'dosageForm', label: 'Dosage form', type: 'select', options: [NOT_SET, ...opts(DOSAGE_FORMS)] },
+        { name: 'unitsPerPack', label: 'Units per pack', type: 'number', min: 0, max: 1000, hint: 'Tablets, ml… in one pack (blank: not set). Stock is counted in packs.' },
+        { name: 'hsnCode', label: 'HSN code', placeholder: '30049099', validate: (v) => (String(v).trim() && !/^\d{4,8}$/.test(String(v).trim()) ? 'HSN is 4 to 8 digits.' : undefined) },
+        { name: 'gstRate', label: 'GST rate', type: 'select', options: [NOT_SET, ...GST_RATES.map((r) => ({ value: String(r), label: `${r}%` }))] },
+        { name: 'schedule', label: 'Drug schedule', type: 'select', options: [NOT_SET, ...DRUG_SCHEDULES.map((s) => ({ value: s, label: SCHEDULE_LABEL[s] }))] },
         { name: 'mrp', label: 'MRP (₹)', type: 'number', required: true, min: 1 },
         { name: 'price', label: 'Selling price (₹)', type: 'number', required: true, min: 1, validate: (v, all) => (Number(v) > Number(all.mrp) ? 'Selling price cannot exceed MRP.' : undefined) },
         { name: 'status', label: 'Status', type: 'select', required: true, options: opts(['active', 'discontinued']) },
         { name: 'rx', label: 'Prescription required', type: 'switch' },
       ],
-      initial: m ? { ...m } : { status: 'active', stock: 100, rx: false },
+      initial: m
+        ? ({ ...m, hsnCode: m.hsnCode ?? '', manufacturer: m.manufacturer ?? '', gstRate: m.gstRate === null || m.gstRate === undefined ? '' : String(m.gstRate), dosageForm: m.dosageForm ?? '', schedule: m.schedule ?? '', unitsPerPack: m.unitsPerPack ?? '' } as Record<string, FieldValue>)
+        : { status: 'active', rx: false },
       submitLabel: m ? 'Save changes' : 'Add medicine',
-      onSubmit: async (v) => { await act(() => (m ? updateMedicine(m.id, v) : createMedicine(v)), m ? 'Medicine updated' : 'Medicine added'); reload() },
+      onSubmit: async (v) => {
+        const input: MedicineInput = {
+          ...v,
+          gstRate: v.gstRate === '' ? null : Number(v.gstRate),
+          dosageForm: (v.dosageForm || null) as MedicineInput['dosageForm'],
+          schedule: (v.schedule || null) as MedicineInput['schedule'],
+          unitsPerPack: v.unitsPerPack ? Number(v.unitsPerPack) : null,
+          hsnCode: v.hsnCode || null,
+          manufacturer: v.manufacturer || null,
+        }
+        await act(() => (m ? updateMedicine(m.id, input) : createMedicine(input)), m ? 'Medicine updated' : 'Medicine added')
+        reload()
+      },
     })
 
   const remove = (m: Medicine) =>
     confirmAction({ title: `Delete ${m.name}?`, description: 'It will be removed from the catalogue.', confirmLabel: 'Delete', destructive: true, onConfirm: async () => { await act(() => deleteMedicine(m.id), 'Medicine deleted'); reload() } })
 
-  const actions = (m: Medicine): RowAction[] => [
-    { label: 'Edit', icon: Pencil, onSelect: () => form(m) },
-    { label: m.stock === 0 ? 'Restock to 100' : 'Mark out of stock', icon: PackageX, onSelect: () => fire(() => updateMedicine(m.id, { stock: m.stock === 0 ? 100 : 0 }), m.stock === 0 ? 'Restocked' : 'Marked out of stock', reload) },
-    { label: m.status === 'active' ? 'Discontinue' : 'Reactivate', icon: Power, onSelect: () => fire(() => updateMedicine(m.id, { status: m.status === 'active' ? 'discontinued' : 'active' }), 'Medicine updated', reload) },
-    { label: 'Delete', icon: Trash2, destructive: true, onSelect: () => remove(m) },
-  ]
+  const actions = (m: Medicine): RowAction[] =>
+    canEdit
+      ? [
+          { label: 'Edit', icon: Pencil, onSelect: () => form(m) },
+          { label: m.status === 'active' ? 'Discontinue' : 'Reactivate', icon: Power, onSelect: () => fire(() => updateMedicine(m.id, { status: m.status === 'active' ? 'discontinued' : 'active' }), 'Medicine updated', reload) },
+          { label: 'Delete', icon: Trash2, destructive: true, onSelect: () => remove(m) },
+        ]
+      : []
 
   return (
     <>
-      <PageHeader title="Medicines" description="The KDC+ pharmacy catalogue." actions={<Button onClick={() => form()}><Plus />Add medicine</Button>} />
-      <DataTable
-        fetcher={listMedicines}
-        columns={columns}
-        rowKey={(m) => m.id}
-        filters={filters()}
-        searchPlaceholder="Search name, generic, brand"
-        actions={actions}
-        reloadSignal={signal}
-        defaultSort={{ key: 'name', dir: 'asc' }}
-        exportName="kdc-medicines"
-        emptyTitle="No medicines"
-        bulkActions={(rows, clear) => (
-          <>
-            <Button size="sm" variant="secondary" onClick={() => fire(() => setStockBulk(rows.map((r) => r.id), 0), `${rows.length} marked out of stock`, () => { clear(); reload() })}>Mark out of stock</Button>
-            <Button size="sm" variant="secondary" onClick={() => fire(() => setStockBulk(rows.map((r) => r.id), 100), `${rows.length} restocked to 100`, () => { clear(); reload() })}>Restock to 100</Button>
-          </>
-        )}
-      />
+      <PageHeader title="Medicines" description="The KDC+ pharmacy catalogue. Stock is the total the partner pharmacies can sell." actions={canEdit ? <Button onClick={() => form()}><Plus />Add medicine</Button> : undefined} />
+      <Tabs defaultValue="catalogue">
+        <TabsList>
+          <TabsTrigger value="catalogue">Catalogue</TabsTrigger>
+          <TabsTrigger value="categories">Categories</TabsTrigger>
+        </TabsList>
+        <TabsContent value="catalogue">
+          <DataTable
+            fetcher={listMedicines}
+            columns={columns}
+            rowKey={(m) => m.id}
+            filters={filters()}
+            searchPlaceholder="Search name, generic, brand"
+            actions={canEdit ? actions : undefined}
+            reloadSignal={signal}
+            defaultSort={{ key: 'name', dir: 'asc' }}
+            exportName="kdc-medicines"
+            emptyTitle="No medicines"
+          />
+        </TabsContent>
+        <TabsContent value="categories">
+          <CategoriesPanel canEdit={canEdit} onChanged={reload} />
+        </TabsContent>
+      </Tabs>
     </>
   )
 }

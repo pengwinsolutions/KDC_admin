@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { Inter, Manrope } from 'next/font/google'
 import { Toaster } from 'sonner'
+import { TopProgress } from '@/components/layout/top-progress'
 import './globals.css'
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap' })
@@ -19,6 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en-IN" className={`${inter.variable} ${manrope.variable}`}>
       <body>
+        <TopProgress />
         {children}
         <Toaster position="bottom-right" richColors closeButton toastOptions={{ style: { borderRadius: 14, fontFamily: 'var(--font-sans)' } }} />
       </body>

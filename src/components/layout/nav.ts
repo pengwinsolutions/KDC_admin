@@ -1,12 +1,13 @@
 import { can } from '@/store/session.store'
-import { Activity, BadgeCheck, BarChart3, Bell, Building2, CalendarClock, ClipboardCheck, CreditCard, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Percent, Pill, Settings, ShieldCheck, Stethoscope, TestTubes, Users, Wallet, Gem } from 'lucide-react'
+import { Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Pill, Settings, ShieldAlert, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
 import type { ComponentType } from 'react'
 
 export interface NavItem {
   href: string
   label: string
   icon: ComponentType<{ className?: string }>
-  badge?: 'verification' | 'approvals' | 'support' | 'notifications'
+  /** labs: home collections unassigned + reports overdue + collection codes locked. pharmacy: partner change requests + documents to review. */
+  badge?: 'verification' | 'approvals' | 'support' | 'notifications' | 'labs' | 'pharmacy'
   gold?: boolean
   /** The permission needed to open it (live mode). None: every admin. */
   perm?: string
@@ -29,22 +30,46 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Commerce', items: [
     { href: '/pharmacy', label: 'Pharmacy', icon: Building2, perm: 'pharmacy.view' },
+    // Wave 3: partners' legal change requests and compliance documents waiting for KDC+.
+    { href: '/pharmacy/approvals', label: 'Pharmacy approvals', icon: FileCheck2, badge: 'pharmacy', perm: 'pharmacy.view' },
+    // Wave 4: batch recalls KDC+ issues across every pharmacy (issuing and closing: pharmacy.approve).
+    { href: '/pharmacy/recalls', label: 'Batch recalls', icon: ShieldAlert, perm: 'pharmacy.view' },
+    // Wave 5: post-delivery returns at every partner, and partners' KPIs side by side.
+    { href: '/pharmacy/returns', label: 'Pharmacy returns', icon: Undo2, perm: 'pharmacy.view' },
+    { href: '/pharmacy/insights', label: 'Partner KPIs', icon: Gauge, perm: 'pharmacy.view' },
     { href: '/pharmacy/medicines', label: 'Medicines', icon: Pill, perm: 'pharmacy.view' },
-    { href: '/labs', label: 'Labs', icon: FlaskConical, perm: 'labs.view' },
+    // KDC+'s own pharmacy (its sub-pages are tabs inside /pharmacy/store).
+    { href: '/pharmacy/store', label: 'KDC+ Store', icon: Store, perm: 'pharmacy.view' },
+    { href: '/pharmacy/store/purchase-orders', label: 'Purchase orders', icon: ClipboardList, perm: 'pharmacy.view' },
+    { href: '/pharmacy/store/suppliers', label: 'Suppliers', icon: Truck, perm: 'pharmacy.view' },
+  ] },
+  // Labs (diagnostics); its pages are also tabs inside /labs.
+  { group: 'Labs', items: [
+    { href: '/labs', label: 'Lab operations', icon: FlaskConical, badge: 'labs', perm: 'labs.view' },
+    { href: '/labs/partners', label: 'Partner labs', icon: Microscope, perm: 'labs.view' },
     { href: '/labs/tests', label: 'Lab tests', icon: TestTubes, perm: 'labs.view' },
+    { href: '/labs/agents', label: 'Field & delivery agents', icon: Bike, perm: 'agents.view' },
+    { href: '/labs/analytics', label: 'Lab analytics', icon: ChartLine, perm: 'labs.view' },
   ] },
   { group: 'KDC+ Plus', items: [
-    { href: '/membership', label: 'Members', icon: Crown, gold: true, perm: 'membership.view' },
-    { href: '/membership/plans', label: 'Plans', icon: Gem, gold: true, perm: 'membership.view' },
+    { href: '/subscriptions', label: 'Subscribers', icon: Crown, gold: true, perm: 'membership.view' },
+    { href: '/subscriptions/plans', label: 'Plans', icon: Gem, gold: true, perm: 'membership.view' },
   ] },
   { group: 'Finance', items: [
     { href: '/finance/transactions', label: 'Transactions', icon: CreditCard, perm: 'payments.view' },
     { href: '/finance/commissions', label: 'Commissions', icon: Percent, perm: 'commissions.view' },
     { href: '/finance/earnings', label: 'Doctor earnings', icon: Wallet, perm: 'payouts.view' },
     { href: '/finance/payouts', label: 'Payouts', icon: HandCoins, perm: 'payouts.view' },
+    // Wave 5: partner pharmacy settlements (maker-checker) and their GST registers.
+    { href: '/pharmacy/settlements', label: 'Pharmacy settlements', icon: Landmark, perm: 'payouts.view' },
+    { href: '/pharmacy/gst', label: 'Pharmacy GST', icon: FileSpreadsheet, perm: 'reports.view' },
   ] },
   { group: 'Engagement', items: [
+    // The inbox is everyone's; its other sections are also tabs inside /notifications.
     { href: '/notifications', label: 'Notifications', icon: Bell, badge: 'notifications' },
+    { href: '/notifications/campaigns', label: 'Campaigns', icon: Megaphone, perm: 'notifications.view' },
+    { href: '/notifications/templates', label: 'Message templates', icon: MessageSquareText, perm: 'notifications.view' },
+    { href: '/notifications/deliveries', label: 'Delivery log', icon: Send, perm: 'notifications.view' },
     { href: '/content', label: 'Content', icon: FileText, perm: 'content.view' },
     { href: '/support', label: 'Support tickets', icon: Headphones, badge: 'support', perm: 'support.view' },
   ] },

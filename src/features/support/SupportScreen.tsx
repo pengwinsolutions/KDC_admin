@@ -1,5 +1,6 @@
 'use client'
 import { useCallback, useState } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { AlertCircle, Clock4, Inbox, LifeBuoy, Send, UserX } from 'lucide-react'
 import { DataTable, type Column, type FilterDef } from '@/components/data/data-table'
 import { ErrorState, PageHeader, StatRow, StatTile, StatusBadge, type Tone } from '@/components/data/primitives'
@@ -41,7 +42,15 @@ const columns: Column<SupportTicket>[] = [
 ]
 
 export function SupportScreen() {
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  // ?open=<ticket code> opens that ticket (links from the notification inbox).
+  const params = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
+  const [selectedId, setSelectedId] = useState<string | null>(params.get('open'))
+  const close = () => {
+    setSelectedId(null)
+    if (params.get('open')) router.replace(pathname, { scroll: false })
+  }
   const [signal, reload] = useReloader()
   const stats = useResource(getSupportStats, String(signal))
   const s = stats.data
@@ -60,7 +69,7 @@ export function SupportScreen() {
         ) : null}
       </StatRow>
       <DataTable fetcher={listTickets} columns={columns} rowKey={(t) => t.id} filters={filters} searchPlaceholder="Search ticket, subject, person" onRowClick={(t) => setSelectedId(t.id)} reloadSignal={signal} defaultSort={{ key: 'updatedAt', dir: 'desc' }} exportName="kdc-support-tickets" emptyTitle="No tickets" />
-      <Sheet open={Boolean(selectedId)} onOpenChange={(o) => !o && setSelectedId(null)}>
+      <Sheet open={Boolean(selectedId)} onOpenChange={(o) => !o && close()}>
         {selectedId ? <TicketDrawer key={selectedId} id={selectedId} onChanged={reload} /> : null}
       </Sheet>
     </>

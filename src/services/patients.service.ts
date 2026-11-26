@@ -4,5 +4,23 @@ import * as live from './live/patients.service'
 import * as mock from './mock/patients.service'
 
 const impl: typeof mock = LIVE ? live : mock
-export const { listPatients, getPatient, getPatientActivity, createPatient, updatePatient, setPatientStatus, notifyPatient } = impl
+export const {
+  listPatients,
+  getPatientStats,
+  revealPatientContact,
+  exportPatients,
+  bulkPatients,
+  getPatient,
+  getPatientTimeline,
+  listPatientNotes,
+  addPatientNote,
+  setPatientNotePinned,
+  listPatientDocuments,
+  openPatientDocument,
+  getPatientActivity,
+  createPatient,
+  updatePatient,
+  setPatientStatus,
+  notifyPatient,
+} = impl
 export type { PatientInput } from './mock/patients.service'

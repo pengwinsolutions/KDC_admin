@@ -4,5 +4,25 @@ import * as live from './live/doctors.service'
 import * as mock from './mock/doctors.service'
 
 const impl: typeof mock = LIVE ? live : mock
-export const { listDoctors, getDoctor, getDoctorActivity, updateDoctor, setDoctorStatus } = impl
+export const {
+  listDoctors,
+  getDoctorStats,
+  revealDoctorContact,
+  exportDoctors,
+  bulkDoctors,
+  getDoctor,
+  getDoctorPerformance,
+  getDoctorFinance,
+  getDoctorSchedule,
+  listDoctorReviews,
+  getDoctorVerification,
+  getDoctorTimeline,
+  listDoctorNotes,
+  addDoctorNote,
+  setDoctorNotePinned,
+  listDoctorAppointments,
+  updateDoctor,
+  setDoctorStatus,
+  listSpecialtyOptions,
+} = impl
 export type { DoctorUpdate } from './mock/doctors.service'

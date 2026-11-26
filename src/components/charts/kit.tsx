@@ -8,6 +8,8 @@ import { rupee, rupeeCompact, count } from '@/lib/format'
  * so the streams are told apart with blue, light blue and ink, always with a legend.
  */
 export const STREAM_COLORS: Record<string, string> = { Consultations: '#0068C8', Pharmacy: '#54A3FA', Diagnostics: '#425D77', Membership: '#C9A646' }
+/** What a revenue stream is called on screen: the API's `Membership` stream is KDC+ Plus subscriptions. */
+export const streamLabel = (name: string) => (name === 'Membership' ? 'Subscriptions' : name)
 
 const axis = { fontSize: 11, fill: '#657E94' }
 
@@ -54,7 +56,7 @@ export function StreamArea({ data, height = 260 }: { data: Record<string, string
   const series = Object.keys(STREAM_COLORS)
   return (
     <>
-      <Legend items={series.map((name) => ({ name, color: STREAM_COLORS[name] }))} />
+      <Legend items={series.map((name) => ({ name: streamLabel(name), color: STREAM_COLORS[name] }))} />
       <div style={{ height }}>
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 600, height }}>
           <AreaChart data={data} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
@@ -63,7 +65,7 @@ export function StreamArea({ data, height = 260 }: { data: Record<string, string
             <YAxis tick={axis} axisLine={false} tickLine={false} tickFormatter={rupeeCompact} width={52} />
             <Tooltip content={<ChartTooltip format={rupee} />} cursor={{ stroke: '#BBC8D5', strokeWidth: 1 }} />
             {series.map((key) => (
-              <Area key={key} dataKey={key} name={key} stackId="1" type="monotone" stroke={STREAM_COLORS[key]} strokeWidth={2} fill={STREAM_COLORS[key]} fillOpacity={0.14} dot={false} activeDot={{ r: 4, stroke: '#fff', strokeWidth: 2 }} isAnimationActive={false} />
+              <Area key={key} dataKey={key} name={streamLabel(key)} stackId="1" type="monotone" stroke={STREAM_COLORS[key]} strokeWidth={2} fill={STREAM_COLORS[key]} fillOpacity={0.14} dot={false} activeDot={{ r: 4, stroke: '#fff', strokeWidth: 2 }} isAnimationActive={false} />
             ))}
           </AreaChart>
         </ResponsiveContainer>

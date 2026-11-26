@@ -2,7 +2,13 @@
 import { LIVE } from '@/lib/api/config'
 import * as live from './live/medicines.service'
 import * as mock from './mock/medicines.service'
+import * as liveCategories from './live/medicineCategories.service'
+import * as mockCategories from './mock/medicineCategories.service'
 
 const impl: typeof mock = LIVE ? live : mock
-export const { listMedicines, createMedicine, updateMedicine, deleteMedicine, setStockBulk } = impl
+export const { listMedicines, createMedicine, updateMedicine, deleteMedicine } = impl
 export type { MedicineInput } from './mock/medicines.service'
+
+const cats: typeof mockCategories = LIVE ? liveCategories : mockCategories
+export const { listCategories, createCategory, updateCategory } = cats
+export type { CategoryInput } from './mock/medicineCategories.service'

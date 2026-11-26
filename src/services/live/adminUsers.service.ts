@@ -1,8 +1,9 @@
 import { api } from '@/lib/api/http'
 import { ApiError } from '@/lib/api/errors'
 import { listQuery, mapPage, pagedList } from '@/lib/api/list'
-import type { AdminStatus, AdminUser, ListParams, Paged, Permission, Role } from '@/types'
-import type { AdminUserInput } from '../mock/adminUsers.service'
+import { ACCESS_ACTIONS, groupOf, moduleSlug } from '@/lib/access'
+import type { AccessSource, AdminAccess, AdminStatus, AdminUser, ListParams, Paged, Permission, PermissionModuleDef, Role } from '@/types'
+import type { AdminUserInput, InvitationOutcome } from '../mock/adminUsers.service'
 import { ADMIN_MODULES } from './reference.service'
 
 /**
@@ -22,6 +23,7 @@ interface AdminRow {
   lastLoginAt: string | null
   roles: { id: number; name: string }[]
   twoFactorEnabled: boolean
+  accessSource: AccessSource
 }
 
 interface RoleRow {
@@ -37,9 +39,7 @@ interface RoleRow {
 const STATUS: Record<UserStatus, AdminStatus> = { pending: 'invited', active: 'active', blocked: 'disabled', deactivated: 'disabled' }
 const STATUS_QUERY: Record<AdminStatus, UserStatus> = { invited: 'pending', active: 'active', disabled: 'blocked' }
 
-/** Panel module name ("Admin users") ↔ permission module slug ("admin_users"). */
-const moduleSlug = (name: string) => name.trim().toLowerCase().replace(/\s+/g, '_')
-const ACTIONS: Permission[] = ['view', 'edit', 'approve']
+const ACTIONS: Permission[] = ACCESS_ACTIONS
 
 function toAdmin(r: AdminRow): AdminUser {
   return {
@@ -51,6 +51,7 @@ function toAdmin(r: AdminRow): AdminUser {
     status: STATUS[r.status],
     twoFactor: r.twoFactorEnabled,
     lastLoginAt: r.lastLoginAt ?? undefined,
+    accessSource: r.accessSource ?? 'role',
   }
 }
 
@@ -61,7 +62,7 @@ function toRole(r: RoleRow, modules: string[]): Role {
     const granted = ACTIONS.filter((a) => r.permissions.includes(`${slug}.${a}`))
     if (granted.length) permissions[name] = granted
   }
-  return { id: String(r.id), name: r.name, description: r.description, system: r.isSystem, permissions }
+  return { id: String(r.id), name: r.name, description: r.description, system: r.isSystem, permissions, slugs: [...r.permissions].sort() }
 }
 
 /** GET /admin/admin-users. Role and status columns can't be sorted on the server. */
@@ -80,19 +81,33 @@ export function listAdminUsers(params: ListParams): Promise<Paged<AdminUser>> {
   )
 }
 
-/** POST /admin/admin-users. They set their password with "Forgot password, or new here?" on the sign-in page. */
-export async function inviteAdminUser(input: AdminUserInput): Promise<AdminUser> {
-  return toAdmin(
-    await api.post<AdminRow>('/admin/admin-users', {
-      name: input.name.trim(),
-      email: input.email.trim(),
-      ...(input.mobile?.trim() ? { mobile: input.mobile } : {}),
-      roleIds: [Number(input.roleId)],
-    }),
-  )
+/**
+ * POST /admin/admin-users. The server emails the invitation when email is set up;
+ * either way they set their password with "Forgot password, or new here?" on the sign-in page.
+ */
+export async function inviteAdminUser(input: AdminUserInput): Promise<AdminUser & { invitation: InvitationOutcome }> {
+  const row = await api.post<AdminRow & { invitation: InvitationOutcome }>('/admin/admin-users', {
+    name: input.name.trim(),
+    email: input.email.trim(),
+    ...(input.mobile?.trim() ? { mobile: input.mobile } : {}),
+    roleIds: [Number(input.roleId)],
+    ...(input.twoFactor !== undefined ? { twoFactorEnabled: Boolean(input.twoFactor) } : {}),
+    ...(input.permissions ? { permissions: input.permissions } : {}),
+  })
+  return { ...toAdmin(row), invitation: row.invitation }
 }
 
-/** PATCH /admin/admin-users/:id: name, mobile and role. The email can't be changed. */
+/** GET /admin/admin-users/:id. */
+export async function getAdminUser(id: string): Promise<AdminUser> {
+  return toAdmin(await api.get<AdminRow>(`/admin/admin-users/${encodeURIComponent(id)}`))
+}
+
+/** POST /admin/admin-users/:id/resend-invite: whether the email was queued, or why not. */
+export function resendInvite(id: string): Promise<InvitationOutcome> {
+  return api.post<InvitationOutcome>(`/admin/admin-users/${encodeURIComponent(id)}/resend-invite`)
+}
+
+/** PATCH /admin/admin-users/:id: name, mobile, role and two-step sign-in. The email can't be changed. */
 export async function updateAdminUser(id: string, input: Partial<AdminUserInput>): Promise<AdminUser> {
   if (input.email !== undefined) {
     const current = await api.get<AdminRow>(`/admin/admin-users/${encodeURIComponent(id)}`)
@@ -103,6 +118,7 @@ export async function updateAdminUser(id: string, input: Partial<AdminUserInput>
       ...(input.name !== undefined ? { name: input.name.trim() } : {}),
       ...(input.mobile?.trim() ? { mobile: input.mobile } : {}),
       ...(input.roleId ? { roleIds: [Number(input.roleId)] } : {}),
+      ...(input.twoFactor !== undefined ? { twoFactorEnabled: Boolean(input.twoFactor) } : {}),
     }),
   )
 }
@@ -158,4 +174,52 @@ export async function saveRolePermissions(id: string, permissions: Record<string
 export async function deleteRole(id: string): Promise<boolean> {
   await api.del(`/admin/roles/${encodeURIComponent(id)}`)
   return true
+}
+
+// ------------------------------------------------------------ per-person access
+
+interface CatalogRow {
+  slug: string
+  module: string
+  action: string
+  description: string
+}
+
+/**
+ * GET /admin/permissions, as matrix rows: every module the backend knows (field
+ * agents and the audit log included), with extra actions such as `labs.report`.
+ * The catalogue's descriptions read "View: Patients" / "Publish and amend reports: Labs".
+ */
+export async function getPermissionCatalog(): Promise<PermissionModuleDef[]> {
+  const rows = await api.get<CatalogRow[]>('/admin/permissions')
+  const modules = new Map<string, PermissionModuleDef>()
+  for (const r of rows) {
+    const [what, label] = r.description.includes(': ') ? r.description.split(': ', 2) : [r.action, r.module]
+    const m = modules.get(r.module) ?? { key: r.module, label, group: groupOf(r.module), grid: {}, extras: [] }
+    if ((ACTIONS as string[]).includes(r.action)) m.grid[r.action as Permission] = r.slug
+    else m.extras.push({ slug: r.slug, label: what })
+    modules.set(r.module, m)
+  }
+  return [...modules.values()]
+}
+
+/** Whether the signed-in admin holds Super Admin, the only role that may hand-pick access (GET /me). */
+export async function canCustomiseAccess(): Promise<boolean> {
+  const me = await api.get<{ roles?: { slug: string }[] }>('/me')
+  return (me.roles ?? []).some((r) => r.slug === 'super-admin')
+}
+
+/** GET /admin/admin-users/:id/access. */
+export function getAdminAccess(id: string): Promise<AdminAccess> {
+  return api.get<AdminAccess>(`/admin/admin-users/${encodeURIComponent(id)}/access`)
+}
+
+/** PUT /admin/admin-users/:id/access: exactly these permissions instead of the role's, from their next request. */
+export function setAdminAccess(id: string, permissions: string[]): Promise<AdminAccess> {
+  return api.put<AdminAccess>(`/admin/admin-users/${encodeURIComponent(id)}/access`, { permissions })
+}
+
+/** DELETE /admin/admin-users/:id/access: back to the role's permissions. */
+export function resetAdminAccess(id: string): Promise<AdminAccess> {
+  return api.del<AdminAccess>(`/admin/admin-users/${encodeURIComponent(id)}/access`)
 }

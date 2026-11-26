@@ -1,43 +1,15 @@
 import { act, fire } from '@/lib/task'
-import { CITIES } from '@/services/reference.service'
-import { createPatient, notifyPatient, setPatientStatus, updatePatient, type PatientInput } from '@/services/patients.service'
-import type { ConfirmOptions, FormField, FormOptions } from '@/store/overlay.store'
+import { notifyPatient, setPatientStatus } from '@/services/patients.service'
+import type { ConfirmOptions, FormOptions } from '@/store/overlay.store'
 import type { Patient } from '@/types'
-import { plainOpts } from '@/lib/options'
 
-export const patientFormFields: FormField[] = [
-  { name: 'name', label: 'Full name', required: true, full: true },
-  { name: 'mobile', label: 'Mobile', type: 'tel', required: true, placeholder: '+91 98765 43210' },
-  { name: 'email', label: 'Email', type: 'email', required: true },
-  { name: 'age', label: 'Age', type: 'number', required: true, min: 0, max: 120 },
-  { name: 'gender', label: 'Gender', type: 'select', required: true, options: plainOpts(['Male', 'Female']) },
-  { name: 'blood', label: 'Blood group', type: 'select', required: true, options: plainOpts(['O+', 'A+', 'B+', 'AB+', 'O−', 'A−', 'B−', 'AB−']) },
-  { name: 'city', label: 'City', type: 'select', required: true, options: plainOpts(CITIES.map((c) => c.city)) },
-  { name: 'conditions', label: 'Conditions', full: true, hint: 'Comma separated' },
-  { name: 'allergies', label: 'Allergies', full: true, hint: 'Comma separated' },
-]
-
-export const patientToInitial = (p: Patient) => ({
-  name: p.name, mobile: p.mobile, email: p.email, age: p.age, gender: p.gender, blood: p.blood, city: p.city, conditions: p.conditions.join(', '), allergies: p.allergies.join(', '),
-})
-
-export function savePatient(p: Patient | null, initial: FormOptions['initial'], done: () => void): FormOptions<PatientInput> {
-  return {
-    title: p ? `Edit ${p.name}` : 'Add patient',
-    fields: patientFormFields,
-    initial,
-    submitLabel: p ? 'Save changes' : 'Add patient',
-    onSubmit: async (values) => {
-      await act(() => (p ? updatePatient(p.id, values) : createPatient(values)), p ? 'Patient updated' : 'Patient added')
-      done()
-    },
-  }
-}
+/** Add and edit are full pages: /patients/new and /patients/:id/edit (PatientFormScreen). */
+export const editHref = (p: Pick<Patient, 'id'>) => `/patients/${encodeURIComponent(p.id)}/edit`
 
 export function suspendPatient(p: Patient, done: () => void): ConfirmOptions {
   return {
     title: `Suspend ${p.name}?`,
-    description: 'They will not be able to book consultations or place orders until reactivated.',
+    description: 'They are signed out on every device and can’t book consultations or place orders until reactivated. Recorded in the audit log.',
     confirmLabel: 'Suspend',
     destructive: true,
     reason: { label: 'Reason', placeholder: 'Why is this account being suspended?' },

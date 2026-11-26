@@ -67,11 +67,11 @@ export function generateNotifications(): AdminNotification[] {
 
 export function generateCampaigns(): Campaign[] {
   const r = rng(1616)
-  const ideas = [['Flu season: book a physician', 'Sneezing and fever on the rise. Consult a General Physician from home.'], ['Your full body checkup is due', 'KDC+ Full Body Checkup — Advanced with free physician report review.'], ['KDC+ Plus: 25% off every bill', 'Join KDC+ Plus for 25% off consultations, medicines and tests.'], ['Diabetes care week', 'HbA1c at home with free doctor review this week.'], ['Medicine refill reminder', 'Reorder your regular medicines in two taps.'], ['New: Psychiatry consultations', 'Private video consultations with verified psychiatrists.'], ['Payout cycle update', 'Weekly payouts now credit by noon on cycle day.']]
+  const ideas = [['Flu season: book a physician', 'Sneezing and fever on the rise. Consult a General Physician from home.'], ['Your full body checkup is due', 'KDC+ Full Body Checkup — Advanced with free physician report review.'], ['KDC+ Plus: 25% off every bill', 'Subscribe to KDC+ Plus for 25% off consultations, medicines and tests.'], ['Diabetes care week', 'HbA1c at home with free doctor review this week.'], ['Medicine refill reminder', 'Reorder your regular medicines in two taps.'], ['New: Psychiatry consultations', 'Private video consultations with verified psychiatrists.'], ['Payout cycle update', 'Weekly payouts now credit by noon on cycle day.']]
   return Array.from({ length: 38 }, (_, i): Campaign => {
     const [title, body] = r.pick(ideas)
     const status: Campaign['status'] = i < 3 ? 'draft' : i < 7 ? 'scheduled' : r.chance(0.92) ? 'sent' : 'cancelled'
-    return { id: `KDC-CP-${700 + i}`, title, body, audience: r.pick(['All patients', 'KDC+ Plus members', 'Non-members', 'All doctors', 'Hyderabad patients']), channel: r.pick(['Push', 'SMS', 'Email', 'WhatsApp']), status, scheduledAt: status === 'scheduled' ? at(-r.int(1, 12), 10, 0) : at(i * 3, 10, 0), reached: status === 'sent' ? r.int(1800, 42000) : 0 }
+    return { id: `KDC-CP-${700 + i}`, title, body, audience: r.pick(['All patients', 'KDC+ Plus subscribers', 'Non-subscribers', 'All doctors', 'Hyderabad patients']), channel: r.pick(['Push', 'SMS', 'Email', 'WhatsApp']), status, scheduledAt: status === 'scheduled' ? at(-r.int(1, 12), 10, 0) : at(i * 3, 10, 0), reached: status === 'sent' ? r.int(1800, 42000) : 0 }
   })
 }
 
@@ -102,7 +102,7 @@ export function generateFaqs(): Faq[] {
     ['Account & Privacy', 'Can I add family members?', 'Yes, add family members under Profile and book on their behalf.'],
     ['Account & Privacy', 'How is my health data stored?', 'Your records are encrypted and shared only with your treating doctors.'],
     ['KDC+ Plus', 'How does the KDC+ Plus discount work?', 'Your plan discount applies automatically on consultations, medicines and tests.'],
-    ['KDC+ Plus', 'Can I cancel my membership?', 'You can cancel any time. Benefits continue until the end of your paid period.'],
+    ['KDC+ Plus', 'Can I cancel my subscription?', 'You can cancel any time. Benefits continue until the end of your paid period.'],
   ]
   return faqs.map(([topic, question, answer], i) => ({ id: `KDC-FQ-${100 + i}`, topic, question, answer, status: i % 11 === 10 ? 'draft' : 'published', updatedAt: at(i * 4 + 2, 12, 0) }))
 }
@@ -133,12 +133,12 @@ export function generateAdminUsers(): AdminUser[] {
 export const DEFAULT_SETTINGS: SystemSettings = {
   id: 'settings', companyName: 'KDC+ Healthcare Pvt. Ltd.', supportEmail: 'support@kdcplus.in', supportPhone: '+91 40 4000 1234', gstin: '36AAACK1234M1Z5', timezone: 'Asia/Kolkata (IST)',
   platformFee: 49, cancellationHours: 2, videoMinutes: 15, audioMinutes: 12, clinicMinutes: 20, defaultCommission: 12, tdsRate: 10, tdsThreshold: 50000, payoutCycle: 'Weekly', gstOnPlatformFee: 18,
-  sessionTimeoutMin: 30, enforce2fa: true, ipAllowlist: '', notifyEmail: true, notifySms: true, notifyWhatsapp: false, maintenanceMode: false,
+  sessionTimeoutMin: 30, enforce2fa: true, ipAllowlist: '', notifyPush: true, notifyEmail: true, notifySms: true, notifyWhatsapp: false, maintenanceMode: false,
 }
 
 export function generateAudit(): AuditEntry[] {
   const r = rng(2020)
-  const actions: [string, string][] = [['Approved doctor application','KDC-VR-5148'],['Updated commission rule','KDC-CR-04'],['Released payout batch','Cycle 01 Oct 2026'],['Edited membership plan','12 months'],['Suspended patient','KDC-PT-1176302'],['Published article','KDC-AR-305'],['Changed role permissions','Finance'],['Refunded transaction','KDC-TX-700112'],['Updated system settings','Finance & tax'],['Rejected doctor application','KDC-VR-5163']]
+  const actions: [string, string][] = [['Approved doctor application','KDC-VR-5148'],['Updated commission rule','KDC-CR-04'],['Released payout batch','Cycle 01 Oct 2026'],['Edited subscription plan','12 months'],['Suspended patient','KDC-PT-1176302'],['Published article','KDC-AR-305'],['Changed role permissions','Finance'],['Refunded transaction','KDC-TX-700112'],['Updated system settings','Finance & tax'],['Rejected doctor application','KDC-VR-5163']]
   return Array.from({ length: 140 }, (_, i) => {
     const [action, entity] = r.pick(actions)
     return { id: `KDC-AU-${90000 + i}`, at: at(Math.floor(i / 6), r.int(8, 21), r.int(0, 59)), actor: r.pick([...REVIEWERS, 'Anirudh Varma', 'Geeta Menon']), action, entity }

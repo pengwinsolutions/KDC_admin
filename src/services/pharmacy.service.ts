@@ -4,5 +4,7 @@ import * as live from './live/pharmacy.service'
 import * as mock from './mock/pharmacy.service'
 
 const impl: typeof mock = LIVE ? live : mock
-export const { nextOrderStatus, listOrders, getPharmacyStats, advanceOrder, verifyPrescription, cancelOrder, listPharmacies, createPharmacy, updatePharmacy, deletePharmacy } = impl
-export type { PharmacyInput } from './mock/pharmacy.service'
+export const { nextOrderStatus, listOrders, getPharmacyStats, advanceOrder, verifyPrescription, cancelOrder, listPharmacies, getPharmacy, createPharmacy, updatePharmacy, deletePharmacy, listPharmacyStaff, invitePharmacyStaff, resendPharmacyInvite, revokePharmacyInvite, setPharmacyStaffBlocked, setPharmacyStaffPermissions, setPharmacyStaffAccess, updatePharmacyStaffProfile, signOutPharmacyStaff, assignOrder, getOrder, listPartnerInventory, listPartnerMovements } = impl
+export type { PharmacyInput, PartnerPharmacy, PartnerWave3 } from './mock/pharmacy.service'
+// Wave 2 (live only; the demo has no delivery codes, prescriber records or proofs).
+export { opsOf, orderProofFile, resetDeliveryCode, updateOrderPrescriber, type AdminPharmacyOrder } from './live/pharmacy.service'

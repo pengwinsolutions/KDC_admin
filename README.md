@@ -1,6 +1,6 @@
 # KDC+ Admin Panel
 
-The operations console for KDC+ (consultations, pharmacy, diagnostics and KDC+ Plus membership), built with Next.js. It runs in one of two modes, fixed when it is built:
+The operations console for KDC+ (consultations, pharmacy, diagnostics and KDC+ Plus subscriptions), built with Next.js. It runs in one of two modes, fixed when it is built:
 
 - **Live:** every screen works with the KDC+ backend (`../kdc-backend`). Set `NEXT_PUBLIC_KDC_API_URL`.
 - **Demo:** fictional data in the browser, as before the backend existed. Leave the variable unset. Never use the demo with real people's data.

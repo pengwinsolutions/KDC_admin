@@ -104,7 +104,7 @@ export async function setAutoRenew(id: string, autoRenew: boolean): Promise<Memb
 async function memberRow(code: string): Promise<Member> {
   const page = await api.get<Paged<MemberRow>>('/admin/members', { q: code, limit: 5 })
   const row = page.rows.find((r) => r.id === code)
-  if (!row) throw new ApiError('Membership not found.', 404)
+  if (!row) throw new ApiError('Subscription not found.', 404)
   return toMember(row)
 }
 

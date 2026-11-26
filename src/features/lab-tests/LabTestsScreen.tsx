@@ -1,17 +1,23 @@
 'use client'
 import { Pencil, Plus, Power, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { PageHeader, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useReloader } from '@/hooks/useReloader'
+import { errorText } from '@/lib/api/errors'
 import { rupee } from '@/lib/format'
 import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { TEST_CATEGORIES } from '@/services/reference.service'
 import { LIVE } from '@/lib/api/config'
 import { createLabTest, deleteLabTest, listLabTests, updateLabTest, type LabTestInput } from '@/services/labs.service'
-import { confirmAction, openForm } from '@/store/overlay.store'
+import { getTestDetail } from '@/services/portal/labs'
+import { confirmAction, openForm, type FormField } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { LabTest } from '@/types'
+import { CategoriesPanel } from './CategoriesPanel'
 
 /** Built on render: specialties and categories come from the server in live mode. */
 const filters = (): FilterDef[] => [
@@ -34,7 +40,25 @@ const columns: Column<LabTest>[] = [
 export function LabTestsScreen() {
   const [signal, reload] = useReloader()
 
-  const form = (t?: LabTest) =>
+  const edit = can('labs.edit')
+  /** Live: what the agent collects and what the patient app shows, editable after create too. */
+  const liveFields: FormField[] = [
+    { name: 'sampleTypes', label: 'Sample tubes', required: true, full: true, placeholder: 'EDTA, SST', hint: 'What the field agent collects: EDTA, SST, FLU, CIT or URN, separated by commas.' },
+    { name: 'prep', label: 'Preparation (one step per line)', type: 'textarea', full: true, placeholder: 'Fast for 10–12 hours\nWater is fine' },
+    { name: 'covers', label: 'What it covers (comma or line separated)', type: 'textarea', full: true, placeholder: 'Haemoglobin, WBC count, Platelets' },
+    { name: 'audience', label: 'Who it’s for (comma separated)', full: true, placeholder: 'Adults over 30, Diabetics' },
+  ]
+
+  const form = async (t?: LabTest) => {
+    let extra: Record<string, string> = {}
+    if (LIVE && t) {
+      try {
+        const d = await getTestDetail(t.id)
+        extra = { sampleTypes: d.sampleTypes.join(', '), prep: d.prep.join('\n'), covers: d.covers.join(', '), audience: d.audience.join(', ') }
+      } catch (e) {
+        return toast.error(errorText(e))
+      }
+    }
     openForm<LabTestInput>({
       title: t ? `Edit ${t.short}` : 'Add lab test',
       fields: [
@@ -48,24 +72,35 @@ export function LabTestsScreen() {
         { name: 'price', label: 'Price (₹)', type: 'number', required: true, min: 1, validate: (v, all) => (Number(v) > Number(all.mrp) ? 'Price cannot exceed MRP.' : undefined) },
         { name: 'status', label: 'Status', type: 'select', required: true, options: opts(['active', 'inactive']) },
         { name: 'homeCollection', label: 'Home collection', type: 'switch' },
-        ...(LIVE && !t ? [{ name: 'sampleTypes' as const, label: 'Sample tubes', required: true, full: true, placeholder: 'EDTA, SST', hint: 'What the field agent collects: EDTA, SST, FLU, CIT or URN, separated by commas.' }] : []),
         { name: 'description', label: 'Description', type: 'textarea', required: true, full: true },
+        ...(LIVE ? liveFields : []),
       ],
-      initial: t ? { ...t } : { status: 'active', homeCollection: true },
+      initial: t ? { ...t, ...extra } : { status: 'active', homeCollection: true },
       submitLabel: t ? 'Save changes' : 'Add test',
       onSubmit: async (v) => { await act(() => (t ? updateLabTest(t.id, v) : createLabTest(v)), t ? 'Test updated' : 'Test added'); reload() },
     })
+  }
 
-  const actions = (t: LabTest): RowAction[] => [
-    { label: 'Edit', icon: Pencil, onSelect: () => form(t) },
+  const actions = (t: LabTest): RowAction[] => !edit ? [] : [
+    { label: 'Edit', icon: Pencil, onSelect: () => void form(t) },
     { label: t.status === 'active' ? 'Deactivate' : 'Activate', icon: Power, onSelect: () => fire(() => updateLabTest(t.id, { status: t.status === 'active' ? 'inactive' : 'active' }), 'Test updated', reload) },
     ...(LIVE ? [] : [{ label: 'Delete', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Delete ${t.short}?`, confirmLabel: 'Delete', destructive: true, onConfirm: async () => { await act(() => deleteLabTest(t.id), 'Test deleted'); reload() } }) }]),
   ]
 
+  const table = <DataTable fetcher={listLabTests} columns={columns} rowKey={(t) => t.id} filters={filters()} searchPlaceholder="Search test or category" actions={edit ? actions : undefined} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-lab-tests" emptyTitle="No tests" />
   return (
     <>
-      <PageHeader title="Lab tests" description="The diagnostics catalogue shown in the patient app." actions={<Button onClick={() => form()}><Plus />Add test</Button>} />
-      <DataTable fetcher={listLabTests} columns={columns} rowKey={(t) => t.id} filters={filters()} searchPlaceholder="Search test or category" actions={actions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-lab-tests" emptyTitle="No tests" />
+      <PageHeader title="Lab tests" description="The diagnostics catalogue shown in the patient app." actions={edit ? <Button onClick={() => void form()}><Plus />Add test</Button> : undefined} />
+      {LIVE ? (
+        <Tabs defaultValue="tests">
+          <TabsList>
+            <TabsTrigger value="tests">Tests</TabsTrigger>
+            <TabsTrigger value="categories">Categories</TabsTrigger>
+          </TabsList>
+          <TabsContent value="tests">{table}</TabsContent>
+          <TabsContent value="categories"><CategoriesPanel onChanged={reload} /></TabsContent>
+        </Tabs>
+      ) : table}
     </>
   )
 }

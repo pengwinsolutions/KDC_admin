@@ -55,6 +55,7 @@ export async function getSettings(): Promise<SystemSettings> {
     sessionTimeoutMin: s.auth.session.accessTtlMinutes.admin,
     enforce2fa: false,
     ipAllowlist: '',
+    notifyPush: s.notifications.channels.push,
     notifyEmail: s.notifications.channels.email,
     notifySms: s.notifications.channels.sms,
     notifyWhatsapp: false,
@@ -102,8 +103,8 @@ export async function updateSettings(input: Partial<SystemSettings>, section: st
   if (has(input, 'payoutCycle')) add('healthcare', { payout: { cycle: String(input.payoutCycle).toLowerCase() } })
 
   if (has(input, 'sessionTimeoutMin')) add('auth', { session: { accessTtlMinutes: { admin: num(input.sessionTimeoutMin) } } })
-  if (has(input, 'notifyEmail') || has(input, 'notifySms')) {
-    add('notifications', { channels: { ...(has(input, 'notifyEmail') ? { email: Boolean(input.notifyEmail) } : {}), ...(has(input, 'notifySms') ? { sms: Boolean(input.notifySms) } : {}) } })
+  if (has(input, 'notifyPush') || has(input, 'notifyEmail') || has(input, 'notifySms')) {
+    add('notifications', { channels: { ...(has(input, 'notifyPush') ? { push: Boolean(input.notifyPush) } : {}), ...(has(input, 'notifyEmail') ? { email: Boolean(input.notifyEmail) } : {}), ...(has(input, 'notifySms') ? { sms: Boolean(input.notifySms) } : {}) } })
   }
 
   if (!Object.keys(patches).length) throw new ApiError(`Nothing in “${section}” can be saved on the server.`, 422)

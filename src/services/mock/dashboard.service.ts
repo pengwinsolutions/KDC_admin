@@ -64,5 +64,9 @@ export const getNavCounts = () =>
       approvals: d.applications.filter((a) => a.status === 'ready').length,
       support: d.tickets.filter((t) => t.status === 'open').length,
       notifications: d.notifications.filter((n) => n.unread).length,
+      // Lab operations queues are live only.
+      labs: 0,
+      // Pharmacy review queues (Wave 3) are live only.
+      pharmacy: 0,
     }
   }, 40)

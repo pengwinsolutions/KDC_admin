@@ -1,6 +1,8 @@
 'use client'
+import { loginUrl } from '@/lib/portal'
 import { useSessionStore } from '@/store/session.store'
 import { API_URL } from './config'
+import { forgetReads, requestEnded, requestStarted } from './activity'
 import { ApiError } from './errors'
 import { refreshAccess } from './session'
 
@@ -11,6 +13,8 @@ interface Options {
   body?: unknown
   /** Return the raw Response (downloads). */
   raw?: boolean
+  /** Extra request headers, e.g. an Idempotency-Key so a retried payment returns the same one. */
+  headers?: Record<string, string>
 }
 
 const TIMEOUT_MS = 30_000
@@ -23,21 +27,25 @@ export function qs(query?: Query): string {
   return s ? `?${s}` : ''
 }
 
+/** The session of this portal ended: to its own sign-in page (other portals stay signed in). */
 function onSessionEnded() {
-  useSessionStore.getState().signOut()
-  if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-    window.location.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`)
-  }
+  const { portal, signOut } = useSessionStore.getState()
+  signOut(portal)
+  if (typeof window === 'undefined') return
+  const target = loginUrl(portal, window.location.pathname + window.location.search)
+  if (window.location.pathname !== target.split('?')[0]) window.location.replace(target)
 }
 
 async function send(method: string, path: string, opts: Options, token: string | null): Promise<Response> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
   try {
+    // A FormData body (uploads) sets its own multipart content type.
+    const form = typeof FormData !== 'undefined' && opts.body instanceof FormData
     return await fetch(`${API_URL}${path}${qs(opts.query)}`, {
       method,
-      headers: { ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      headers: { ...opts.headers, ...(opts.body !== undefined && !form ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: form ? (opts.body as FormData) : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       cache: 'no-store',
       signal: ctrl.signal,
     })
@@ -50,12 +58,24 @@ async function send(method: string, path: string, opts: Options, token: string |
 
 /**
  * Calls the backend with the session's access token. On 401 it refreshes once
- * (through this app's /session/refresh) and retries; if that fails the session
+ * (through this app's /session/<portal>/refresh) and retries; if that fails the session
  * has ended and the admin is sent to sign in. The `{code, message, data, errors}`
  * envelope is unwrapped; failures become an ApiError with the server's message
  * and field errors.
  */
 export async function request<T>(method: string, path: string, opts: Options = {}): Promise<T> {
+  requestStarted()
+  try {
+    const data = await requestOnce<T>(method, path, opts)
+    // A change was saved: screens opened again must not start from copies older than it.
+    if (method !== 'GET') forgetReads()
+    return data
+  } finally {
+    requestEnded()
+  }
+}
+
+async function requestOnce<T>(method: string, path: string, opts: Options): Promise<T> {
   let res = await send(method, path, opts, useSessionStore.getState().accessToken)
   if (res.status === 401) {
     const token = await refreshAccess()
@@ -70,18 +90,18 @@ export async function request<T>(method: string, path: string, opts: Options = {
     }
   }
   if (opts.raw && res.ok) return res as T
-  const json = (await res.json().catch(() => null)) as { code?: number; message?: string; data?: T; errors?: Record<string, string[]> | null } | null
+  const json = (await res.json().catch(() => null)) as { code?: number; message?: string; data?: T; errors?: Record<string, string[]> | null; errorCode?: string | null; details?: Record<string, unknown> | null } | null
   if (!res.ok) {
     const message =
       res.status === 403 ? 'You don’t have permission to do this.' : res.status === 429 ? 'Too many requests. Please wait a moment and try again.' : (json?.message ?? 'Something went wrong. Please try again.')
-    throw new ApiError(message, res.status, json?.errors ?? {})
+    throw new ApiError(message, res.status, json?.errors ?? {}, json?.errorCode ?? null, json?.details ?? null)
   }
   return json?.data as T
 }
 
 export const api = {
   get: <T>(path: string, query?: Query) => request<T>('GET', path, { query }),
-  post: <T>(path: string, body?: unknown) => request<T>('POST', path, { body: body ?? {} }),
+  post: <T>(path: string, body?: unknown, headers?: Record<string, string>) => request<T>('POST', path, { body: body ?? {}, headers }),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, { body: body ?? {} }),
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, { body: body ?? {} }),
   del: <T>(path: string, body?: unknown) => request<T>('DELETE', path, { body }),
@@ -90,6 +110,13 @@ export const api = {
     const res = await request<Response>('GET', path, { query, raw: true })
     const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? null
     return { blob: await res.blob(), name }
+  },
+  /** POST /files (multipart: file + purpose). The file must then be attached to a record, or the server deletes it after a day. */
+  upload(file: File, purpose: string) {
+    const body = new FormData()
+    body.set('purpose', purpose)
+    body.set('file', file)
+    return request<{ id: number; name: string; mime: string; sizeBytes: number }>('POST', '/files', { body })
   },
 }
 

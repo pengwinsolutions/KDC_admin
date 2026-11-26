@@ -2,7 +2,7 @@
 import { useCallback, useState } from 'react'
 import { CalendarClock, Download, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { RankedBars, StreamArea } from '@/components/charts/kit'
+import { RankedBars, StreamArea, streamLabel } from '@/components/charts/kit'
 import { DataTable, type Column, type FilterDef } from '@/components/data/data-table'
 import { ErrorState, PageHeader, Panel, StatRow, StatTile } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -40,7 +40,7 @@ export function ReportsScreen() {
       }, 'Report exported').catch(() => undefined)
       return
     }
-    downloadCsv(`kdc-report-${days}d.csv`, ['Period end', 'Consultations', 'Pharmacy', 'Diagnostics', 'Membership'], data.trend.map((t) => [t.label, t.Consultations, t.Pharmacy, t.Diagnostics, t.Membership]))
+    downloadCsv(`kdc-report-${days}d.csv`, ['Period end', 'Consultations', 'Pharmacy', 'Diagnostics', 'Subscriptions'], data.trend.map((t) => [t.label, t.Consultations, t.Pharmacy, t.Diagnostics, t.Membership]))
     toast.success('Report exported')
   }
 
@@ -80,7 +80,7 @@ export function ReportsScreen() {
                 <StatTile label="Consultations completed" value={count(data.totals.consults)} />
                 <StatTile label="Cancellation rate" value={percent(data.totals.cancelRate, 1)} hint={`No-show ${percent(data.totals.noShowRate, 1)}`} />
                 <StatTile label="New patients" value={count(data.totals.newPatients)} />
-                <StatTile label="New members" value={count(data.totals.newMembers)} gold />
+                <StatTile label="New subscribers" value={count(data.totals.newMembers)} gold />
               </>
             ) : null}
           </StatRow>
@@ -88,7 +88,7 @@ export function ReportsScreen() {
             <Panel title="Collections by stream" description="Paid transactions" className="xl:col-span-2">
               {data ? <StreamArea data={data.trend} height={280} /> : <Skeleton className="h-72" />}
             </Panel>
-            <Panel title="Total by stream">{data ? <RankedBars data={data.stream} format={rupeeCompact} height={328} /> : <Skeleton className="h-40" />}</Panel>
+            <Panel title="Total by stream">{data ? <RankedBars data={data.stream.map((s) => ({ ...s, name: streamLabel(s.name) }))} format={rupeeCompact} height={328} /> : <Skeleton className="h-40" />}</Panel>
             <Panel title="Fees by specialty" description="Completed consultations" className="xl:col-span-2">
               {data ? <RankedBars data={data.bySpecialty} format={rupeeCompact} /> : <Skeleton className="h-72" />}
             </Panel>

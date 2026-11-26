@@ -18,9 +18,21 @@ interface MedicineRow {
   stockQty: number
   status: Medicine['status']
   category: { name: string; slug: string }
+  hsnCode?: string | null
+  gstRate?: number | string | null
+  dosageForm?: Medicine['dosageForm']
+  unitsPerPack?: number | null
+  schedule?: Medicine['schedule']
+  manufacturer?: string | null
 }
 
 const toMedicine = (m: MedicineRow): Medicine => ({
+  hsnCode: m.hsnCode ?? null,
+  gstRate: m.gstRate === null || m.gstRate === undefined ? null : Number(m.gstRate),
+  dosageForm: m.dosageForm ?? null,
+  unitsPerPack: m.unitsPerPack ?? null,
+  schedule: m.schedule ?? null,
+  manufacturer: m.manufacturer ?? null,
   id: m.id,
   name: m.name,
   generic: m.generic,
@@ -34,11 +46,13 @@ const toMedicine = (m: MedicineRow): Medicine => ({
   status: m.status,
 })
 
-/** Category names (what the panel shows) → slugs (what the server takes). */
+/** Category names (what the panel shows) → slugs (what the server takes). The admin list includes inactive ones. */
 let categories: Promise<Map<string, string>> | null = null
 function categorySlugs(): Promise<Map<string, string>> {
   categories ??= api
-    .get<{ name: string; slug: string }[]>('/public/medicine-categories')
+    .get<{ name: string; slug: string }[] | { rows: { name: string; slug: string }[] }>('/admin/medicine-categories')
+    .then((r) => (Array.isArray(r) ? r : r.rows))
+    .catch(() => api.get<{ name: string; slug: string }[]>('/public/medicine-categories'))
     .then((rows) => new Map(rows.map((c) => [c.name, c.slug])))
     .catch((e) => {
       categories = null
@@ -88,9 +102,21 @@ async function body(input: Partial<MedicineInput>) {
   if (input.mrp !== undefined) out.mrp = Number(input.mrp)
   if (input.price !== undefined) out.price = Number(input.price)
   if (input.rx !== undefined) out.rxRequired = input.rx
-  if (input.stock !== undefined) out.stockQty = Number(input.stock)
+  // Stock is derived from the partner pharmacies' batches now: never sent.
   if (input.status !== undefined) out.status = input.status
   if (input.category !== undefined) out.category = await slugOf(input.category)
+  // Catalogue (tax) fields: blank clears the value.
+  const text = (v: unknown) => (v === undefined ? undefined : String(v ?? '').trim() || null)
+  const numeric = (v: unknown) => (v === undefined ? undefined : v === null || String(v).trim() === '' ? null : Number(v))
+  const extra: Record<string, unknown> = {
+    hsnCode: text(input.hsnCode),
+    gstRate: numeric(input.gstRate),
+    dosageForm: text(input.dosageForm),
+    unitsPerPack: numeric(input.unitsPerPack),
+    schedule: text(input.schedule),
+    manufacturer: text(input.manufacturer),
+  }
+  for (const [k, v] of Object.entries(extra)) if (v !== undefined) out[k] = v
   return out
 }
 
@@ -110,8 +136,7 @@ export async function deleteMedicine(id: string): Promise<boolean> {
   return true
 }
 
-/** POST /admin/medicines/bulk-stock (at most 200 at a time). */
-export async function setStockBulk(ids: string[], stock: number): Promise<boolean> {
-  for (let i = 0; i < ids.length; i += 200) await api.post('/admin/medicines/bulk-stock', { codes: ids.slice(i, i + 200), stockQty: stock })
-  return true
+/** After categories change: the next lookup reloads names → slugs. */
+export function forgetCategorySlugs() {
+  categories = null
 }

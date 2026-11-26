@@ -4,6 +4,10 @@ export class ApiError extends Error {
     readonly status = 500,
     /** Field-level messages from a 422, keyed by field name. */
     readonly fields: Record<string, string[]> = {},
+    /** The rule a refusal names (`errorCode` in the failure envelope), when the server names one. */
+    readonly errorCode: string | null = null,
+    /** Structured detail sent with `errorCode`, if any. */
+    readonly details: Record<string, unknown> | null = null,
   ) {
     super(message)
     this.name = 'ApiError'

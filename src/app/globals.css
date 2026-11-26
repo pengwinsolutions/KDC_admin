@@ -109,7 +109,25 @@
   --animate-pop-in: pop-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-slide-in: slide-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-pulse-ring: pulse-ring 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  /* Top loading bar: creeps towards ~85% while waiting (components/layout/top-progress.tsx). */
+  --animate-top-progress: top-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+  /* Content that just arrived settles in softly. */
+  --animate-settle-in: settle-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 
+  @keyframes top-progress {
+    from {
+      transform: scaleX(0.04);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+  @keyframes settle-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
   @keyframes shimmer {
     100% {
       transform: translateX(100%);

@@ -36,7 +36,7 @@ export const extendMember = (id: string, months: number) =>
     row.cancelReason = undefined
     commit('members')
     syncPatient(row.patientId, true)
-    audit(`Extended membership by ${months} months`, id)
+    audit(`Extended subscription by ${months} months`, id)
     return row
   })
 
@@ -49,7 +49,7 @@ export const cancelMember = (id: string, reason: string) =>
     row.cancelReason = reason
     commit('members')
     syncPatient(row.patientId, false)
-    audit('Cancelled membership', id)
+    audit('Cancelled subscription', id)
     return row
   })
 

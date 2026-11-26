@@ -6,9 +6,12 @@ import { LIVE } from '@/lib/api/config'
 import { errorText } from '@/lib/api/errors'
 import { loadReference } from '@/services/live/reference.service'
 import { Button } from '@/components/ui/button'
-import { can, useSessionStore } from '@/store/session.store'
+import { loginUrl } from '@/lib/portal'
+import { can, kindOf, useSessionStore } from '@/store/session.store'
+import { WrongPortal } from './wrong-portal'
 import { ALL_NAV, activeHref, visibleNav } from './nav'
 import { Skeleton } from '@/components/ui/skeleton'
+import { NoAccess } from './no-access'
 import { GlobalOverlays } from './overlays'
 import { Sidebar } from './sidebar'
 import { Topbar } from './topbar'
@@ -23,12 +26,16 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [reference, setReference] = useState<{ email: string; error: string | null } | null>(null)
   const [attempt, setAttempt] = useState(0)
 
+  // Pharmacy partners and patients have their own portals.
+  const foreign = Boolean(session) && kindOf(session) !== 'admin'
+
+  // Signed out: to the Admin console's sign-in (the proxy usually did that already). Other portals' accounts see WrongPortal below.
   useEffect(() => {
-    if (hydrated && !session) router.replace(`/login?next=${encodeURIComponent(pathname)}`)
+    if (hydrated && !session) router.replace(loginUrl('admin', pathname))
   }, [hydrated, session, router, pathname])
 
   useEffect(() => {
-    if (!LIVE || !session) return
+    if (!LIVE || !session || kindOf(session) !== 'admin') return
     let alive = true
     loadReference().then(
       () => alive && setReference({ email: session.email, error: null }),
@@ -70,7 +77,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     )
   }
 
-  if (!hydrated || !session || !referenceReady) {
+  if (hydrated && session && foreign) return <WrongPortal portal="admin" session={session} />
+
+  if (!hydrated || !session || foreign || !referenceReady) {
     return (
       <div className="grid h-dvh place-items-center" aria-busy>
         <Skeleton className="h-3 w-40" />
@@ -85,12 +94,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <Topbar />
         <main className="mx-auto w-full max-w-[1600px] flex-1 p-3 sm:p-4 lg:p-6">
           {blocked ? (
-            <div className="grid min-h-[50vh] place-items-center text-center">
-              <div>
-                <p className="font-display text-title text-ink-900">You don’t have access to {page?.label ?? 'this page'}</p>
-                <p className="mt-1 text-body-sm text-ink-500">Ask an administrator to add it to your role.</p>
-              </div>
-            </div>
+            <NoAccess what={page?.label ?? 'this page'} home={home} />
           ) : (
             children
           )}
@@ -100,3 +104,4 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     </div>
   )
 }
+

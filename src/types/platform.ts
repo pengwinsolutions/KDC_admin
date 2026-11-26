@@ -1,4 +1,4 @@
-export type NotificationCategory = 'Verification' | 'Payments' | 'Support' | 'Pharmacy' | 'Diagnostics' | 'System'
+export type NotificationCategory = 'Verification' | 'Payments' | 'Support' | 'Pharmacy' | 'Diagnostics' | 'Campaigns' | 'System'
 
 export interface AdminNotification {
   id: string
@@ -7,7 +7,15 @@ export interface AdminNotification {
   body: string
   at: string
   unread: boolean
+  /** The exact record it is about, when the panel has a page for it (else its list). */
   href?: string
+  /** The registry event (admin.ticket_created…). */
+  event?: string
+  /** The record's code (KDC-ST-…), shown and searched. */
+  code?: string | null
+  /** Triage: urgent stands out; actionable rows are in "Needs action". */
+  priority?: 'urgent' | 'high' | 'normal'
+  actionable?: boolean
 }
 
 export type CampaignStatus = 'draft' | 'scheduled' | 'sent' | 'cancelled'
@@ -92,6 +100,8 @@ export interface AdminUser {
   status: AdminStatus
   twoFactor: boolean
   lastLoginAt?: string
+  /** `custom`: a Super Admin hand-picked this admin's permissions; `role` (or missing): they come from the role. */
+  accessSource?: AccessSource
 }
 
 export type Permission = 'view' | 'edit' | 'approve'
@@ -102,6 +112,37 @@ export interface Role {
   description: string
   system?: boolean
   permissions: Record<string, Permission[]>
+  /** Every permission slug the role grants (`patients.view`…), including modules the role matrix doesn't show. */
+  slugs?: string[]
+}
+
+export type AccessSource = 'role' | 'custom'
+
+/** One module of the permission catalogue: its view/edit/approve slugs and any extra actions (e.g. `labs.report`). */
+export interface PermissionModuleDef {
+  key: string
+  label: string
+  group: string
+  grid: Partial<Record<Permission, string>>
+  extras: { slug: string; label: string; hint?: string }[]
+  /** What the module is (shown under its name in the access matrix). */
+  hint?: string
+  /** Per-slug explanations (cell tooltips). */
+  hints?: Record<string, string>
+}
+
+/** What an admin can do, and where it comes from (GET /admin/admin-users/:id/access). */
+export interface AdminAccess {
+  source: AccessSource
+  roles: { slug: string; name: string }[]
+  /** Effective permission slugs. */
+  permissions: string[]
+  /** What their roles grant: what "Reset to role defaults" gives back. */
+  rolePermissions: string[]
+  superAdmin: boolean
+  /** Whether the signed-in admin may change it; when not, why. */
+  editable: boolean
+  readOnlyReason: string | null
 }
 
 export interface SystemSettings {
@@ -124,6 +165,7 @@ export interface SystemSettings {
   sessionTimeoutMin: number
   enforce2fa: boolean
   ipAllowlist: string
+  notifyPush: boolean
   notifyEmail: boolean
   notifySms: boolean
   notifyWhatsapp: boolean
@@ -144,4 +186,48 @@ export interface ScheduledReport {
   frequency: string
   recipients: string
   nextRun: string
+}
+
+/** A third-party provider (payments, calls, push, SMS, email, maps, storage) and its saved settings. Secret values never reach the panel. */
+export type IntegrationStatus = 'unconfigured' | 'unverified' | 'valid' | 'invalid'
+export interface IntegrationCheck {
+  name: string
+  ok: boolean
+  message: string
+}
+export interface Integration {
+  key: string
+  category: 'sms' | 'email' | 'push' | 'maps' | 'payments' | 'storage' | 'video'
+  label: string
+  enabled: boolean
+  status: IntegrationStatus
+  config: Record<string, unknown>
+  /** Whether each secret is set, and a masked preview (••••abcd). */
+  secrets: Record<string, { set: boolean; preview: string | null }>
+  liveCheck: boolean
+  note: string | null
+  lastCheckedAt: string | null
+  lastCheckResult: { ok: boolean; checks: IntegrationCheck[] } | null
+  secretsRotatedAt: string | null
+  updatedAt: string | null
+}
+export interface IntegrationUpdate {
+  enabled?: boolean
+  config?: Record<string, unknown>
+  /** A value replaces, null removes, absent keeps. */
+  secrets?: Record<string, string | null>
+}
+export interface IntegrationTestResult {
+  ok: boolean
+  status: IntegrationStatus
+  verifiedWithProvider: boolean
+  checks: IntegrationCheck[]
+}
+export interface FeatureFlag {
+  key: string
+  description: string
+  apps: string[]
+  enabled: boolean
+  defaultEnabled: boolean
+  updatedAt: string | null
 }

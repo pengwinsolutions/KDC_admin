@@ -5,6 +5,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui
 import { Input, Label, Textarea } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { ApiError, errorText } from '@/lib/api/errors'
 import { cn } from '@/lib/utils'
 import { useOverlayStore, type ConfirmOptions, type FieldValue, type FormField, type FormOptions } from '@/store/overlay.store'
 
@@ -77,6 +78,7 @@ function FormBody({ options, onClose }: { options: FormOptions; onClose: () => v
     Object.fromEntries(options.fields.map((f) => [f.name, options.initial?.[f.name] ?? (f.type === 'switch' ? false : '')])),
   )
   const [errors, setErrors] = useState<Record<string, string | undefined>>({})
+  const [serverError, setServerError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const set = (name: string, v: FieldValue) => {
@@ -98,7 +100,14 @@ function FormBody({ options, onClose }: { options: FormOptions; onClose: () => v
     try {
       await options.onSubmit(output)
       onClose()
-    } catch {
+    } catch (err) {
+      // The server's field messages (a 409/422) show under the fields they are about; the rest stays in the toast.
+      if (err instanceof ApiError) {
+        const names = new Set(options.fields.map((f) => f.name))
+        const inline = Object.fromEntries(Object.entries(err.fields).filter(([k, v]) => names.has(k) && v[0]).map(([k, v]) => [k, v[0]]))
+        if (Object.keys(inline).length) setErrors((e) => ({ ...e, ...inline }))
+        setServerError(Object.keys(inline).length ? null : errorText(err))
+      }
       setBusy(false)
     }
   }
@@ -138,6 +147,7 @@ function FormBody({ options, onClose }: { options: FormOptions; onClose: () => v
               )
             })}
           </div>
+          {serverError ? <p role="alert" className="mb-2 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">{serverError}</p> : null}
         </DialogBody>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose} disabled={busy}>

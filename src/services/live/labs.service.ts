@@ -34,6 +34,10 @@ export function localPage<T>(rows: T[], params: ListParams, filter: Record<strin
 
 /** Category names (shown) → slugs (sent). */
 let testCategories: Promise<Map<string, string>> | null = null
+/** After a category is added or renamed (Labs → Tests → Categories). */
+export function forgetTestCategories() {
+  testCategories = null
+}
 async function testCategorySlug(name: string): Promise<string> {
   testCategories ??= api
     .get<{ name: string; slug: string }[]>('/public/test-categories')
@@ -270,6 +274,9 @@ export async function listLabTests(params: ListParams): Promise<Paged<LabTest>> 
   return localPage(page.rows.map(toTest), { ...params, filters: { homeCollection: params.filters?.homeCollection } }, { homeCollection: (r, v) => String(r.homeCollection) === v })
 }
 
+const lines = (v: string, commas: boolean) => [...new Set(v.split(commas ? /[\n,]+/ : /\n+/).map((x) => x.trim()).filter(Boolean))]
+const tubesOf = (v: string) => [...new Set(v.split(/[,\s]+/).map((t) => t.trim().toUpperCase()).filter(Boolean))]
+
 async function testBody(input: Omit<Partial<LabTestInput>, 'sampleTypes'> & { sampleTypes?: string[] }) {
   return {
     ...(input.name !== undefined ? { name: input.name } : {}),
@@ -284,6 +291,9 @@ async function testBody(input: Omit<Partial<LabTestInput>, 'sampleTypes'> & { sa
     ...(input.description !== undefined ? { description: input.description } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
     ...(input.sampleTypes !== undefined ? { sampleTypes: input.sampleTypes } : {}),
+    ...(input.prep !== undefined ? { prep: lines(input.prep, false) } : {}),
+    ...(input.covers !== undefined ? { covers: lines(input.covers, true) } : {}),
+    ...(input.audience !== undefined ? { audience: lines(input.audience, true) } : {}),
   }
 }
 
@@ -293,16 +303,17 @@ async function testBody(input: Omit<Partial<LabTestInput>, 'sampleTypes'> & { sa
  * doesn't ask for them yet, and guessing would mislead the field agent.
  */
 export async function createLabTest(input: LabTestInput): Promise<LabTest> {
-  const tubes = (input.sampleTypes ?? '').split(/[,\s]+/).map((t) => t.trim().toUpperCase()).filter(Boolean)
-  if (!tubes.length) throw new ApiError('Enter the sample tubes this test needs (EDTA, SST, FLU, CIT or URN).', 422)
-  return toTest(await api.post<TestRow>('/admin/lab-tests', await testBody({ ...input, sampleTypes: [...new Set(tubes)] })))
+  const tubes = tubesOf(input.sampleTypes ?? '')
+  if (!tubes.length) throw new ApiError('Enter the sample tubes this test needs (EDTA, SST, FLU, CIT or URN).', 422, { sampleTypes: ['Enter at least one tube'] })
+  return toTest(await api.post<TestRow>('/admin/lab-tests', await testBody({ ...input, sampleTypes: tubes })))
 }
 
-/** PATCH /admin/lab-tests/:code */
+/** PATCH /admin/lab-tests/:code (tubes, prep, covers and audience can change after create). */
 export async function updateLabTest(id: string, input: Partial<LabTestInput>): Promise<LabTest> {
-  const { sampleTypes: _tubes, ...rest } = input
-  void _tubes // tubes are set when a test is created
-  return toTest(await api.patch<TestRow>(`/admin/lab-tests/${encodeURIComponent(id)}`, await testBody(rest)))
+  const { sampleTypes, ...rest } = input
+  const tubes = sampleTypes === undefined ? undefined : tubesOf(sampleTypes)
+  if (tubes && !tubes.length) throw new ApiError('Enter the sample tubes this test needs (EDTA, SST, FLU, CIT or URN).', 422, { sampleTypes: ['Enter at least one tube'] })
+  return toTest(await api.patch<TestRow>(`/admin/lab-tests/${encodeURIComponent(id)}`, await testBody({ ...rest, sampleTypes: tubes })))
 }
 
 /** Tests can't be deleted on the server (bookings and reports name them); Deactivate takes one off sale. */

@@ -1,6 +1,8 @@
-import type { ListParams, OrderStatus, Pharmacy } from '@/types'
+import type { InviteOutcome, ListParams, OrderStatus, Paged, Pharmacy, PharmacyStaff, PharmacyStaffAccessInput, PharmacyStaffInput, PharmacyStaffProfile } from '@/types'
+import type { InventoryRow, Movement } from '../portal/inventory'
 import { nowIso } from '@/lib/clock'
 import { ApiError, audit, byId, commit, db, nextId, query, respond } from './core'
+import { ALL_PERMISSIONS, normalise, presetOf, type PharmacyPermission } from '@/features/pharmacy-portal/permissions'
 
 const FLOW: OrderStatus[] = ['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivered']
 export const nextOrderStatus = (s: OrderStatus): OrderStatus | null => {
@@ -24,6 +26,9 @@ export const getPharmacyStats = () =>
       rxPending: orders.filter((o) => o.rxRequired && !o.rxVerified).length,
       delivered: orders.filter((o) => o.status === 'delivered').length,
       partners: pharmacies.filter((p) => p.status === 'active').length,
+      // Wave 2 queues: the demo has no SLA or declines.
+      handedBack: 0,
+      late: 0,
     }
   })
 
@@ -40,6 +45,27 @@ export const advanceOrder = (id: string, details: { pharmacyCode?: string; rider
     if (next === 'out_for_delivery') row.rider = row.rider ?? 'Suresh K.'
     commit('orders')
     audit(`Moved order to ${next}`, id)
+    return row
+  })
+
+/** GET /v1/pharmacy/orders/:id (the demo has no tax snapshots or batches). */
+export const getOrder = (id: string) => respond(() => ({ ...byId(db().orders, id) }))
+
+/** Partner stock lives only on the KDC+ server; the demo shows that instead of made-up batches. */
+export const listPartnerInventory = (code: string, params: ListParams): Promise<Paged<InventoryRow>> => respond(() => ({ rows: [], total: 0, page: params.page, pageSize: params.pageSize }))
+export const listPartnerMovements = (code: string, params: ListParams): Promise<Paged<Movement>> => respond(() => ({ rows: [], total: 0, page: params.page, pageSize: params.pageSize }))
+
+/** POST /v1/pharmacy/orders/:id/assign */
+export const assignOrder = (id: string, pharmacyCode: string) =>
+  respond(() => {
+    const d = db()
+    const row = byId(d.orders, id)
+    const store = byId(d.pharmacies, pharmacyCode)
+    if (!['placed', 'confirmed', 'packed'].includes(row.status)) throw new ApiError('Only open orders can be assigned.', 409)
+    row.pharmacyId = store.id
+    row.pharmacyName = store.name
+    commit('orders')
+    audit(`Assigned order to ${store.name}`, id)
     return row
   })
 
@@ -71,7 +97,28 @@ export const cancelOrder = (id: string, reason: string) =>
 export const listPharmacies = (params: ListParams) =>
   respond(() => query(db().pharmacies, params, { search: ['id', 'name', 'city', 'licence', 'gstin'] }))
 
-export type PharmacyInput = Omit<Pharmacy, 'id' | 'rating'>
+/**
+ * Wave 3 store settings on a partner (live only; the demo's partners have none of them).
+ * `lat`/`lng`: the map position (pickup card); `requirePharmacistReg`: Rx verification needs a
+ * registered pharmacist; the pause and compliance hold are read-only here (Settings tab).
+ */
+export interface PartnerWave3 {
+  email?: string | null
+  lat?: number | null
+  lng?: number | null
+  requirePharmacistReg?: boolean
+  acceptingOrders?: boolean
+  pausedUntil?: string | null
+  pauseReason?: string | null
+  complianceHoldAt?: string | null
+  complianceHoldReason?: string | null
+}
+export type PartnerPharmacy = Pharmacy & PartnerWave3
+
+export type PharmacyInput = Omit<Pharmacy, 'id' | 'rating'> & Pick<PartnerWave3, 'email' | 'lat' | 'lng' | 'requirePharmacistReg'>
+/** GET /v1/pharmacy/partners/:id */
+export const getPharmacy = (id: string) => respond((): PartnerPharmacy => byId(db().pharmacies, id))
+
 
 /** POST /v1/pharmacy/partners */
 export const createPharmacy = (input: PharmacyInput) =>
@@ -103,3 +150,95 @@ export const deletePharmacy = (id: string) =>
     audit('Removed pharmacy partner', id)
     return true
   })
+
+/** Demo: pharmacy people live in memory only (the demo has no pharmacy sign-in). */
+const staffByStore = new Map<string, PharmacyStaff[]>()
+
+/** GET /v1/pharmacy/partners/:id/staff */
+export const listPharmacyStaff = (code: string) =>
+  respond(() => {
+    byId(db().pharmacies, code)
+    return [...(staffByStore.get(code) ?? [])]
+  })
+
+/** POST /v1/pharmacy/partners/:id/staff */
+export const invitePharmacyStaff = (code: string, input: PharmacyStaffInput) =>
+  respond(() => {
+    byId(db().pharmacies, code)
+    const rows = staffByStore.get(code) ?? []
+    if (rows.some((r) => r.email.toLowerCase() === input.email.toLowerCase())) throw new ApiError('Someone with this email is already on the team.', 422)
+    const custom = input.role === 'employee' && Boolean(input.permissions)
+    const preset = input.role === 'owner' ? null : presetOf(input.preset).key
+    const permissions = input.role === 'owner' ? ALL_PERMISSIONS : input.permissions ? normalise(input.permissions) : presetOf(preset).permissions
+    rows.push({
+      id: `${code}-${rows.length + 1}`,
+      name: input.name,
+      email: input.email.toLowerCase(),
+      mobile: input.mobile ?? null,
+      role: input.role,
+      status: 'pending',
+      lastLoginAt: null,
+      createdAt: nowIso(),
+      permissions,
+      customPermissions: custom,
+      preset,
+      designation: input.role === 'owner' ? 'owner' : (input.designation ?? null),
+      pharmacistRegNo: input.pharmacistRegNo ?? null,
+      regCouncil: input.regCouncil ?? null,
+      regValidUntil: input.regValidUntil ?? null,
+    })
+    staffByStore.set(code, rows)
+    audit(`Invited pharmacy ${input.role} ${input.email}`, code)
+    return null as InviteOutcome | null
+  })
+
+/** Demo: invitation links need the KDC+ server. */
+export const resendPharmacyInvite = (code: string, id: string, shareLink: boolean) =>
+  respond((): InviteOutcome | null => {
+    staffOf(code, id)
+    throw new ApiError(shareLink ? 'Invitation links need the KDC+ server.' : 'Invitation emails need the KDC+ server.', 422)
+  })
+
+export const revokePharmacyInvite = (code: string, id: string): Promise<void> => respond(() => void staffOf(code, id))
+
+export const setPharmacyStaffBlocked = (code: string, id: string, blocked: boolean, reason?: string): Promise<void> =>
+  respond(() => {
+    const r = staffOf(code, id)
+    r.status = blocked ? 'blocked' : 'active'
+    audit(`${blocked ? 'Disabled' : 'Enabled'} pharmacy account ${r.email}${reason ? `: ${reason}` : ''}`, code)
+  })
+
+export const signOutPharmacyStaff = (code: string, id: string): Promise<void> => respond(() => void staffOf(code, id))
+
+/** PUT /admin/pharmacies/:code/staff/:id/access {preset?, permissions | null (the preset's defaults)}. */
+export const setPharmacyStaffAccess = (code: string, id: string, input: PharmacyStaffAccessInput) =>
+  respond((): PharmacyStaff => {
+    const r = staffOf(code, id)
+    if (r.role === 'owner') throw new ApiError('The pharmacy owner always has every permission.', 403)
+    const unknown = (input.permissions ?? []).filter((s) => !ALL_PERMISSIONS.includes(s as PharmacyPermission))
+    if (unknown.length) throw new ApiError(`Unknown permission: ${unknown.join(', ')}`, 422)
+    r.preset = presetOf(input.preset ?? r.preset).key
+    r.permissions = input.permissions ? normalise(input.permissions) : presetOf(r.preset).permissions
+    r.customPermissions = Boolean(input.permissions)
+    audit(`Changed portal access of ${r.email}`, code)
+    return { ...r }
+  })
+
+/** Demo: the old coarse permissions need the KDC+ server to translate; null resets to the standard preset. */
+export const setPharmacyStaffPermissions = (code: string, id: string, permissions: string[] | null) =>
+  permissions === null ? setPharmacyStaffAccess(code, id, { preset: 'staff', permissions: null }) : respond((): PharmacyStaff => { throw new ApiError('Old-style permissions need the KDC+ server.', 422) })
+
+/** PATCH /admin/pharmacies/:code/staff/:id/profile */
+export const updatePharmacyStaffProfile = (code: string, id: string, profile: PharmacyStaffProfile) =>
+  respond((): PharmacyStaff => {
+    const r = staffOf(code, id)
+    Object.assign(r, Object.fromEntries(Object.entries(profile).filter(([, v]) => v !== undefined)))
+    audit(`Updated the profile of ${r.email}`, code)
+    return { ...r }
+  })
+
+function staffOf(code: string, id: string): PharmacyStaff {
+  const r = (staffByStore.get(code) ?? []).find((s) => s.id === id)
+  if (!r) throw new ApiError('Staff member not found', 404)
+  return r
+}

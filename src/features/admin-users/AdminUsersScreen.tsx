@@ -1,7 +1,10 @@
 'use client'
+import { moduleLabel } from '@/lib/access'
 import { LIVE } from '@/lib/api/config'
 import { useState } from 'react'
-import { KeyRound, Pencil, Plus, Power, RotateCcw, Save, Send, ShieldCheck, Trash2, UserPlus } from 'lucide-react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { ExternalLink, KeyRound, Pencil, Plus, Power, RotateCcw, Save, Send, ShieldCheck, SlidersHorizontal, Trash2, UserPlus } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { EmptyState, ErrorState, PageHeader, Panel, PersonCell, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -15,13 +18,16 @@ import { opts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
 import { ADMIN_MODULES } from '@/services/reference.service'
-import { createRole, deleteAdminUser, deleteRole, getRoleCounts, inviteAdminUser, listAdminUsers, listRoles, saveRolePermissions, setAdminStatus, updateAdminUser, type AdminUserInput } from '@/services/adminUsers.service'
+import { createRole, deleteAdminUser, deleteRole, getRoleCounts, listAdminUsers, listRoles, resendInvite, saveRolePermissions, setAdminStatus, updateAdminUser, type AdminUserInput } from '@/services/adminUsers.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import type { AdminUser, Permission, Role } from '@/types'
+import { AccessBadge, invitationText } from './shared'
 
 const PERMS: Permission[] = ['view', 'edit', 'approve']
+const page = (u: AdminUser, tab?: 'access') => `/admin-users/${encodeURIComponent(u.id)}${tab ? `?tab=${tab}` : ''}`
 
 export function AdminUsersScreen() {
+  const router = useRouter()
   const [signal, reload] = useReloader()
   const { data: roles, error: rolesError, reload: reloadRoles } = useResource(listRoles, String(signal))
 
@@ -35,46 +41,53 @@ export function AdminUsersScreen() {
     { key: 'status', label: 'Statuses', options: opts(['active', 'invited', 'disabled']) },
   ]
 
-  const form = (u?: AdminUser) =>
+  /** Quick edit from the list; inviting and access live on their own pages. */
+  const form = (u: AdminUser) =>
     openForm<AdminUserInput>({
-      title: u ? `Edit ${u.name}` : 'Invite admin user',
-      description: u ? undefined : 'They will receive an email invitation to set a password.',
+      title: `Edit ${u.name}`,
       fields: [
         { name: 'name', label: 'Full name', required: true, full: true },
         { name: 'email', label: 'Work email', type: 'email', required: true },
         { name: 'mobile', label: 'Mobile', type: 'tel', required: true, placeholder: '+91 98765 43210' },
         { name: 'roleId', label: 'Role', type: 'select', required: true, full: true, options: roleOptions },
+        { name: 'twoFactor', label: 'Two-step sign-in (email code)', type: 'switch', full: true, hint: 'A code is emailed at every sign-in. Only a Super Admin, or the admin themself, can turn it off.' },
       ],
-      initial: u ? { ...u } : {},
-      submitLabel: u ? 'Save changes' : 'Send invite',
-      onSubmit: async (v) => { await act(() => (u ? updateAdminUser(u.id, v) : inviteAdminUser({ ...v, email: v.email.toLowerCase() })), u ? 'Admin updated' : 'Invitation sent'); reload() },
+      initial: { ...u },
+      submitLabel: 'Save changes',
+      onSubmit: async (v) => {
+        await act(() => updateAdminUser(u.id, v), 'Admin updated')
+        reload()
+      },
     })
 
   const columns: Column<AdminUser>[] = [
     { key: 'name', header: 'Name', sortable: true, cell: (u) => <PersonCell name={u.name} sub={u.email} />, csv: (u) => u.name },
-    { key: 'roleId', header: 'Role', sortable: true, cell: (u) => roleName(u.roleId), csv: (u) => roleName(u.roleId) },
+    { key: 'roleId', header: 'Role', sortable: !LIVE, cell: (u) => roleName(u.roleId), csv: (u) => roleName(u.roleId) },
+    { key: 'accessSource', header: 'Access', hideBelow: 'md', cell: (u) => <AccessBadge source={u.accessSource} superAdmin={roles.find((r) => r.id === u.roleId)?.system} />, csv: (u) => (u.accessSource === 'custom' ? 'Custom access' : 'Role defaults') },
     { key: 'mobile', header: 'Mobile', hideBelow: 'lg', cell: (u) => <span className="tnum whitespace-nowrap">{u.mobile}</span>, csv: (u) => u.mobile },
     { key: 'twoFactor', header: '2FA', hideBelow: 'md', cell: (u) => (u.twoFactor ? <StatusBadge label="On" tone="success" /> : <StatusBadge label="Off" tone="neutral" />), csv: (u) => (u.twoFactor ? 'On' : 'Off') },
     { key: 'lastLoginAt', header: 'Last login', sortable: true, hideBelow: 'lg', cell: (u) => <span className="whitespace-nowrap">{dateTime(u.lastLoginAt)}</span>, csv: (u) => dateTime(u.lastLoginAt) },
-    { key: 'status', header: 'Status', sortable: true, cell: (u) => <StatusBadge status={u.status} />, csv: (u) => u.status },
+    { key: 'status', header: 'Status', sortable: !LIVE, cell: (u) => <StatusBadge status={u.status} />, csv: (u) => u.status },
   ]
 
   const actions = (u: AdminUser): RowAction[] => [
+    { label: 'Open', icon: ExternalLink, onSelect: () => router.push(page(u)) },
+    { label: 'Access', icon: SlidersHorizontal, onSelect: () => router.push(page(u, 'access')) },
     { label: 'Edit', icon: Pencil, onSelect: () => form(u) },
-    ...(u.status === 'invited' ? [{ label: 'Resend invite', icon: Send, onSelect: () => fire(() => updateAdminUser(u.id, {}), `Invitation resent to ${u.email}`, reload) }] : []),
+    ...(u.status === 'invited' ? [{ label: 'Resend invite', icon: Send, onSelect: () => fire(() => resendInvite(u.id), (r) => invitationText(r, u.email), reload) }] : []),
     u.status === 'disabled' ? { label: 'Enable', icon: Power, onSelect: () => fire(() => setAdminStatus(u.id, 'active'), 'Admin enabled', reload) } : { label: 'Disable', icon: Power, onSelect: () => confirmAction({ title: `Disable ${u.name}?`, description: 'They will lose access immediately.', confirmLabel: 'Disable', destructive: true, onConfirm: async () => { await act(() => setAdminStatus(u.id, 'disabled'), 'Admin disabled'); reload() } }) },
     ...(LIVE ? [] : [{ label: 'Remove', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Remove ${u.name}?`, confirmLabel: 'Remove', destructive: true, onConfirm: async () => { await act(() => deleteAdminUser(u.id), 'Admin removed'); reload() } }) }]),
   ]
 
   return (
     <>
-      <PageHeader title="Admin users & roles" description="Who can use this console, and what each role can do." actions={<Button onClick={() => form()}><UserPlus />Invite admin</Button>} />
+      <PageHeader title="Admin users & roles" description="Who can use this console, what each role can do, and anyone with hand-picked access." actions={<Button asChild><Link href="/admin-users/new"><UserPlus />Invite admin</Link></Button>} />
       <Tabs defaultValue="users">
         <TabsList>
           <TabsTrigger value="users">Users</TabsTrigger>
           <TabsTrigger value="roles">Roles & permissions</TabsTrigger>
         </TabsList>
-        <TabsContent value="users"><DataTable fetcher={listAdminUsers} columns={columns} rowKey={(u) => u.id} filters={filters} searchPlaceholder="Search name or email" actions={actions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-admin-users" emptyTitle="No admin users" /></TabsContent>
+        <TabsContent value="users"><DataTable fetcher={listAdminUsers} columns={columns} onRowClick={(u) => router.push(page(u))} rowKey={(u) => u.id} filters={filters} searchPlaceholder="Search name or email" actions={actions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-admin-users" emptyTitle="No admin users" /></TabsContent>
         <TabsContent value="roles"><RolesPanel key={signal} roles={roles} onChanged={reload} /></TabsContent>
       </Tabs>
     </>
@@ -149,10 +162,10 @@ function PermissionMatrix({ role, onChanged }: { role: Role; onChanged: () => vo
           <tbody>
             {ADMIN_MODULES.map((m) => (
               <tr key={m} className="border-t border-ink-50">
-                <td className="py-1.5 text-ink-700">{m}</td>
+                <td className="py-1.5 text-ink-700">{moduleLabel(m)}</td>
                 {PERMS.map((p) => (
                   <td key={p} className="py-1.5 text-center">
-                    <span className="inline-flex"><Checkbox aria-label={`${m} ${p}`} disabled={locked} checked={(draft[m] ?? []).includes(p)} onCheckedChange={() => toggle(m, p)} /></span>
+                    <span className="inline-flex"><Checkbox aria-label={`${moduleLabel(m)} ${p}`} disabled={locked} checked={(draft[m] ?? []).includes(p)} onCheckedChange={() => toggle(m, p)} /></span>
                   </td>
                 ))}
               </tr>

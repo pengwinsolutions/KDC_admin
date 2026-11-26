@@ -83,7 +83,14 @@ export const listLabTests = (params: ListParams) =>
     filter: { homeCollection: (r, v) => String(r.homeCollection) === v },
   }))
 
-export type LabTestInput = Omit<LabTest, 'id'> & { /** Live only: tube types the agent collects, e.g. "EDTA, SST". */ sampleTypes?: string }
+export type LabTestInput = Omit<LabTest, 'id'> & {
+  /** Live only: tube types the agent collects, e.g. "EDTA, SST". */
+  sampleTypes?: string
+  /** Live only: preparation steps (one per line), what the test covers and who it is for (comma or line separated). */
+  prep?: string
+  covers?: string
+  audience?: string
+}
 
 /** POST /v1/lab-tests */
 export const createLabTest = (input: LabTestInput) =>

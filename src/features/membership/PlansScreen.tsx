@@ -28,7 +28,7 @@ export function PlansScreen() {
   const edit = (p: Plan) =>
     openForm<PlanInput>({
       title: `Edit ${p.name} plan`,
-      description: 'Applies to new purchases and renewals. Existing members keep their current period.',
+      description: 'Applies to new purchases and renewals. Existing subscribers keep their current period.',
       fields: [
         { name: 'name', label: 'Plan name', required: true },
         { name: 'months', label: 'Billing period (months)', type: 'number', required: true, min: 1, max: 36 },
@@ -48,14 +48,14 @@ export function PlansScreen() {
 
   return (
     <>
-      <PageHeader title="Membership plans" description="Pricing and discounts for KDC+ Plus. The patient app reflects whatever is set here." />
+      <PageHeader title="Subscription plans" description="Pricing and discounts for KDC+ Plus. The patient app reflects whatever is set here." />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         {data.plans.map((p) => (
           <article key={p.id} data-plan={p.id} className={cn('rounded-card bg-white p-5 shadow-tile', p.best && 'ring-2 ring-gold-400')}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="font-display text-title-sm text-ink-900">{p.name}</h2>
-                <p className="tnum text-caption text-ink-400">{count(data.membersByPlan[p.id] ?? 0)} active members</p>
+                <p className="tnum text-caption text-ink-400">{count(data.membersByPlan[p.id] ?? 0)} active subscribers</p>
               </div>
               <div className="flex flex-wrap justify-end gap-1">
                 {p.tag ? <StatusBadge label={p.tag} tone="gold" /> : null}
@@ -65,7 +65,7 @@ export function PlansScreen() {
             <p className="tnum mt-4 font-display text-title-xl text-ink-900" data-testid="plan-price">{rupee(p.price)}</p>
             <p className="tnum text-caption text-ink-500">{rupee(Math.round(p.price / p.months))} per month, billed every {p.months} months</p>
             <div className="mt-4 flex items-center justify-between rounded-tile bg-gold-50 px-3.5 py-2.5">
-              <span className="text-body-sm text-ink-600">Member discount</span>
+              <span className="text-body-sm text-ink-600">Subscriber discount</span>
               <span className="tnum font-display text-title-md text-gold-700" data-testid="plan-discount">{p.discount}%</span>
             </div>
             <Button variant="secondary" className="mt-4 w-full" onClick={() => edit(p)} aria-label={`Edit ${p.name} plan`}><Pencil />Edit plan</Button>
@@ -118,7 +118,7 @@ function ConfigEditor({ config, plans, onSaved }: { config: PlanConfig; plans: P
           <div>
             <Label htmlFor="headline">Headline discount (%)</Label>
             <Input id="headline" type="number" min={0} max={60} value={draft.headlineDiscount} onChange={(e) => setDraft((d) => ({ ...d, headlineDiscount: clamp(e.target.value) }))} className="tnum w-32" />
-            <p className="mt-1 text-caption text-ink-400">Shown wherever the member rate is explained.</p>
+            <p className="mt-1 text-caption text-ink-400">Shown wherever the subscriber rate is explained.</p>
           </div>
         </div>
         <div className="mt-4 flex justify-end gap-2">
@@ -135,7 +135,7 @@ function ConfigEditor({ config, plans, onSaved }: { config: PlanConfig; plans: P
           </Button>
         </div>
       </Panel>
-      <Panel title="What members pay" description="Each plan's rate, capped by the category discount above">
+      <Panel title="What subscribers pay" description="Each plan's rate, capped by the category discount above">
         <div className="scrollbar-thin overflow-x-auto">
           <table className="tnum w-full min-w-[420px] text-body-sm">
             <thead>

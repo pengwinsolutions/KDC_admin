@@ -17,7 +17,9 @@ import type { Article, Banner, Faq, PublishStatus } from '@/types'
 
 const STATUS = opts(['draft', 'published', 'archived'])
 const statusFilter: FilterDef = { key: 'status', label: 'Statuses', options: STATUS }
-const PLACEMENTS = plainOpts(['Home hero', 'Pharmacy top', 'Diagnostics top', 'Membership'])
+// The API calls the KDC+ Plus page's placement "Membership"; people see "Subscription".
+const placementLabel = (p: string) => (p === 'Membership' ? 'Subscription' : p)
+const PLACEMENTS = plainOpts(['Home hero', 'Pharmacy top', 'Diagnostics top', 'Membership']).map((o) => ({ ...o, label: placementLabel(o.value) }))
 const CATEGORIES = plainOpts(['Heart Health', 'Diabetes', 'Women’s Health', 'Preventive Care', 'Using KDC+'])
 const TOPICS = plainOpts(['Appointments', 'Payments & Refunds', 'Video Consultation', 'Pharmacy', 'Diagnostics', 'Account & Privacy', 'KDC+ Plus'])
 
@@ -82,7 +84,7 @@ export function ContentScreen() {
 
   const bannerColumns: Column<Banner>[] = [
     { key: 'title', header: 'Banner', sortable: true, cell: (b) => <span className="font-medium text-ink-800">{b.title}</span>, csv: (b) => b.title },
-    { key: 'placement', header: 'Placement', sortable: true, hideBelow: 'md', cell: (b) => b.placement, csv: (b) => b.placement },
+    { key: 'placement', header: 'Placement', sortable: true, hideBelow: 'md', cell: (b) => placementLabel(b.placement), csv: (b) => placementLabel(b.placement) },
     { key: 'startsAt', header: 'Runs', sortable: true, hideBelow: 'lg', cell: (b) => <span className="whitespace-nowrap">{date(b.startsAt)} – {date(b.endsAt)}</span>, csv: (b) => date(b.startsAt) },
     { key: 'clicks', header: 'Clicks', sortable: true, align: 'right', cell: (b) => count(b.clicks), csv: (b) => b.clicks },
     { key: 'status', header: 'Status', sortable: true, cell: (b) => <StatusBadge status={b.status} />, csv: (b) => b.status },

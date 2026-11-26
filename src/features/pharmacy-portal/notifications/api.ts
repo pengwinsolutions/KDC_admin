@@ -1,0 +1,83 @@
+/**
+ * The Partner portal's inbox: the shared /me/notifications routes (every account
+ * type has its own inbox there; a pharmacy account sees only its own rows), and
+ * the email preferences on /me/preferences. Live only: the demo has no pharmacy server.
+ */
+import { api } from '@/lib/api/http'
+import type { Paged } from '@/types'
+
+export interface PortalNotification {
+  id: number
+  event: string
+  category: string
+  title: string
+  body: string
+  data: { type?: string; code?: string | null; [k: string]: unknown } | null
+  unread: boolean
+  readAt: string | null
+  createdAt: string
+  group: 'Today' | 'Yesterday' | 'This week' | 'Earlier' | string
+  priority: 'urgent' | 'high' | 'normal'
+  actionable: boolean
+}
+
+export interface InboxSummary {
+  total: number
+  unread: number
+  urgentUnread: number
+  categories: { category: string; total: number; unread: number }[]
+  action: { total: number; unread: number }
+  info: { total: number; unread: number }
+}
+
+export interface InboxQuery {
+  page?: number
+  limit?: number
+  category?: string
+  filter?: 'all' | 'unread' | 'read'
+}
+
+/** The categories the backend files pharmacy notices under (events.registry.ts), in the order the filters show them. */
+export const NEW_ORDERS = 'New orders'
+export const CATEGORIES = [NEW_ORDERS, 'Order updates', 'Inventory', 'System'] as const
+
+const N = '/me/notifications'
+
+export const listInbox = (q: InboxQuery = {}) =>
+  api.get<Paged<PortalNotification> & { unread: number }>(N, { page: q.page ?? 1, limit: q.limit ?? 25, category: q.category || undefined, filter: q.filter && q.filter !== 'all' ? q.filter : undefined })
+export const getSummary = () => api.get<InboxSummary>(`${N}/summary`)
+export const setRead = (id: number, read: boolean) => api.post<{ unread: number }>(`${N}/${id}/read`, { read })
+export const readAll = (category?: string) => api.post<{ updated: number; unread: number }>(`${N}/read-all`, category ? { category } : {})
+export const removeNotification = (id: number) => api.del<{ unread: number }>(`${N}/${id}`)
+
+/** Which emails this person gets (the inbox always has the notice). */
+export interface EmailPreferences {
+  newOrders: boolean
+  orderChanges: boolean
+  stockAlerts: boolean
+}
+export const getEmailPreferences = async () => ((await api.get<{ notifications?: Partial<EmailPreferences> }>('/me/preferences'))?.notifications ?? {}) as Partial<EmailPreferences>
+export const saveEmailPreferences = async (p: Partial<EmailPreferences>) => ((await api.put<{ notifications?: Partial<EmailPreferences> }>('/me/preferences', { notifications: p }))?.notifications ?? {}) as Partial<EmailPreferences>
+
+/** Where a notification leads in the portal (null: nowhere to go). */
+export function hrefOf(n: Pick<PortalNotification, 'data'>): string | null {
+  const code = typeof n.data?.code === 'string' && n.data.code ? n.data.code : null
+  switch (n.data?.type) {
+    case 'pharmacy_order':
+    case 'order':
+      return code ? `/pharmacy-portal/orders/${encodeURIComponent(code)}` : '/pharmacy-portal/orders'
+    case 'inventory':
+      return '/pharmacy-portal/inventory'
+    // Wave 3: compliance documents (expiring, reviewed) and change-request decisions.
+    case 'pharmacy_compliance':
+      return '/pharmacy-portal/compliance'
+    case 'pharmacy_settings':
+      return '/pharmacy-portal/settings'
+    default:
+      return null
+  }
+}
+
+/** The button a notification offers, by what it opens. */
+export const actionLabel = (n: Pick<PortalNotification, 'data' | 'event'>) =>
+  n.data?.type === 'inventory' ? 'Review stock' : n.data?.type === 'pharmacy_compliance' ? 'Open compliance' : n.data?.type === 'pharmacy_settings' ? 'Open settings' : n.event === 'pharmacy.order_assigned' ? 'Open order' : hrefOf(n) ? 'View order' : null

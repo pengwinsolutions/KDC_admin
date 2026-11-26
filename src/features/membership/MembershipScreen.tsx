@@ -25,7 +25,7 @@ const filters: FilterDef[] = [
 const totalSaved = (m: Member) => m.saved.consultations + m.saved.pharmacy + m.saved.diagnostics
 
 const columns: Column<Member>[] = [
-  { key: 'name', header: 'Member', sortable: true, cell: (m) => <PersonCell name={m.name} sub={m.id} gold />, csv: (m) => m.name },
+  { key: 'name', header: 'Subscriber', sortable: true, cell: (m) => <PersonCell name={m.name} sub={m.id} gold />, csv: (m) => m.name },
   { key: 'planName', header: 'Plan', sortable: true, cell: (m) => m.planName, csv: (m) => m.planName },
   { key: 'discount', header: 'Rate', sortable: true, align: 'right', hideBelow: 'md', cell: (m) => `${m.discount}%`, csv: (m) => m.discount },
   { key: 'startedAt', header: 'Since', sortable: true, hideBelow: 'lg', cell: (m) => <span className="whitespace-nowrap">{date(m.startedAt)}</span>, csv: (m) => date(m.startedAt) },
@@ -47,39 +47,39 @@ export function MembershipScreen() {
 
   const extend = (m: Member) =>
     openForm<{ months: number }>({
-      title: `Extend ${m.name}’s membership`, description: `Currently renews on ${date(m.renewsAt)}.`,
+      title: `Extend ${m.name}’s subscription`, description: `Currently renews on ${date(m.renewsAt)}.`,
       fields: [{ name: 'months', label: 'Extend by (months)', type: 'number', required: true, min: 1, max: 12, full: true }],
       initial: { months: 3 }, submitLabel: 'Extend',
       onSubmit: async ({ months }) => { await act(() => extendMember(m.id, months), `Extended by ${months} months`); refresh() },
     })
   const cancel = (m: Member) =>
-    confirmAction({ title: `Cancel ${m.name}’s membership?`, description: 'Member pricing stops immediately.', confirmLabel: 'Cancel membership', destructive: true, reason: { label: 'Reason', options: opts(['not_using_benefits', 'switched_provider', 'price', 'requested_by_member']) }, onConfirm: async (reason) => { await act(() => cancelMember(m.id, reason.replace(/_/g, ' ')), 'Membership cancelled'); refresh() } })
+    confirmAction({ title: `Cancel ${m.name}’s subscription?`, description: 'Subscriber pricing stops immediately.', confirmLabel: 'Cancel subscription', destructive: true, reason: { label: 'Reason', options: opts(['not_using_benefits', 'switched_provider', 'price', 'requested_by_subscriber']) }, onConfirm: async (reason) => { await act(() => cancelMember(m.id, reason.replace(/_/g, ' ')), 'Subscription cancelled'); refresh() } })
   const toggleRenew = (m: Member) => fire(() => setAutoRenew(m.id, !m.autoRenew), `Auto-renew ${m.autoRenew ? 'off' : 'on'}`, refresh)
 
   const actions = (m: Member): RowAction[] => [
-    { label: 'View member', icon: Eye, onSelect: () => setSelected(m) },
+    { label: 'View subscriber', icon: Eye, onSelect: () => setSelected(m) },
     { label: 'Extend', icon: CalendarPlus, onSelect: () => extend(m) },
     { label: m.autoRenew ? 'Turn off auto-renew' : 'Turn on auto-renew', icon: RefreshCw, onSelect: () => toggleRenew(m) },
-    ...(m.status === 'active' || m.status === 'expiring' ? [{ label: 'Cancel membership', icon: Ban, destructive: true, onSelect: () => cancel(m) }] : []),
+    ...(m.status === 'active' || m.status === 'expiring' ? [{ label: 'Cancel subscription', icon: Ban, destructive: true, onSelect: () => cancel(m) }] : []),
   ]
 
   const s = stats.data
   return (
     <>
-      <PageHeader title="KDC+ Plus members" description="Everyone on a paid membership plan." actions={<Button variant="gold" asChild><Link href="/membership/plans"><Gem />Manage plans</Link></Button>} />
+      <PageHeader title="KDC+ Plus subscribers" description="Everyone on a paid subscription plan." actions={<Button variant="gold" asChild><Link href="/subscriptions/plans"><Gem />Manage plans</Link></Button>} />
       <StatRow loading={!s}>
         {s ? (
           <>
-            <StatTile label="Active members" value={count(s.active)} hint={`+${count(s.newLast30)} in 30 days`} icon={Crown} gold />
+            <StatTile label="Active subscribers" value={count(s.active)} hint={`+${count(s.newLast30)} in 30 days`} icon={Crown} gold />
             <StatTile label="Expiring in 21 days" value={count(s.expiring)} icon={TimerReset} />
-            <StatTile label="Auto-renew" value={`${s.autoRenewPct}%`} hint="Of active members" icon={Repeat} />
-            <StatTile label="Saved by members" value={rupeeCompact(s.savedTotal)} hint={`${rupeeCompact(s.revenue)} plan revenue`} icon={PiggyBank} />
+            <StatTile label="Auto-renew" value={`${s.autoRenewPct}%`} hint="Of active subscribers" icon={Repeat} />
+            <StatTile label="Saved by subscribers" value={rupeeCompact(s.savedTotal)} hint={`${rupeeCompact(s.revenue)} plan revenue`} icon={PiggyBank} />
           </>
         ) : null}
       </StatRow>
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <DataTable fetcher={listMembers} columns={columns} rowKey={(m) => m.id} filters={filters} searchPlaceholder="Search member, ID, mobile" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'renewsAt', dir: 'asc' }} exportName="kdc-members" emptyTitle="No members yet" />
-        <Panel title="Members by plan" description="Active and expiring" className="h-fit">
+        <DataTable fetcher={listMembers} columns={columns} rowKey={(m) => m.id} filters={filters} searchPlaceholder="Search subscriber, ID, mobile" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'renewsAt', dir: 'asc' }} exportName="kdc-subscribers" emptyTitle="No subscribers yet" />
+        <Panel title="Subscribers by plan" description="Active and expiring" className="h-fit">
           {s ? <RankedBars data={s.byPlan.map((p) => ({ name: p.name, value: p.members }))} color="#C9A646" /> : <Skeleton className="h-28" />}
         </Panel>
       </div>
@@ -90,7 +90,7 @@ export function MembershipScreen() {
             {selected.status === 'active' || selected.status === 'expiring' ? <Button variant="destructive-soft" onClick={() => cancel(selected)}><Ban />Cancel</Button> : null}
             <Button onClick={() => extend(selected)}><CalendarPlus />Extend</Button>
           </>}>
-            <KV items={[['Plan', selected.planName], ['Member rate', `${selected.discount}%`], ['Price paid', rupee(selected.pricePaid)], ['Mobile', selected.mobile], ['City', selected.city], ['Since', date(selected.startedAt)], ['Renews', date(selected.renewsAt)], ['Auto-renew', selected.autoRenew ? 'On' : 'Off']]} />
+            <KV items={[['Plan', selected.planName], ['Subscriber rate', `${selected.discount}%`], ['Price paid', rupee(selected.pricePaid)], ['Mobile', selected.mobile], ['City', selected.city], ['Since', date(selected.startedAt)], ['Renews', date(selected.renewsAt)], ['Auto-renew', selected.autoRenew ? 'On' : 'Off']]} />
             {selected.cancelReason ? <p className="mt-3 rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-600">Cancelled: {selected.cancelReason}</p> : null}
             <SectionTitle>Savings to date</SectionTitle>
             <dl className="tnum space-y-1 text-body-sm">

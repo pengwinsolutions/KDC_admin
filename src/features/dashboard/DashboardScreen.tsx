@@ -36,7 +36,7 @@ export function DashboardScreen() {
         <StatTile label="Consults completed" value={count(k.consults30)} hint={<Delta value={k.consultsDelta} />} icon={Video} />
         <StatTile label="Active patients" value={count(k.activePatients)} hint={`${count(k.patientsTotal)} registered`} icon={Users} />
         <StatTile label="Active doctors" value={count(k.activeDoctors)} hint={`${count(k.doctorsTotal)} on the platform`} icon={Stethoscope} />
-        <StatTile label="KDC+ Plus members" value={count(k.members)} hint={`+${count(k.newMembers)} in 30 days · ${rupeeCompact(k.memberRevenue30)}`} icon={Crown} gold />
+        <StatTile label="KDC+ Plus subscribers" value={count(k.members)} hint={`+${count(k.newMembers)} in 30 days · ${rupeeCompact(k.memberRevenue30)}`} icon={Crown} gold />
         <StatTile label="Verification queue" value={count(k.queue)} hint={k.queueBreached ? `${count(k.queueBreached)} past SLA` : 'All within SLA'} icon={ClipboardCheck} />
         <StatTile label="Open tickets" value={count(k.openTickets)} hint={`${count(k.urgentTickets)} marked urgent`} icon={Headphones} />
         <StatTile label="Payouts due" value={rupeeCompact(k.payoutDue)} hint={`${count(k.payoutDueCount)} doctors`} icon={HandCoins} />

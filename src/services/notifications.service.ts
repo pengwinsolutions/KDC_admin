@@ -4,4 +4,15 @@ import * as live from './live/notifications.service'
 import * as mock from './mock/notifications.service'
 
 const impl: typeof mock = LIVE ? live : mock
-export const { listNotifications, setRead, markAllRead, deleteNotification, listCampaigns, createCampaign, cancelCampaign, sendCampaign, deleteCampaign } = impl
+export const {
+  // the admin's own inbox
+  listNotifications, getInboxSummary, setRead, markAllRead, bulkNotifications, deleteNotification,
+  // campaigns (maker-checker)
+  fetchCampaigns, getCampaign, getCampaignStats, getCampaignReport, getAudienceCatalog, getAudienceReach, saveCampaign, submitCampaign, withdrawCampaign, approveCampaign, rejectCampaign, sendCampaign, cancelCampaign, testCampaign, deleteCampaign, bulkCampaigns,
+  // templates
+  listTemplates, saveTemplate, resetTemplate, previewTemplate,
+  // delivery log
+  listDeliveries, getDeliveryStats, getDeliveryFailures, getChannelHealth, retryDelivery, retryDeliveries,
+} = impl
+/** Where a notification about a record leads in the panel (live notices carry the record's type and code). */
+export { noticeHref } from './live/notifications.service'

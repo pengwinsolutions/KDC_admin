@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, MoreHorizontal, Search, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, Download, MoreHorizontal, Rows3, Rows4, Search, SlidersHorizontal, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { ListParams, Option, Paged, SortDir } from '@/types'
 import { useListQuery } from '@/hooks/useListQuery'
@@ -9,7 +9,7 @@ import { count } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -21,16 +21,28 @@ export interface Column<T> {
   cell: (row: T) => React.ReactNode
   sortable?: boolean
   align?: 'left' | 'right'
-  hideBelow?: 'md' | 'lg' | 'xl'
+  hideBelow?: 'md' | 'lg' | 'xl' | '2xl'
   className?: string
   /** CSV value; columns without one are skipped on export. */
   csv?: (row: T) => string | number
+  /** Only in the CSV export, not on screen. */
+  csvOnly?: boolean
+  /** With `prefsKey`: false keeps the column out of the column chooser (always shown). */
+  hideable?: boolean
+  /** With `prefsKey`: hidden until the person turns it on. */
+  defaultHidden?: boolean
 }
 
 export interface FilterDef {
   key: string
   label: string
   options: Option[]
+  /** select (default), or a date / whole-number input. */
+  type?: 'select' | 'date' | 'number'
+  /** Shown under "More filters" (opens by itself when one is set). */
+  advanced?: boolean
+  min?: number
+  max?: number
 }
 
 export interface RowAction {
@@ -53,18 +65,76 @@ interface DataTableProps<T> {
   pageSize?: number
   reloadSignal?: number
   fixedFilters?: Record<string, string>
+  /** Filters to start with (the person can change them). Remount (key) to apply new ones. */
+  initialFilters?: Record<string, string>
   exportName?: string
   emptyTitle?: string
   emptyBody?: string
   bulkActions?: (rows: T[], clear: () => void) => React.ReactNode
   rowClassName?: (r: T) => string | undefined
+  /** Search and page to start with, and a callback when they or the filters change (URL state). */
+  initialSearch?: string
+  initialPage?: number
+  onQueryChange?: (s: { q: string; page: number; filters: Record<string, string>; sort?: { key: string; dir: SortDir } }) => void
+  /** Remembers column visibility and row density in this browser under this key, and shows the column chooser and density toggle. */
+  prefsKey?: string
+  /** The unfiltered total: shows "Filtered: N of M" while a search or filter is active. */
+  filteredOf?: number
+  /** Replaces the browser-side CSV export (e.g. a server export) with this, given the current search, filters and sort. */
+  onExport?: (params: ListParams) => Promise<void>
+  exportLabel?: string
 }
 
-const HIDE = { md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', xl: 'hidden xl:table-cell' }
+interface TablePrefs {
+  hidden: string[]
+  density: 'comfortable' | 'compact'
+}
+
+/** Column and density choices per table, in localStorage (may be unavailable: private mode, blocked storage). */
+function useTablePrefs(key: string | undefined, columns: { key: string; defaultHidden?: boolean }[]) {
+  const defaults = React.useMemo<TablePrefs>(() => ({ hidden: columns.filter((c) => c.defaultHidden).map((c) => c.key), density: 'comfortable' }), [columns])
+  const [prefs, setPrefs] = React.useState<TablePrefs>(defaults)
+  React.useEffect(() => {
+    if (!key) return
+    try {
+      const raw = localStorage.getItem(`kdc-table:${key}`)
+      if (raw) {
+        const saved = JSON.parse(raw) as Partial<TablePrefs>
+        const t = setTimeout(() => setPrefs({ hidden: Array.isArray(saved.hidden) ? saved.hidden : defaults.hidden, density: saved.density === 'compact' ? 'compact' : 'comfortable' }), 0)
+        return () => clearTimeout(t)
+      }
+    } catch {
+      // Unreadable or blocked: keep the defaults.
+    }
+  }, [key, defaults])
+  const update = React.useCallback(
+    (next: TablePrefs) => {
+      setPrefs(next)
+      if (!key) return
+      try {
+        localStorage.setItem(`kdc-table:${key}`, JSON.stringify(next))
+      } catch {
+        // Storage blocked: the choice lasts for this visit.
+      }
+    },
+    [key],
+  )
+  return [prefs, update] as const
+}
+
+const HIDE = { md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', xl: 'hidden xl:table-cell', '2xl': 'hidden 2xl:table-cell' }
 const PAGE_SIZES = [10, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} / page` }))
 
-export function DataTable<T>({ fetcher, columns, rowKey, filters, searchPlaceholder = 'Search…', onRowClick, actions, toolbar, defaultSort, pageSize, reloadSignal, fixedFilters, exportName, emptyTitle, emptyBody, bulkActions, rowClassName }: DataTableProps<T>) {
-  const list = useListQuery(fetcher, { pageSize, defaultSort, reloadSignal, fixedFilters })
+export function DataTable<T>({ fetcher, columns: allColumns, rowKey, filters, searchPlaceholder = 'Search…', onRowClick, actions, toolbar, defaultSort, pageSize, reloadSignal, fixedFilters, initialFilters, exportName, emptyTitle, emptyBody, bulkActions, rowClassName, initialSearch, initialPage, onQueryChange, prefsKey, filteredOf, onExport, exportLabel = 'Export CSV' }: DataTableProps<T>) {
+  const list = useListQuery(fetcher, { pageSize, defaultSort, reloadSignal, fixedFilters, initialFilters, initialSearch, initialPage, onQueryChange })
+  const screenColumns = allColumns.filter((c) => !c.csvOnly)
+  const [prefs, setPrefs] = useTablePrefs(prefsKey, screenColumns)
+  const columns = prefsKey ? screenColumns.filter((c) => c.hideable === false || !prefs.hidden.includes(c.key)) : screenColumns
+  const compact = Boolean(prefsKey) && prefs.density === 'compact'
+  const basicFilters = filters?.filter((f) => !f.advanced) ?? []
+  const advancedFilters = filters?.filter((f) => f.advanced) ?? []
+  const advancedActive = advancedFilters.some((f) => list.filters[f.key])
+  const [showAdvanced, setShowAdvanced] = React.useState(false)
   const [selected, setSelected] = React.useState<Map<string, T>>(new Map())
   const [exporting, setExporting] = React.useState(false)
   const rows = list.data?.rows ?? []
@@ -94,8 +164,12 @@ export function DataTable<T>({ fetcher, columns, rowKey, filters, searchPlacehol
   async function exportCsv() {
     setExporting(true)
     try {
+      if (onExport) {
+        await onExport(list.params)
+        return
+      }
       const all = await fetcher({ ...list.params, page: 1, pageSize: 100000 })
-      const cols = columns.filter((c) => c.csv)
+      const cols = allColumns.filter((c) => c.csv)
       downloadCsv(`${exportName}.csv`, cols.map((c) => c.header), all.rows.map((r) => cols.map((c) => c.csv!(r))))
       toast.success(`Exported ${count(all.rows.length)} rows`)
     } catch (e) {
@@ -112,24 +186,85 @@ export function DataTable<T>({ fetcher, columns, rowKey, filters, searchPlacehol
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-300" />
           <Input value={list.search} onChange={(e) => list.setSearch(e.target.value)} placeholder={searchPlaceholder} aria-label="Search" className="pl-9" />
         </div>
-        {filters?.map((f) => (
-          <Select key={f.key} value={list.filters[f.key] ?? ''} onValueChange={(v) => list.setFilter(f.key, v)} options={[{ value: '', label: `All ${f.label.toLowerCase()}` }, ...f.options]} ariaLabel={f.label} className="w-auto min-w-[132px] max-w-[190px]" />
-        ))}
-        {list.activeFilters > 0 ? (
-          <Button variant="ghost" size="sm" onClick={list.clearAll}>
-            <X />
-            Clear
+        {basicFilters.map((f) => <FilterControl key={f.key} def={f} value={list.filters[f.key] ?? ''} onChange={(v) => list.setFilter(f.key, v)} />)}
+        {advancedFilters.length ? (
+          <Button variant="ghost" size="sm" onClick={() => setShowAdvanced((x) => !x)} aria-expanded={showAdvanced || advancedActive}>
+            <SlidersHorizontal />
+            More filters
           </Button>
+        ) : null}
+        {list.activeFilters > 0 ? (
+          <>
+            {filteredOf !== undefined && list.data ? (
+              <span className="tnum text-caption text-ink-500" data-testid="filtered-summary">
+                Filtered: {count(total)} of {count(filteredOf)}
+              </span>
+            ) : null}
+            <Button variant="ghost" size="sm" onClick={list.clearAll}>
+              <X />
+              Clear all
+            </Button>
+          </>
         ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {toolbar}
-          {exportName ? (
+          {prefsKey ? (
+            <>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="secondary" size="icon" aria-label="Choose columns" title="Columns">
+                    <Columns3 />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <DropdownMenuLabel>Columns</DropdownMenuLabel>
+                  {screenColumns
+                    .filter((c) => c.hideable !== false)
+                    .map((c) => {
+                      const shown = !prefs.hidden.includes(c.key)
+                      return (
+                        <DropdownMenuItem
+                          key={c.key}
+                          role="menuitemcheckbox"
+                          aria-checked={shown}
+                          onSelect={(e) => {
+                            e.preventDefault()
+                            setPrefs({ ...prefs, hidden: shown ? [...prefs.hidden, c.key] : prefs.hidden.filter((k) => k !== c.key) })
+                          }}
+                        >
+                          <Check className={cn(!shown && 'invisible')} />
+                          {c.header}
+                        </DropdownMenuItem>
+                      )
+                    })}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => setPrefs({ ...prefs, hidden: screenColumns.filter((c) => c.defaultHidden).map((c) => c.key) })}>Reset columns</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button
+                variant="secondary"
+                size="icon"
+                aria-label={compact ? 'Comfortable rows' : 'Compact rows'}
+                title={compact ? 'Comfortable rows' : 'Compact rows'}
+                aria-pressed={compact}
+                onClick={() => setPrefs({ ...prefs, density: compact ? 'comfortable' : 'compact' })}
+              >
+                {compact ? <Rows3 /> : <Rows4 />}
+              </Button>
+            </>
+          ) : null}
+          {exportName || onExport ? (
             <Button variant="secondary" onClick={exportCsv} disabled={exporting}>
               <Download />
-              {exporting ? 'Exporting…' : 'Export CSV'}
+              {exporting ? 'Exporting…' : exportLabel}
             </Button>
           ) : null}
         </div>
+        {advancedFilters.length && (showAdvanced || advancedActive) ? (
+          <div className="flex w-full flex-wrap items-end gap-2 border-t border-ink-50 pt-2">
+            {advancedFilters.map((f) => <FilterControl key={f.key} def={f} value={list.filters[f.key] ?? ''} onChange={(v) => list.setFilter(f.key, v)} labelled />)}
+          </div>
+        ) : null}
       </div>
 
       {selected.size > 0 && bulkActions ? (
@@ -143,7 +278,7 @@ export function DataTable<T>({ fetcher, columns, rowKey, filters, searchPlacehol
       ) : null}
 
       <div className="scrollbar-thin relative overflow-x-auto" aria-busy={list.loading}>
-        <table className={cn('w-full border-separate border-spacing-0 text-left text-body-sm transition-opacity', list.loading && list.data && 'opacity-55')}>
+        <table className={cn('w-full border-separate border-spacing-0 text-left text-body-sm transition-opacity', list.loading && list.data && !list.remembered && 'opacity-55')}>
           <thead>
             <tr>
               {bulkActions ? (
@@ -169,7 +304,8 @@ export function DataTable<T>({ fetcher, columns, rowKey, filters, searchPlacehol
               {actions ? <th className="w-10 border-y border-ink-50 bg-ink-50/60 pr-3"><span className="sr-only">Actions</span></th> : null}
             </tr>
           </thead>
-          <tbody>
+          {/* Remounted when the first rows replace the skeleton, so they settle in once (not on every refresh). */}
+          <tbody key={firstLoad ? 'loading' : 'rows'} className={firstLoad ? undefined : 'animate-settle-in'}>
             {firstLoad
               ? Array.from({ length: Math.min(list.pageSize, 10) }, (_, i) => (
                   <tr key={i}>
@@ -189,7 +325,7 @@ export function DataTable<T>({ fetcher, columns, rowKey, filters, searchPlacehol
                         </td>
                       ) : null}
                       {columns.map((c) => (
-                        <td key={c.key} className={cn('max-w-[280px] border-b border-ink-50 px-3 py-2 align-middle first:pl-5 last:pr-5', c.align === 'right' && 'tnum text-right', c.hideBelow && HIDE[c.hideBelow], c.className)}>
+                        <td key={c.key} className={cn('max-w-[280px] border-b border-ink-50 px-3 align-middle', compact ? 'py-1' : 'py-2', 'first:pl-5 last:pr-5', c.align === 'right' && 'tnum text-right', c.hideBelow && HIDE[c.hideBelow], c.className)}>
                           {c.cell(r)}
                         </td>
                       ))}
@@ -246,6 +382,28 @@ export function DataTable<T>({ fetcher, columns, rowKey, filters, searchPlacehol
         </div>
       </footer>
     </section>
+  )
+}
+
+function FilterControl({ def, value, onChange, labelled }: { def: FilterDef; value: string; onChange: (v: string) => void; labelled?: boolean }) {
+  if (!def.type || def.type === 'select') {
+    const select = <Select value={value} onValueChange={onChange} options={[{ value: '', label: `All ${def.label.toLowerCase()}` }, ...def.options]} ariaLabel={def.label} className="w-auto min-w-[132px] max-w-[190px]" />
+    return labelled ? <label className="flex flex-col gap-0.5 text-caption text-ink-500">{def.label}{select}</label> : select
+  }
+  return (
+    <label className="flex flex-col gap-0.5 text-caption text-ink-500">
+      {def.label}
+      <Input
+        type={def.type}
+        inputMode={def.type === 'number' ? 'numeric' : undefined}
+        min={def.min}
+        max={def.max}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label={def.label}
+        className={cn('tnum h-9', def.type === 'number' ? 'w-24' : 'w-40')}
+      />
+    </label>
   )
 }
 
