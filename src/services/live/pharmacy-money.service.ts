@@ -52,6 +52,8 @@ export const myAdminId = () => api.get<{ id: number }>('/me').then((m) => m.id)
 
 // ------------------------------------------------------------------ GST, KPIs
 
+/** Active partner pharmacies for the finance pickers (reports.view; for admins without pharmacy.view). */
+export const pharmacyOptions = () => api.get<{ code: string; name: string }[]>('/admin/pharmacy-reports/pharmacies')
 export const gstSales = (pharmacy: string, month: string) => api.get<GstSales>('/admin/pharmacy-reports/gst/sales', { pharmacy, month })
 export const gstPurchases = (pharmacy: string, month: string) => api.get<GstPurchases>('/admin/pharmacy-reports/gst/purchases', { pharmacy, month })
 export const gstCsv = (kind: 'sales' | 'purchases', pharmacy: string, month: string, view: GstView) => api.file(`/admin/pharmacy-reports/gst/${kind}.csv`, { pharmacy, month, view })

@@ -15,6 +15,7 @@ import { count } from '@/lib/format'
 import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
 import { bulkNotifications, deleteNotification, getInboxSummary, listNotifications, markAllRead, setRead } from '@/services/notifications.service'
+import { useAppStore } from '@/store/app.store'
 import { confirmAction } from '@/store/overlay.store'
 import type { AdminNotification } from '@/types'
 import { CountTabs, useUrlSync } from '../kdc-store/ui'
@@ -59,9 +60,14 @@ export function NotificationsScreen() {
   const pages = Math.max(1, Math.ceil(total / PAGE))
   const s = summary.data
 
+  // Also refreshes the header bell's unread badge (it reloads on navigation or a data bump).
+  const refresh = () => {
+    reload()
+    useAppStore.getState().bumpData()
+  }
   const changed = () => {
     setSelected(new Set())
-    reload()
+    refresh()
   }
   const reset = (fn: () => void) => {
     fn()
@@ -70,7 +76,7 @@ export function NotificationsScreen() {
   }
 
   const open = (n: AdminNotification) => {
-    if (n.unread) setRead(n.id, false).then(reload, () => undefined)
+    if (n.unread) setRead(n.id, false).then(refresh, () => undefined)
     if (n.href) router.push(n.href)
   }
 

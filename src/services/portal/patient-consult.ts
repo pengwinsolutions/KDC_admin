@@ -48,7 +48,7 @@ export function loadCareRules(): Promise<CareRules> {
         const v = cfg?.rules?.[k]
         if (typeof v === 'number' && k !== 'paymentsOnline') r[k] = v
       }
-      // `payments` is null until Razorpay is set up (Admin → Settings → Integrations).
+      // `payments` is null until Cashfree is set up (Admin → Settings → Integrations).
       if (cfg && 'payments' in cfg) r.paymentsOnline = cfg.payments !== null
       return r
     })
@@ -262,6 +262,8 @@ export interface ConsultAppointment extends Omit<AppointmentView, 'doctor'> {
   canCancel: boolean
   canReschedule: boolean
   canGiveFeedback: boolean
+  /** The call has ended and the doctor is still writing the notes: over for the patient (listed under Completed). */
+  awaitingNotes?: boolean
   /** Status changes, on GET /patient/appointments/:code only. */
   history?: { from: string | null; to: string; by: string; reason: string | null; at: string }[]
 }
@@ -338,18 +340,20 @@ export interface SessionView {
   elapsedSeconds: number | null
 }
 
-/** What the browser needs to join the call (LiveKit): one person, one consultation's room. */
+/** What the browser needs to join the call: one person, one consultation's room. LiveKit or VideoSDK (roomId = the VideoSDK meetingId); the call screen branches on `provider`. */
 export interface MediaCredentials {
-  provider: string
+  provider: 'livekit' | 'videosdk' | (string & {})
   url: string
   roomId: string
   token: string
   expiresAt: string
+  participantId?: string
+  mode?: 'video' | 'audio'
 }
 
 export interface JoinResult {
   session: SessionView
-  /** null until calls are set up on the server (Admin → Integrations → LiveKit). */
+  /** null until calls are set up on the server (Admin → Settings → Integrations). */
   media: MediaCredentials | null
   mediaUnavailableReason: string | null
 }

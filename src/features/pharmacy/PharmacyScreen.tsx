@@ -10,7 +10,7 @@ import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
-import { count, dateTime, rupee } from '@/lib/format'
+import { count, dateTime, humanize, rupee } from '@/lib/format'
 import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { LIVE } from '@/lib/api/config'
@@ -29,7 +29,7 @@ import { PartnerSheet, partnerHref } from './PartnerSheet'
 // Wave 3: assignment with the store rules (refusals, override), partner store status.
 import { AssignDialog } from './AssignDialog'
 import { Chip } from './partner/shared'
-import type { PartnerPharmacy } from '@/services/pharmacy.service'
+import type { AdminPharmacyOrder, PartnerPharmacy } from '@/services/pharmacy.service'
 
 const orderFilters: FilterDef[] = [
   { key: 'status', label: 'Statuses', options: opts(['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivery_failed', 'delivered', 'cancelled', 'returned']) },
@@ -42,8 +42,8 @@ const partnerFilters: FilterDef[] = [
 const editHref = (code: string) => `/pharmacy/partners/${encodeURIComponent(code)}/edit`
 const canCancel = (o: PharmacyOrder) => ['placed', 'confirmed', 'packed'].includes(o.status)
 
-type Queue = '' | 'handed_back' | 'late' | 'delivery_failed'
-const QUEUE_LABEL: Record<Queue, string> = { '': 'All orders', handed_back: 'Handed back', late: 'Late', delivery_failed: 'Delivery failed' }
+type Queue = '' | 'unassigned' | 'handed_back' | 'late' | 'delivery_failed'
+const QUEUE_LABEL: Record<Queue, string> = { '': 'All orders', unassigned: 'Unassigned', handed_back: 'Handed back', late: 'Late', delivery_failed: 'Delivery failed' }
 
 /** The order's detail (HSN, GST, reserved batches, declines, attempts); the list row until it loads. */
 function useOrderDetail(order: PharmacyOrder, tick: number) {
@@ -127,6 +127,14 @@ function SelectedDetail({ order, tick, onPrescriber }: { order: PharmacyOrder; t
   )
 }
 
+/** Live orders: how the patient pays and whether it is settled ("Online · Paid · Wallet · Jio", "Cash on delivery · Unpaid"). */
+const paymentText = (o: PharmacyOrder) => {
+  const { paymentMethod, paymentStatus, paidVia } = o as Partial<AdminPharmacyOrder>
+  if (!paymentMethod && !paymentStatus) return null
+  const how = paymentMethod === 'cod' ? 'Cash on delivery' : paymentMethod ? 'Online' : null
+  return [how, paymentStatus ? humanize(paymentStatus) : null, paidVia !== how ? paidVia : null].filter(Boolean).join(' · ')
+}
+
 export function PharmacyScreen() {
   const [selected, setSelected] = useState<PharmacyOrder | null>(null)
   const [partner, setPartner] = useState<Pharmacy | null>(null)
@@ -164,7 +172,8 @@ export function PharmacyScreen() {
   const stats = useResource(getPharmacyStats, String(signal))
   // ?queue=handed_back|late: the Wave 2 queues (counts from the stats).
   const queueParam = params.get('queue')
-  const queue: Queue = queueParam === 'handed_back' || queueParam === 'late' || queueParam === 'delivery_failed' ? queueParam : ''
+  // unassigned: placed or confirmed orders no pharmacy has yet (new or handed back), waiting to be assigned.
+  const queue: Queue = queueParam === 'unassigned' || queueParam === 'handed_back' || queueParam === 'late' || queueParam === 'delivery_failed' ? queueParam : ''
   const setQueue = (q: Queue) => router.replace(q ? `/pharmacy?queue=${q}` : '/pharmacy', { scroll: false })
   // Bumped after a sheet action, so its detail reloads.
   const [tick, setTick] = useState(0)
@@ -198,9 +207,33 @@ export function PharmacyScreen() {
         onSubmit: async (v) => { await act(() => advanceOrder(o.id, { riderName: v.riderName, riderMobile: v.riderMobile.replace(/\D/g, '').slice(-10) }), moved); refresh() },
       })
     }
+    // The parcel is handed over only against the patient's delivery code (in their KDC+ app and SMS).
+    if (LIVE && next === 'delivered') {
+      return openForm<{ otp: string }>({
+        title: `Deliver ${o.id}`,
+        description: `Ask ${o.patientName || 'the patient'} for the 4-digit delivery code shown in their KDC+ app (also sent by SMS). After 5 wrong codes it locks; reset it to send the patient a new one.`,
+        fields: [
+          {
+            name: 'otp',
+            label: 'Delivery code',
+            type: 'tel',
+            required: true,
+            full: true,
+            placeholder: '4-digit code',
+            validate: (v) => (/^\d{4}$/.test(String(v).replace(/\s/g, '')) ? undefined : 'Enter the 4-digit code from the patient’s KDC+ app or SMS.'),
+          },
+        ],
+        submitLabel: 'Mark delivered',
+        onSubmit: async (v) => { await act(() => advanceOrder(o.id, { otp: v.otp.replace(/\s/g, '') }), moved); refresh() },
+      })
+    }
     return fire(() => advanceOrder(o.id), moved, refresh)
   }
-  const canAssign = (o: PharmacyOrder) => ['placed', 'confirmed', 'packed'].includes(o.status)
+  // What the routes need (admin pharmacy controller): assign, advance, cancel, reset code → pharmacy.edit; Rx verify and prescriber → pharmacy.approve; the fleet picker also lists agents (agents.view).
+  const canEdit = can('pharmacy.edit')
+  const canApprove = can('pharmacy.approve')
+  const canFleet = LIVE && canEdit && can('agents.view')
+  const canAssign = (o: PharmacyOrder) => canEdit && ['placed', 'confirmed', 'packed'].includes(o.status)
   const assign = async (o: PharmacyOrder) => {
     // Live (Wave 3): every pharmacy with its stock and store-rule refusals; the detail brings the declines.
     if (LIVE) return setAssignFor((await getOrder(o.id).catch(() => null)) ?? o)
@@ -307,11 +340,11 @@ export function PharmacyScreen() {
     return [
       { label: 'View order', icon: Eye, onSelect: () => setSelected(o) },
       ...(canAssign(o) ? [{ label: o.pharmacyId || opsOf(o)?.handedBackAt ? 'Reassign pharmacy' : 'Assign to pharmacy', icon: Store, onSelect: () => void assign(o) }] : []),
-      ...(LIVE && can('pharmacy.edit') && canGiveToFleet(o) ? [{ label: fleetActionLabel(o), icon: Bike, onSelect: () => setFleetFor(o) }] : []),
-      ...(LIVE && can('pharmacy.edit') && o.status === 'out_for_delivery' ? [{ label: codeLocked(o) ? 'Reset locked delivery code' : 'Reset delivery code', icon: KeyRound, onSelect: () => resetCode(o) }] : []),
-      ...(o.rxRequired && !o.rxVerified ? [{ label: 'Verify prescription', icon: FileCheck2, onSelect: () => verify(o) }] : []),
-      ...(next ? [{ label: `Move to ${statusLabel(next).toLowerCase()}`, icon: ChevronRight, onSelect: () => advance(o) }] : []),
-      ...(canCancel(o) ? [{ label: 'Cancel order', icon: Ban, destructive: true, onSelect: () => cancel(o) }] : []),
+      ...(canFleet && canGiveToFleet(o) ? [{ label: fleetActionLabel(o), icon: Bike, onSelect: () => setFleetFor(o) }] : []),
+      ...(LIVE && canEdit && o.status === 'out_for_delivery' ? [{ label: codeLocked(o) ? 'Reset locked delivery code' : 'Reset delivery code', icon: KeyRound, onSelect: () => resetCode(o) }] : []),
+      ...(canApprove && o.rxRequired && !o.rxVerified ? [{ label: 'Verify prescription', icon: FileCheck2, onSelect: () => verify(o) }] : []),
+      ...(canEdit && next ? [{ label: `Move to ${statusLabel(next).toLowerCase()}`, icon: ChevronRight, onSelect: () => advance(o) }] : []),
+      ...(canEdit && canCancel(o) ? [{ label: 'Cancel order', icon: Ban, destructive: true, onSelect: () => cancel(o) }] : []),
     ]
   }
 
@@ -330,18 +363,20 @@ export function PharmacyScreen() {
     { label: 'Details & staff', icon: Users, onSelect: () => setPartner(p) },
     { label: 'Open full page', icon: Maximize2, onSelect: () => router.push(partnerHref(p.id)) },
     ...(LIVE ? [{ label: 'Store settings', icon: Settings2, onSelect: () => router.push(`${partnerHref(p.id)}?tab=settings`) }, { label: 'Compliance', icon: ShieldCheck, onSelect: () => router.push(`${partnerHref(p.id)}?tab=compliance`) }] : []),
+    ...(canEdit ? [
     { label: 'Edit partner', icon: Pencil, onSelect: () => router.push(editHref(p.id)) },
     p.status === 'active'
       ? { label: 'Deactivate', icon: Store, onSelect: () => confirmAction({ title: `Deactivate ${p.name}?`, description: 'The partner stops receiving new orders until activated again.', confirmLabel: 'Deactivate', destructive: true, onConfirm: async () => { await act(() => updatePharmacy(p.id, { status: 'inactive' }), 'Partner deactivated'); reload() } }) }
       : { label: 'Activate', icon: Store, onSelect: () => fire(() => updatePharmacy(p.id, { status: 'active' }), 'Partner updated', reload) },
     { label: 'Remove partner', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Remove ${p.name}?`, description: 'The store will no longer receive orders.', confirmLabel: 'Remove', destructive: true, onConfirm: async () => { await act(() => deletePharmacy(p.id), 'Partner removed'); reload() } }) },
+    ] : []),
   ]
 
   const s = stats.data
   const next = selected ? nextOrderStatus(selected.status) : null
   return (
     <>
-      <PageHeader title="Pharmacy" description="Medicine orders and partner stores." actions={can('pharmacy.edit') ? <Button variant="secondary" asChild><Link href="/pharmacy/partners/new"><Plus />Add partner</Link></Button> : null} />
+      <PageHeader title="Pharmacy" description="Medicine orders and partner stores." actions={canEdit ? <Button variant="secondary" asChild><Link href="/pharmacy/partners/new"><Plus />Add partner</Link></Button> : null} />
       <StatRow loading={!s}>
         {s ? (
           <>
@@ -363,7 +398,7 @@ export function PharmacyScreen() {
               label="Order queue"
               value={queue}
               onChange={setQueue}
-              tabs={(['', 'handed_back', 'late', 'delivery_failed'] as Queue[]).map((q) => ({ key: q, label: QUEUE_LABEL[q], count: q === 'handed_back' ? (s?.handedBack ?? null) : q === 'late' ? (s?.late ?? null) : undefined, tone: q ? ('alert' as const) : undefined }))}
+              tabs={(['', 'unassigned', 'handed_back', 'late', 'delivery_failed'] as Queue[]).map((q) => ({ key: q, label: QUEUE_LABEL[q], count: q === 'unassigned' ? (s?.unassigned ?? null) : q === 'handed_back' ? (s?.handedBack ?? null) : q === 'late' ? (s?.late ?? null) : undefined, tone: q === 'unassigned' ? ('warn' as const) : q ? ('alert' as const) : undefined }))}
             />
           ) : null}
           <DataTable key={queue} fixedFilters={queue ? { queue } : undefined} fetcher={listOrders} columns={orderColumns} rowKey={(o) => o.id} filters={orderFilters} searchPlaceholder="Search order, patient, pharmacy" onRowClick={setSelected} actions={orderActions} reloadSignal={signal} defaultSort={{ key: 'placedAt', dir: 'desc' }} exportName="kdc-pharmacy-orders" emptyTitle={queue === 'handed_back' ? 'No handed-back orders' : queue === 'late' ? 'No late orders' : queue === 'delivery_failed' ? 'No failed deliveries' : 'No orders'} emptyBody={queue === 'handed_back' ? 'Orders a pharmacy declines wait here for you to reassign.' : queue === 'late' ? 'Orders past their accept or pack deadline appear here.' : queue === 'delivery_failed' ? 'Orders whose delivery attempt failed wait here to go out again or back to the store.' : undefined} />
@@ -379,21 +414,22 @@ export function PharmacyScreen() {
       }}>
         {selected ? (
           <SheetContent title={selected.id} description={dateTime(selected.placedAt)} badge={<span className="flex flex-wrap items-center gap-1"><OrderStatusBadge status={selected.status} />{opsOf(selected) ? <SlaChip order={{ status: selected.status, ops: opsOf(selected)! }} full /> : null}<HandedBackChip at={opsOf(selected)?.handedBackAt ?? null} /></span>} footer={<>
-            {canCancel(selected) ? <Button variant="destructive-soft" onClick={() => cancel(selected)}><Ban />Cancel</Button> : null}
+            {canEdit && canCancel(selected) ? <Button variant="destructive-soft" onClick={() => cancel(selected)}><Ban />Cancel</Button> : null}
             {canAssign(selected) ? <Button variant={opsOf(selected)?.handedBackAt ? 'primary' : 'secondary'} onClick={() => void assign(selected)}><Store />{selected.pharmacyId || opsOf(selected)?.handedBackAt ? 'Reassign' : 'Assign to pharmacy'}</Button> : null}
-            {LIVE && can('pharmacy.edit') && selected.status === 'out_for_delivery' ? <Button variant="secondary" onClick={() => resetCode(selected)}><KeyRound />Reset delivery code</Button> : null}
-            {LIVE && can('pharmacy.edit') && canGiveToFleet(selected) ? <Button variant={selected.status === 'out_for_delivery' ? 'secondary' : 'primary'} onClick={() => setFleetFor(selected)}><Bike />{fleetActionLabel(selected)}</Button> : null}
-            {selected.rxRequired && !selected.rxVerified ? <Button variant="secondary" onClick={() => verify(selected)}><FileCheck2 />Verify prescription</Button> : null}
-            {next ? <Button onClick={() => advance(selected)}><ChevronRight />Move to {statusLabel(next).toLowerCase()}</Button> : null}
+            {LIVE && canEdit && selected.status === 'out_for_delivery' ? <Button variant="secondary" onClick={() => resetCode(selected)}><KeyRound />Reset delivery code</Button> : null}
+            {canFleet && canGiveToFleet(selected) ? <Button variant={selected.status === 'out_for_delivery' ? 'secondary' : 'primary'} onClick={() => setFleetFor(selected)}><Bike />{fleetActionLabel(selected)}</Button> : null}
+            {canApprove && selected.rxRequired && !selected.rxVerified ? <Button variant="secondary" onClick={() => verify(selected)}><FileCheck2 />Verify prescription</Button> : null}
+            {canEdit && next ? <Button onClick={() => advance(selected)}><ChevronRight />Move to {statusLabel(next).toLowerCase()}</Button> : null}
           </>}>
             <KV items={[['Patient', selected.patientName], ['Pharmacy', selected.pharmacyName], ['Deliver to', selected.address], ['Rider', opsOf(selected)?.rider ? <RiderLine key="r" ops={opsOf(selected)!} status={selected.status} /> : (selected.rider ?? 'Not assigned')], ['Prescription', selected.rxRequired ? (selected.rxVerified ? 'Verified' : 'Awaiting verification') : 'Not required'], ['Cancellation', selected.cancelReason ?? '—']]} />
-            <SelectedDetail order={selected} tick={tick} onPrescriber={LIVE && can('pharmacy.approve') && !['cancelled', 'returned'].includes(selected.status) ? () => prescriber(selected) : undefined} />
+            <SelectedDetail order={selected} tick={tick} onPrescriber={LIVE && canApprove && !['cancelled', 'returned'].includes(selected.status) ? () => prescriber(selected) : undefined} />
             <SectionTitle>Bill</SectionTitle>
             <dl className="tnum space-y-1 text-body-sm">
               <div className="flex justify-between"><dt className="text-ink-500">Subtotal</dt><dd>{rupee(selected.subtotal)}</dd></div>
               <div className="flex justify-between"><dt className="text-ink-500">KDC+ Plus saving</dt><dd>{selected.memberSaving ? `−${rupee(selected.memberSaving)}` : '—'}</dd></div>
               <div className="flex justify-between"><dt className="text-ink-500">Delivery</dt><dd>{selected.delivery ? rupee(selected.delivery) : 'Free'}</dd></div>
               <div className="flex justify-between border-t border-ink-50 pt-1 font-medium text-ink-900"><dt>Total</dt><dd>{rupee(selected.total)}</dd></div>
+              {paymentText(selected) ? <div className="flex justify-between"><dt className="text-ink-500">Payment</dt><dd>{paymentText(selected)}</dd></div> : null}
             </dl>
           </SheetContent>
         ) : null}

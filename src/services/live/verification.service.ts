@@ -11,8 +11,8 @@ import { staffIds } from './reference.service'
  * Document ids are the document type (registration, qualification, photo,
  * government_id, other), which is what the review route takes.
  *
- * List rows carry no documents, qualifications, contact details or fees (the
- * detail has them), so the queue's "documents verified" column reads 0/0.
+ * List rows carry each document's state (for the queue's "documents verified"
+ * column) but no files, qualifications, contact details or fees (the detail has them).
  */
 
 /** Same rule as the server: required documents, every qualification and a matched council check. */
@@ -34,6 +34,8 @@ interface QueueRow {
   councilCheck: CouncilCheck
   outcome: 'approved' | 'rejected' | null
   decidedAt: string | null
+  /** List rows: each document's state, without the file. */
+  documents?: { type: string; label: string; required: boolean; state: 'missing' | 'review' | 'verified' | 'rejected'; file?: { id?: number; name: string; mime?: string; sizeBytes: number } | null; note?: string | null }[]
 }
 
 interface Detail extends QueueRow {
@@ -48,7 +50,7 @@ interface Detail extends QueueRow {
     languages: string[]
     fees: { video: number | null; audio: number | null; clinic: number | null }
   }
-  documents: { type: string; label: string; required: boolean; state: 'missing' | 'review' | 'verified' | 'rejected'; note: string | null; file: { name: string; sizeBytes: number } | null }[]
+  documents: { type: string; label: string; required: boolean; state: 'missing' | 'review' | 'verified' | 'rejected'; note: string | null; file: { id: number; name: string; mime: string; sizeBytes: number } | null }[]
   qualifications: { id: number; degree: string; institution: string; yearFrom: number; yearTo: number | null; state: 'pending' | 'verified' | 'rejected'; note: string | null }[]
   reason: string | null
   note: string | null
@@ -60,7 +62,7 @@ const DOC_STATE: Record<Detail['documents'][number]['state'], DocumentState> = {
 
 function toApplication(r: QueueRow, d?: Detail): DoctorApplication {
   const g = d?.doctor.gender
-  const documents: ApplicationDocument[] = (d?.documents ?? []).map((x) => ({
+  const documents: ApplicationDocument[] = (d?.documents ?? r.documents ?? []).map((x) => ({
     id: x.type,
     label: x.label,
     file: x.file?.name ?? '',
@@ -68,6 +70,7 @@ function toApplication(r: QueueRow, d?: Detail): DoctorApplication {
     state: DOC_STATE[x.state],
     note: x.note ?? undefined,
     required: x.required,
+    ...(x.file?.id ? { fileId: x.file.id, mime: x.file.mime } : {}),
   }))
   const qualifications: ApplicationQualification[] = (d?.qualifications ?? []).map((q) => ({
     id: String(q.id),
@@ -136,6 +139,9 @@ export async function getApplication(id: string): Promise<DoctorApplication> {
   const d = await api.get<Detail>(`/admin/verifications/${encodeURIComponent(id)}`)
   return toApplication(d, d)
 }
+
+/** GET /files/:id/content: an uploaded document (admins with verification.view may open doctors' documents). */
+export const documentFile = (fileId: number) => api.file(`/files/${encodeURIComponent(String(fileId))}/content`)
 
 /** POST /admin/verifications/:id/assign with the reviewer's admin id (from the staff list). */
 export async function assignReviewer(id: string, reviewer: string): Promise<DoctorApplication> {

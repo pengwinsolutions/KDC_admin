@@ -63,6 +63,21 @@ async function send(method: string, path: string, opts: Options, token: string |
  * envelope is unwrapped; failures become an ApiError with the server's message
  * and field errors.
  */
+const forbidden = new Set<() => void>()
+/** Called on every 403 (e.g. so cached Partner-portal permissions are fetched again). Returns the unsubscribe. */
+export function onForbidden(fn: () => void): () => void {
+  forbidden.add(fn)
+  return () => {
+    forbidden.delete(fn)
+  }
+}
+
+/** A 429's message, with the wait the server asked for. */
+function tooMany(retryAfter: string | null): string {
+  const s = Number(retryAfter)
+  return s > 0 ? `Too many requests. Please wait ${s} second${s === 1 ? '' : 's'} and try again.` : 'Too many requests. Please wait a moment and try again.'
+}
+
 export async function request<T>(method: string, path: string, opts: Options = {}): Promise<T> {
   requestStarted()
   try {
@@ -89,11 +104,20 @@ async function requestOnce<T>(method: string, path: string, opts: Options): Prom
       throw new ApiError('Your session has ended. Please sign in again.', 401)
     }
   }
+  // Over the request allowance: a read waits as long as the server asks (up to 10 s) and tries once
+  // more. Changes are never repeated automatically (they could apply twice); the message says how long to wait.
+  if (res.status === 429 && method === 'GET') {
+    const wait = Math.min(Number(res.headers.get('retry-after')) || 3, 10)
+    await new Promise((r) => setTimeout(r, wait * 1000))
+    res = await send(method, path, opts, useSessionStore.getState().accessToken)
+  }
   if (opts.raw && res.ok) return res as T
   const json = (await res.json().catch(() => null)) as { code?: number; message?: string; data?: T; errors?: Record<string, string[]> | null; errorCode?: string | null; details?: Record<string, unknown> | null } | null
   if (!res.ok) {
+    if (res.status === 403) forbidden.forEach((fn) => fn())
+    // A 403's message is the server's reason (maker-checker, lapsed registration, "complete your profile"…), when it gives one.
     const message =
-      res.status === 403 ? 'You don’t have permission to do this.' : res.status === 429 ? 'Too many requests. Please wait a moment and try again.' : (json?.message ?? 'Something went wrong. Please try again.')
+      res.status === 403 ? (json?.message && !/^forbidden( resource)?$/i.test(json.message) ? json.message : 'You don’t have permission to do this.') : res.status === 429 ? tooMany(res.headers.get('retry-after')) : (json?.message ?? 'Something went wrong. Please try again.')
     throw new ApiError(message, res.status, json?.errors ?? {}, json?.errorCode ?? null, json?.details ?? null)
   }
   return json?.data as T

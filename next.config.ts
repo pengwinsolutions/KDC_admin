@@ -23,11 +23,13 @@ function apiOrigin(): string {
  * talk only to their own /session routes and the API. Images and PDFs from the
  * API are shown as blob: URLs.
  *
- * The patient portal (/my) also pays through Razorpay Checkout (its script and
- * frame) and joins video and audio consultations on LiveKit (KDC_LIVEKIT_URL, the
- * same wss:// server the apps use), so its policy adds exactly those origins.
+ * The patient portal (/my) also pays through Cashfree checkout (its JS SDK from sdk.cashfree.com, and
+ * its modal and API on sandbox.cashfree.com / api.cashfree.com) and joins video and audio consultations on LiveKit (LiveKit Cloud, plus
+ * KDC_LIVEKIT_URL: the same wss:// server the apps use) or VideoSDK (its REST API and regional
+ * signalling servers, per its firewall guide; media itself is WebRTC, which CSP doesn't govern),
+ * so its policy adds exactly those origins.
  */
-const RAZORPAY = { script: 'https://checkout.razorpay.com', frame: 'https://api.razorpay.com https://checkout.razorpay.com', connect: 'https://api.razorpay.com https://lumberjack.razorpay.com' }
+const CASHFREE = { script: 'https://sdk.cashfree.com', frame: 'https://*.cashfree.com', connect: 'https://*.cashfree.com' }
 
 function liveKitOrigin(): string {
   const raw = process.env.KDC_LIVEKIT_URL
@@ -40,17 +42,28 @@ function liveKitOrigin(): string {
   }
 }
 
+/**
+ * LiveKit Cloud projects, allowed on /my whatever KDC_LIVEKIT_URL says: the URL
+ * itself is set at run time (Admin → Settings → Integrations), so a cloud project
+ * changed there keeps working without a rebuild. A self-hosted server still needs
+ * KDC_LIVEKIT_URL (build time) to match the configured URL.
+ */
+const LIVEKIT_CLOUD = 'wss://*.livekit.cloud https://*.livekit.cloud'
+
+/** VideoSDK: api.videosdk.live and the signalling hosts *.rm.videosdk.live (docs.videosdk.live/help_docs/firewall-setup). */
+const VIDEOSDK = 'https://api.videosdk.live wss://*.rm.videosdk.live https://*.rm.videosdk.live'
+
 function contentSecurityPolicy(patient = false): string {
   const api = apiOrigin()
-  const lk = patient ? liveKitOrigin() : ''
+  const lk = patient ? [LIVEKIT_CLOUD, liveKitOrigin(), VIDEOSDK].filter(Boolean).join(' ') : ''
   return [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}${patient ? ` ${RAZORPAY.script}` : ''}`,
+    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}${patient ? ` ${CASHFREE.script}` : ''}`,
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob:${api ? ` ${api}` : ''}${patient ? ' https://*.razorpay.com' : ''}`,
+    `img-src 'self' data: blob:${api ? ` ${api}` : ''}${patient ? ' https://*.cashfree.com' : ''}`,
     "font-src 'self' data:",
-    `connect-src 'self'${api ? ` ${api}` : ''}${isDev ? ' ws://localhost:* ws://127.0.0.1:*' : ''}${patient ? ` ${RAZORPAY.connect}${lk ? ` ${lk}` : ''}` : ''}`,
-    `frame-src 'self' blob:${patient ? ` ${RAZORPAY.frame}` : ''}`,
+    `connect-src 'self'${api ? ` ${api}` : ''}${isDev ? ' ws://localhost:* ws://127.0.0.1:*' : ''}${patient ? ` ${CASHFREE.connect}${lk ? ` ${lk}` : ''}` : ''}`,
+    `frame-src 'self' blob:${patient ? ` ${CASHFREE.frame}` : ''}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -81,12 +94,12 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        // The patient portal (and its sign-in, where patients start): Razorpay Checkout and LiveKit
+        // The patient portal (and its sign-in, where patients start): Cashfree checkout and LiveKit
         // calls, with the camera and microphone for this site only. Listed last, so it wins here.
         source: '/my/:path*',
         headers: [
           { key: 'Content-Security-Policy', value: contentSecurityPolicy(true) },
-          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=(), payment=(self "https://api.razorpay.com" "https://checkout.razorpay.com")' },
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=(), payment=(self "https://sdk.cashfree.com" "https://sandbox.cashfree.com" "https://api.cashfree.com")' },
         ],
       },
       {

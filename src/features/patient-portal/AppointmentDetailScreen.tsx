@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
 import { Avatar, Badge, CardSkeleton, PageHeader, Section, rupees } from './ui/premium'
 import { MAX_PATIENT_RESCHEDULES, NO_SHOW_AFTER_MINUTES, cancelAppointment, cancellationQuote, getConsultAppointment, patientReschedules, photoSrc, type CancelQuote, type ConsultAppointment } from '@/services/portal/patient-consult'
 import { MODE, consultMinutes, freeCancelUntil, longDate, clock, modeOf, useCareRules, useLoad } from './consult/shared'
-import { ApptBadge, BookedTicket, NotFound, canEnterRoom, downloadIcs, forLabel, isUpcoming, phaseNote, phaseOf, statusHeadline } from './consult/appointment-ui'
+import { ApptBadge, BookedTicket, NotFound, apptStatus, callLive, canEnterRoom, downloadIcs, forLabel, isUpcoming, phaseNote, phaseOf, statusHeadline } from './consult/appointment-ui'
 
 const PAYMENT: Record<string, { label: string; tone: 'vital' | 'caution' | 'ink' }> = {
   paid: { label: 'Paid', tone: 'vital' },
@@ -151,7 +151,7 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
   const m = modeOf(a.mode)
   const I = MODE[m].Icon
   const upcoming = isUpcoming(a)
-  const live = a.status === 'waiting' || a.status === 'in_progress'
+  const live = callLive(a)
   const phase = phaseOf(a, rules)
   const note = phaseNote(a, rules)
   const canJoin = m !== 'clinic' && canEnterRoom(phase)
@@ -174,7 +174,7 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
     m === 'clinic' ? (
       mapUrl ? <Button asChild size="lg" className="w-full shadow-cta"><a href={mapUrl} target="_blank" rel="noreferrer"><MapPin />Get directions</a></Button> : null
     ) : canJoin ? (
-      <Button asChild size="lg" variant="success" className="w-full shadow-cta"><Link href={`/my/appointments/${encodeURIComponent(a.code)}/call`}><I />{live ? 'Rejoin consultation' : 'Join Waiting Room'}</Link></Button>
+      <Button asChild size="lg" variant="success" className="w-full shadow-cta"><Link href={`/my/appointments/${encodeURIComponent(a.code)}/call`}><I />{live ? 'Rejoin call' : 'Join Waiting Room'}</Link></Button>
     ) : overdue ? (
       <Button asChild size="lg" className="w-full shadow-cta"><Link href="/my/help"><LifeBuoy />Contact support</Link></Button>
     ) : (
@@ -191,7 +191,7 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
 
   return (
     <div>
-      <PageHeader back={{ href: '/my/appointments', label: 'All appointments' }} title="Appointment" badge={<ApptBadge status={a.status} />} subtitle={a.code} />
+      <PageHeader back={{ href: '/my/appointments', label: 'All appointments' }} title="Appointment" badge={<ApptBadge status={apptStatus(a)} />} subtitle={a.code} />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         <div className="min-w-0 space-y-5">
@@ -206,6 +206,13 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
               {note ? <p className="mt-1 text-caption text-white/85">{note}</p> : null}
             </div>
           </section>
+
+          {a.awaitingNotes ? (
+            <p role="status" className="flex items-start gap-3 rounded-tile bg-brand-50 px-4 py-3 text-body-sm text-brand-800">
+              <Clock className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span><strong>Prescription on the way.</strong> Your doctor is finishing the consultation notes. We’ll notify you as soon as the prescription is ready.</span>
+            </p>
+          ) : null}
 
           <Section padded={false}>
             <Link href={doctorHref} className="flex items-center gap-4 p-5 hover:bg-ink-50/40 sm:p-6">

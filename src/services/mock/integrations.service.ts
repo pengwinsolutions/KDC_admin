@@ -8,18 +8,20 @@ const PROVIDERS: [Integration['key'], Integration['category'], string, string[],
   ['email.smtp', 'email', 'SMTP email', ['username', 'password'], true],
   ['push.fcm', 'push', 'Firebase Cloud Messaging', ['serviceAccountJson'], true],
   ['maps.google', 'maps', 'Google Maps', ['serverKey'], false],
-  ['payments.razorpay', 'payments', 'Razorpay', ['keySecret', 'webhookSecret'], true],
   ['payments.cashfree', 'payments', 'Cashfree Payments', ['secretKey'], true],
   ['video.livekit', 'video', 'LiveKit (video and audio consultations)', ['apiKey', 'apiSecret'], true],
-  ['video.videosdk', 'video', 'VideoSDK.live (video and audio consultations)', ['secret'], true],
+  ['video.videosdk', 'video', 'VideoSDK (video and audio consultations)', ['apiKey', 'secretKey'], true],
   ['storage.local', 'storage', 'Local disk (development and single-server deployments)', [], true],
   ['storage.s3', 'storage', 'S3-compatible object storage', ['accessKeyId', 'secretAccessKey'], true],
 ]
 
 const mask = (v: string) => (v.length >= 16 ? `••••${v.slice(-4)}` : '••••')
 
+/** Server defaults for providers whose only settings are advanced (the backend fills these in too). */
+const DEFAULT_CONFIG: Record<string, Record<string, unknown>> = { 'video.videosdk': { apiBaseUrl: 'https://api.videosdk.live' } }
+
 const state: Integration[] = PROVIDERS.map(([key, category, label, secretFields, liveCheck]) => ({
-  key, category, label, enabled: false, status: 'unconfigured', config: {},
+  key, category, label, enabled: false, status: 'unconfigured', config: { ...DEFAULT_CONFIG[key] },
   secrets: Object.fromEntries(secretFields.map((f) => [f, { set: false, preview: null }])),
   liveCheck, note: 'Demo: nothing is sent to the provider.', lastCheckedAt: null, lastCheckResult: null, secretsRotatedAt: null, updatedAt: null,
 }))

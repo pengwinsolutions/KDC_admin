@@ -11,8 +11,10 @@ import { opts, plainOpts } from '@/lib/options'
 import { act } from '@/lib/task'
 import { REVIEWERS, SPECIALTIES } from '@/services/reference.service'
 import { assignReviewer, getQueueStats, listQueue } from '@/services/verification.service'
+import { listDoctors } from '@/services/doctors.service'
 import { openForm } from '@/store/overlay.store'
-import type { DoctorApplication } from '@/types'
+import { can } from '@/store/session.store'
+import type { DoctorApplication, DoctorRow, ListParams } from '@/types'
 
 /** Built on render: specialties and categories come from the server in live mode. */
 const filters = (): FilterDef[] => [
@@ -33,7 +35,21 @@ const columns: Column<DoctorApplication>[] = [
   { key: 'status', header: 'Stage', sortable: true, cell: (a) => <StatusBadge status={a.status} />, csv: (a) => a.status },
 ]
 
-export function VerificationQueueScreen() {
+/**
+ * Doctors who registered in the app but haven't submitted yet (application in draft). They aren't
+ * in the review queue until they submit; ops can see them here and follow up.
+ */
+const listRegistering = (p: ListParams) => listDoctors({ ...p, filters: { ...p.filters, verificationStatus: 'draft' } })
+const registeringColumns: Column<DoctorRow>[] = [
+  { key: 'name', header: 'Doctor', cell: (d) => <PersonCell name={d.name} sub={d.code} />, csv: (d) => d.name },
+  { key: 'specialty', header: 'Specialty', hideBelow: 'md', cell: (d) => d.specialty || <span className="text-ink-300">Not given yet</span>, csv: (d) => d.specialty },
+  { key: 'regNo', header: 'Registration', hideBelow: 'lg', cell: (d) => (d.regNo ? <span className="tnum text-ink-500">{d.regNo}</span> : <span className="text-ink-300">Not given yet</span>), csv: (d) => d.regNo },
+  { key: 'mobile', header: 'Mobile', hideBelow: 'lg', cell: (d) => <span className="tnum text-ink-500">{d.mobile}</span> },
+  { key: 'joinedAt', header: 'Registered', cell: (d) => <span className="whitespace-nowrap">{dateTime(d.joinedAt)}</span>, csv: (d) => dateTime(d.joinedAt) },
+  { key: 'status', header: 'Stage', cell: () => <StatusBadge label="Not submitted" tone="pending" /> },
+]
+
+export function VerificationQueueScreen({ initialSearch }: { initialSearch?: string } = {}) {
   const router = useRouter()
   const [signal, reload] = useReloader()
   const stats = useResource(getQueueStats, String(signal))
@@ -52,7 +68,7 @@ export function VerificationQueueScreen() {
 
   const actions = (a: DoctorApplication): RowAction[] => [
     { label: 'Review documents', icon: ScanSearch, onSelect: () => router.push(`/doctors/verification/${a.id}`) },
-    { label: a.reviewer ? 'Reassign reviewer' : 'Assign reviewer', icon: UserPlus, onSelect: () => assign(a) },
+    ...(can('verification.edit') ? [{ label: a.reviewer ? 'Reassign reviewer' : 'Assign reviewer', icon: UserPlus, onSelect: () => assign(a) }] : []),
   ]
 
   const s = stats.data
@@ -70,7 +86,15 @@ export function VerificationQueueScreen() {
           </>
         ) : null}
       </StatRow>
-      <DataTable fetcher={listQueue} columns={columns} rowKey={(a) => a.id} filters={filters()} searchPlaceholder="Search name, ID, registration" onRowClick={(a) => router.push(`/doctors/verification/${a.id}`)} actions={actions} reloadSignal={signal} defaultSort={{ key: 'submittedAt', dir: 'asc' }} exportName="kdc-verification-queue" emptyTitle="The queue is clear" emptyBody="New applications will appear here." />
+      <DataTable fetcher={listQueue} columns={columns} rowKey={(a) => a.id} filters={filters()} searchPlaceholder="Search name, ID, registration" initialSearch={initialSearch} onRowClick={(a) => router.push(`/doctors/verification/${a.id}`)} actions={actions} reloadSignal={signal} defaultSort={{ key: 'submittedAt', dir: 'asc' }} exportName="kdc-verification-queue" emptyTitle="The queue is clear" emptyBody="New applications will appear here." />
+
+      <div className="mt-8">
+        <h2 className="text-title-sm text-ink-900">Registering: not submitted yet</h2>
+        <p className="mt-0.5 text-body-sm text-ink-500">Doctors who signed up in the app and are still completing their details, documents, clinic or fees. They join the queue above once they submit.</p>
+      </div>
+      <div className="mt-3">
+        <DataTable fetcher={listRegistering} columns={registeringColumns} rowKey={(d) => d.id} searchPlaceholder="Search name, code, mobile" onRowClick={(d) => router.push(`/doctors/${d.id}`)} reloadSignal={signal} exportName="kdc-doctors-registering" emptyTitle="No one is registering right now" emptyBody="Doctors who sign up in the app appear here until they submit." />
+      </div>
     </>
   )
 }

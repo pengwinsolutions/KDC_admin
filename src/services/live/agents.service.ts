@@ -2,6 +2,7 @@ import { api, saveBlob } from '@/lib/api/http'
 import { listQuery, mapPage, pagedList, type ListMapping } from '@/lib/api/list'
 import type { ListParams, Paged } from '@/types'
 import { servicesOf, type AgentDelivery, type DeliveryOutcome } from '../agents.types'
+import type { ServiceArea } from '../agents.types'
 import type { AgentBulkResult, AgentContact, AgentInput, AgentJob, AgentJobOutcome, AgentNote, AgentStats, AgentTimelineEntry, AgentWeek, CashEntry, CashSummary, FieldAgentDetail, FieldAgentRow } from '../agents.types'
 
 /**
@@ -46,6 +47,9 @@ export async function exportAgents(params: ListParams): Promise<{ rows: number; 
 
 export const bulkAgents = (codes: string[], action: 'activate' | 'deactivate' | 'set_capacity', opts: { reason?: string; value?: number } = {}) =>
   api.post<AgentBulkResult>('/admin/agents/bulk', { codes, action, ...(opts.reason ? { reason: opts.reason } : {}), ...(opts.value !== undefined ? { value: opts.value } : {}) })
+
+/** GET /admin/agents/service-areas: PIN codes in a city (area names, last 30 days' collections, agents covering), searchable. */
+export const listServiceAreas = (city: string, q = ''): Promise<ServiceArea[]> => api.get<ServiceArea[]>('/admin/agents/service-areas', { city, ...(q.trim() ? { q: q.trim() } : {}) })
 
 export const getFieldAgent = async (code: string): Promise<FieldAgentDetail> => toDetail(await api.get<Detail>(`/admin/agents/${enc(code)}`))
 

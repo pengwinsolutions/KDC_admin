@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input, Label } from '@/components/ui/input'
 import { ApiError, errorText } from '@/lib/api/errors'
-import { rupee } from '@/lib/format'
+import { rupee, toDateInput } from '@/lib/format'
 import { act } from '@/lib/task'
 import { cn } from '@/lib/utils'
 import {
@@ -74,8 +74,8 @@ const pharmacistRule = (e: unknown) => {
   return e
 }
 
-/** The backend refuses deliver / failed on a KDC+ agent's order (409); say why instead of opening the form. */
-export const FLEET_RECORDS = 'A KDC+ delivery agent has this order: they record the delivery, or a failed attempt, in the KDC+ Agent app.'
+/** The backend refuses a failed attempt on a KDC+ agent's order (409: the agent has the parcel); say why instead of opening the form. Delivering with the patient's code is allowed. */
+export const FLEET_RECORDS = 'A KDC+ delivery agent has this order: they record a failed attempt in the KDC+ Agent app.'
 const fleetGuard = (o: PortalOrder) => {
   if (!isFleet(o.ops)) return false
   toast.info(FLEET_RECORDS)
@@ -143,7 +143,7 @@ export function wave2Actions(done: Done, opts: { onPharmacistBlock?: (message: s
         fields: [
           { name: 'prescriberName', label: 'Prescriber name', placeholder: 'Dr. …', full: true },
           { name: 'prescriberRegNo', label: 'Prescriber reg. no.' },
-          { name: 'rxDate', label: 'Prescription date', type: 'date', validate: (v) => (v && String(v) > new Date().toISOString().slice(0, 10) ? 'Can’t be in the future.' : undefined) },
+          { name: 'rxDate', label: 'Prescription date', type: 'date', validate: (v) => (v && String(v) > toDateInput(new Date().toISOString()) ? 'Can’t be in the future.' : undefined) },
         ],
         initial: { prescriberName: r.prescriberName ?? '', prescriberRegNo: r.prescriberRegNo ?? '', rxDate: r.rxDate ?? '' },
         submitLabel: 'Prescription is valid',
@@ -159,7 +159,7 @@ export function wave2Actions(done: Done, opts: { onPharmacistBlock?: (message: s
         fields: [
           { name: 'prescriberName', label: 'Prescriber name', placeholder: 'Dr. …', full: true },
           { name: 'prescriberRegNo', label: 'Prescriber reg. no.' },
-          { name: 'rxDate', label: 'Prescription date', type: 'date', validate: (v) => (v && String(v) > new Date().toISOString().slice(0, 10) ? 'Can’t be in the future.' : undefined) },
+          { name: 'rxDate', label: 'Prescription date', type: 'date', validate: (v) => (v && String(v) > toDateInput(new Date().toISOString()) ? 'Can’t be in the future.' : undefined) },
         ],
         initial: { prescriberName: r.prescriberName ?? '', prescriberRegNo: r.prescriberRegNo ?? '', rxDate: r.rxDate ?? '' },
         submitLabel: 'Save',
@@ -207,7 +207,7 @@ export function wave2Actions(done: Done, opts: { onPharmacistBlock?: (message: s
       self
         ? confirmAction({ title: `Go out again with ${o.id}?`, description: 'The patient gets a new delivery code.', confirmLabel: 'Out for delivery', onConfirm: async () => done(await act(() => view(reattemptOrder(o.id, {}, base)), 'Out for delivery again')) })
         : openDeliveryDialog({ kind: 'reattempt', order: o, done, base }),
-    deliver: (o: PortalOrder) => fleetGuard(o) || openDeliveryDialog({ kind: 'deliver', order: o, done, base }),
+    deliver: (o: PortalOrder) => openDeliveryDialog({ kind: 'deliver', order: o, done, base }),
   }
 }
 

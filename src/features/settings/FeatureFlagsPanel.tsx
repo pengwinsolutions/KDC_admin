@@ -7,6 +7,7 @@ import { dateTime } from '@/lib/format'
 import { fire } from '@/lib/task'
 import { listFeatureFlags, setFeatureFlag } from '@/services/integrations.service'
 import { confirmAction } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { FeatureFlag } from '@/types'
 
 const APP = { patient: 'Patient app', doctor: 'Doctor app', agent: 'Agent app', admin: 'Admin panel' } as Record<string, string>
@@ -44,7 +45,7 @@ export function FeatureFlagsPanel() {
                 {f.updatedAt ? ` · changed ${dateTime(f.updatedAt)}` : ''}
               </p>
             </div>
-            <Switch aria-label={f.description} checked={f.enabled} onCheckedChange={(v) => toggle(f, v)} />
+            <Switch aria-label={f.description} checked={f.enabled} onCheckedChange={(v) => toggle(f, v)} disabled={!can('settings.edit')} title={can('settings.edit') ? undefined : 'Needs settings edit permission'} />
           </li>
         ))}
       </ul>

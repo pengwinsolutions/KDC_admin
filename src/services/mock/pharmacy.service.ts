@@ -29,12 +29,13 @@ export const getPharmacyStats = () =>
       // Wave 2 queues: the demo has no SLA or declines.
       handedBack: 0,
       late: 0,
+      unassigned: orders.filter((o) => ['placed', 'confirmed'].includes(o.status) && !o.pharmacyId).length,
     }
   })
 
 /** POST /v1/pharmacy/orders/:id/advance */
 /** `details`: live only (the partner pharmacy when confirming, the rider when sending out); the demo assigns them itself. */
-export const advanceOrder = (id: string, details: { pharmacyCode?: string; riderName?: string; riderMobile?: string } = {}) =>
+export const advanceOrder = (id: string, details: { pharmacyCode?: string; riderName?: string; riderMobile?: string; otp?: string } = {}) =>
   respond(() => {
     void details
     const row = byId(db().orders, id)

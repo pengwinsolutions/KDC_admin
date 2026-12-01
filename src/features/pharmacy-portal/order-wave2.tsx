@@ -48,7 +48,8 @@ const PRE_PACK = ['placed', 'confirmed']
 export function slaView(o: { status: string; ops: OrderOps }, now: number): SlaView | null {
   const s = o.ops.sla
   // Handed back: no pharmacy, so no clock until KDC+ reassigns it.
-  if (!s || !PRE_PACK.includes(o.status) || o.ops.handedBackAt) return null
+  // Never assigned: no pharmacy clock either (the server's SLA and Late queue skip it; the Unassigned queue shows it).
+  if (!s || !PRE_PACK.includes(o.status) || o.ops.handedBackAt || !o.ops.timeline.assignedAt) return null
   const deadline = !o.ops.accepted && s.acceptBy ? { at: s.acceptBy, what: 'Accept' } : s.packBy ? { at: s.packBy, what: 'Pack' } : null
   if (s.late) return { label: 'Late', detail: s.lateLabel ?? 'Past its deadline', tone: 'late' }
   if (!deadline) return null
@@ -145,7 +146,7 @@ export function OrderTimeline({ order }: { order: { status: string; placedAt: st
   const lastFail = [...order.ops.deliveryAttempts].reverse().find((a) => a.outcome === 'failed')
   const raw: Omit<Step, 'state'>[] = [
     { label: 'Placed', at: order.placedAt },
-    { label: 'Assigned to the store', at: t.assignedAt },
+    { label: 'Assigned to the pharmacy', at: t.assignedAt },
     { label: 'Accepted', at: t.acceptedAt ?? (accepted ? t.assignedAt : null), due: sla?.acceptBy },
     { label: 'Packed', at: t.packedAt, due: sla?.packBy },
     { label: 'Out for delivery', at: t.dispatchedAt, note: order.ops.delivery.attempts > 1 ? `Attempt ${order.ops.delivery.attempts} of ${MAX_DELIVERY_ATTEMPTS}` : null },

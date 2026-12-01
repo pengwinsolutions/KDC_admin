@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useReloader } from '@/hooks/useReloader'
 import { dateTime } from '@/lib/format'
 import { listDecisions } from '@/services/verification.service'
+import { can } from '@/store/session.store'
 import type { DoctorApplication } from '@/types'
 import { DecisionDialog } from './DecisionDialog'
 
@@ -42,8 +43,11 @@ export function ApprovalsScreen() {
 
   const pendingActions = (a: DoctorApplication): RowAction[] => [
     { label: 'Open review', icon: ScanSearch, onSelect: () => router.push(`/doctors/verification/${a.id}`) },
-    { label: 'Approve', icon: CheckCircle2, onSelect: () => setDecision({ app: a, outcome: 'approved' }) },
-    { label: 'Reject', icon: XCircle, destructive: true, onSelect: () => setDecision({ app: a, outcome: 'rejected' }) },
+    // Decisions are verification.approve's (POST /admin/verifications/:id/decision).
+    ...(can('verification.approve') ? [
+      { label: 'Approve', icon: CheckCircle2, onSelect: () => setDecision({ app: a, outcome: 'approved' as const }) },
+      { label: 'Reject', icon: XCircle, destructive: true, onSelect: () => setDecision({ app: a, outcome: 'rejected' as const }) },
+    ] : []),
   ]
   const open = (a: DoctorApplication) => router.push(`/doctors/verification/${a.id}`)
   const table = (status: string, columns: Column<DoctorApplication>[], actions?: (a: DoctorApplication) => RowAction[]) => (

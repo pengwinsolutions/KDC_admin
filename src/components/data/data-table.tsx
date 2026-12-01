@@ -122,7 +122,13 @@ function useTablePrefs(key: string | undefined, columns: { key: string; defaultH
   return [prefs, update] as const
 }
 
-const HIDE = { md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', xl: 'hidden xl:table-cell', '2xl': 'hidden 2xl:table-cell' }
+/**
+ * hideBelow follows the table's own width (container queries), not the window's: beside the
+ * sidebar a 1280px window leaves the table ~960px. Roughly the same content width each
+ * screen breakpoint was meant for: md 768px, lg 1024, xl 1152, 2xl 1280.
+ * Collapsing the sidebar gives the columns back.
+ */
+const HIDE = { md: 'hidden @3xl:table-cell', lg: 'hidden @5xl:table-cell', xl: 'hidden @6xl:table-cell', '2xl': 'hidden @7xl:table-cell' }
 const PAGE_SIZES = [10, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} / page` }))
 
 export function DataTable<T>({ fetcher, columns: allColumns, rowKey, filters, searchPlaceholder = 'Search…', onRowClick, actions, toolbar, defaultSort, pageSize, reloadSignal, fixedFilters, initialFilters, exportName, emptyTitle, emptyBody, bulkActions, rowClassName, initialSearch, initialPage, onQueryChange, prefsKey, filteredOf, onExport, exportLabel = 'Export CSV' }: DataTableProps<T>) {
@@ -180,17 +186,17 @@ export function DataTable<T>({ fetcher, columns: allColumns, rowKey, filters, se
   }
 
   return (
-    <section className="rounded-[20px] bg-white shadow-tile">
+    <section className="@container min-w-0 rounded-[20px] bg-white shadow-tile">
       <div className="flex flex-wrap items-center gap-2 p-3">
-        <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+        <div className="relative min-w-[160px] flex-1 basis-44 sm:max-w-xs">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-300" />
           <Input value={list.search} onChange={(e) => list.setSearch(e.target.value)} placeholder={searchPlaceholder} aria-label="Search" className="pl-9" />
         </div>
         {basicFilters.map((f) => <FilterControl key={f.key} def={f} value={list.filters[f.key] ?? ''} onChange={(v) => list.setFilter(f.key, v)} />)}
         {advancedFilters.length ? (
-          <Button variant="ghost" size="sm" onClick={() => setShowAdvanced((x) => !x)} aria-expanded={showAdvanced || advancedActive}>
+          <Button variant="ghost" size="sm" onClick={() => setShowAdvanced((x) => !x)} aria-expanded={showAdvanced || advancedActive} aria-label="More filters" title="More filters">
             <SlidersHorizontal />
-            More filters
+            <span className="hidden @5xl:inline">More filters</span>
           </Button>
         ) : null}
         {list.activeFilters > 0 ? (

@@ -36,6 +36,13 @@ const ACTIONS = [
 ]
 
 const toPaise = (rupees: number) => Math.round(rupees * 100)
+const normSalt = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
+/** Same composition, as the server checks it: the same set of salts. */
+const sameSalts = (a: string[], b: string[]) => {
+  const x = new Set(a.map(normSalt))
+  const y = new Set(b.map(normSalt))
+  return x.size === y.size && [...x].every((v) => y.has(v))
+}
 
 /**
  * Same-salt substitutes for one order line: the original medicine's generic name is the
@@ -46,6 +53,18 @@ function SubstitutePicker({ line, value, onPick }: { line: OrderLine; value: Can
   const { inv } = useStoreScope()
   const [term, setTerm] = useState<string | null>(null)
   const [found, setFound] = useState<{ q: string; rows: Candidate[]; error: string | null } | null>(null)
+  // The ordered medicine's salts: only medicines with the same set are offered (the server refuses others).
+  const [salts, setSalts] = useState<string[] | null>(null)
+  useEffect(() => {
+    let alive = true
+    inv.searchCatalogue(line.medicineId).then(
+      (r) => alive && setSalts(r.find((m) => m.code === line.medicineId)?.salts ?? []),
+      () => alive && setSalts([]),
+    )
+    return () => {
+      alive = false
+    }
+  }, [inv, line.medicineId])
 
   // The starting term: the generic name (salts) of the ordered medicine.
   useEffect(() => {
@@ -61,7 +80,7 @@ function SubstitutePicker({ line, value, onPick }: { line: OrderLine; value: Can
 
   const q = (term ?? '').trim()
   useEffect(() => {
-    if (q.length < 2) return
+    if (q.length < 2 || salts === null) return
     let alive = true
     const t = setTimeout(() => {
       Promise.all([inv.searchCatalogue(q), inv.listInventory({ q, page: 1, pageSize: 50 }).catch(() => null)]).then(
@@ -69,7 +88,7 @@ function SubstitutePicker({ line, value, onPick }: { line: OrderLine; value: Can
           if (!alive) return
           const avail = new Map((stock?.rows ?? []).map((r) => [r.medicineCode, r.available]))
           const rows = cat
-            .filter((m) => m.code !== line.medicineId)
+            .filter((m) => m.code !== line.medicineId && (!salts?.length || sameSalts(salts, m.salts)))
             .map((m) => ({ code: m.code, name: m.name, pack: m.pack, strength: m.strength, pricePaise: toPaise(m.price), available: stock ? (avail.get(m.code) ?? 0) : null }))
             .sort((a, b) => Number((b.available ?? 0) > 0) - Number((a.available ?? 0) > 0) || a.pricePaise - b.pricePaise)
           setFound({ q, rows, error: null })
@@ -81,7 +100,7 @@ function SubstitutePicker({ line, value, onPick }: { line: OrderLine; value: Can
       alive = false
       clearTimeout(t)
     }
-  }, [inv, q, line.medicineId])
+  }, [inv, q, line.medicineId, salts])
 
   const rows = found?.q === q ? found.rows : null
   const unit = toPaise(line.price)
@@ -98,7 +117,7 @@ function SubstitutePicker({ line, value, onPick }: { line: OrderLine; value: Can
         ) : found?.error ? (
           <p className="text-caption text-critical-700">{found.error}</p>
         ) : !rows.length ? (
-          <p className="px-1 py-2 text-caption text-ink-500">No other medicine matches “{q}”.</p>
+          <p className="px-1 py-2 text-caption text-ink-500">No other medicine with the same salts matches “{q}”.</p>
         ) : (
           rows.slice(0, 20).map((c) => {
             const out = c.available !== null && c.available <= 0

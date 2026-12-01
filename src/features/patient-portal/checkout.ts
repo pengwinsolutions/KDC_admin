@@ -2,28 +2,29 @@
 /**
  * Paying for a purchase the server is holding, on the web (the same flow as the
  * patient app's services/live/checkout.ts): POST /patient/payments creates (or
- * returns) its Razorpay order, Razorpay Checkout takes the payment in its own
- * window (UPI, cards, net banking, wallets; card details never touch KDC+), and
- * POST /patient/payments/:code/verify has the server check the signature. Only the
- * server's answer marks it paid: the browser's callback is never trusted alone.
+ * returns) its Cashfree order, Cashfree checkout (JS SDK v3, in a modal) takes the
+ * payment (UPI, cards, net banking, wallets; card details never touch KDC+), and
+ * POST /patient/payments/:code/verify has the server ask Cashfree about the order.
+ * Only the server's answer marks it paid: the browser's result is never trusted alone.
  *
  * Every area of the patient portal pays through payFor(); see PayResult for what
- * to show. Without Razorpay keys (Admin → Settings → Integrations) the server
+ * to show. Without Cashfree set up (Admin → Settings → Integrations) the server
  * answers "Online payments aren't available" and payFor throws that ApiError.
  */
 import { api } from '@/lib/api/http'
 import { ApiError } from '@/lib/api/errors'
 
 interface CheckoutFields {
-  keyId: string
+  provider: 'cashfree'
+  environment: 'sandbox' | 'production'
+  /** The Cashfree order_id (the same as the payment code). */
   orderId: string
+  paymentSessionId: string
+  /** Rupees. */
   amount: number
   currency: string
   name: string
   description: string
-  customerId?: string
-  prefill?: { name?: string | null; contact?: string | null; email?: string | null }
-  notes?: Record<string, string>
 }
 
 export interface PaymentView {
@@ -33,7 +34,7 @@ export interface PaymentView {
   /** After payment: fulfilled (the purchase went through) or refunded (it couldn't, e.g. the slot was taken). */
   fulfilment?: 'pending' | 'fulfilled' | 'refunded' | null
   failureReason: string | null
-  checkout?: CheckoutFields
+  checkout?: CheckoutFields | null
 }
 
 export type PayResult =
@@ -42,26 +43,25 @@ export type PayResult =
   | { status: 'failed'; reason: string }
   /** Paid, but the purchase couldn't be completed, so the server refunded it. */
   | { status: 'refunded'; reason: string }
-  /** Razorpay hasn't said yet (e.g. a UPI request not approved): the server keeps checking. */
+  /** Cashfree hasn't said yet (e.g. a UPI request not approved): the server keeps checking. */
   | { status: 'pending' }
 
-interface RazorpaySuccess {
-  razorpay_payment_id: string
-  razorpay_order_id: string
-  razorpay_signature: string
+/** What Cashfree's checkout() resolves with: exactly one of these is set. */
+interface CashfreeResult {
+  error?: { message?: string; code?: string; type?: string }
+  paymentDetails?: { paymentMessage?: string }
+  redirect?: boolean
 }
-interface RazorpayInstance {
-  open(): void
-  on(event: 'payment.failed', cb: (r: { error?: { description?: string; reason?: string } }) => void): void
+interface CashfreeInstance {
+  checkout(options: { paymentSessionId: string; redirectTarget?: '_modal' | '_self' | '_blank' | '_top' }): Promise<CashfreeResult>
 }
 declare global {
   interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance
+    Cashfree?: (options: { mode: 'sandbox' | 'production' }) => CashfreeInstance
   }
 }
 
-const SCRIPT = 'https://checkout.razorpay.com/v1/checkout.js'
-const BRAND = '#0068C8'
+const SCRIPT = 'https://sdk.cashfree.com/js/v3/cashfree.js'
 const POLLS = 6
 const POLL_MS = 2000
 const REFUNDED = 'Your money is being refunded to the same account and usually arrives in 5–7 working days.'
@@ -71,9 +71,9 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 export const newIdempotencyKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
 let loading: Promise<void> | null = null
-/** Razorpay's script, loaded once, on the first payment (not on every page). */
-function loadRazorpay(): Promise<void> {
-  if (typeof window !== 'undefined' && window.Razorpay) return Promise.resolve()
+/** Cashfree's script, loaded once, on the first payment (not on every page). */
+function loadCashfree(): Promise<void> {
+  if (typeof window !== 'undefined' && window.Cashfree) return Promise.resolve()
   loading ??= new Promise<void>((resolve, reject) => {
     const s = document.createElement('script')
     s.src = SCRIPT
@@ -96,7 +96,7 @@ const outcome = (v: PaymentView): PayResult | null => {
   return null
 }
 
-/** Asks the server a few times; it hears from Razorpay directly too (webhook). */
+/** Asks the server a few times; it hears from Cashfree directly too (webhook). */
 async function poll(code: string): Promise<PayResult> {
   for (let i = 0; i < POLLS; i++) {
     const v = await api.get<PaymentView>(`/patient/payments/${encodeURIComponent(code)}`).catch(() => null)
@@ -107,9 +107,16 @@ async function poll(code: string): Promise<PayResult> {
   return { status: 'pending' }
 }
 
+/** The patient closed the window (or the UPI app reported a drop), as opposed to a failed attempt. */
+const isCancel = (e: NonNullable<CashfreeResult['error']>) => /cancel|abort|dropped|closed|dismiss/i.test(`${e.code ?? ''} ${e.type ?? ''} ${e.message ?? ''}`)
+
+/** Asks the server to check the order with Cashfree; its view, or null if it couldn't answer. */
+const verify = (code: string, orderId: string) =>
+  api.post<PaymentView>(`/patient/payments/${encodeURIComponent(code)}/verify`, { orderId }).catch(() => null)
+
 /**
  * Pays the held purchase `purposeCode` (an appointment, order, lab booking or
- * membership code the server returned) through Razorpay Checkout.
+ * membership code the server returned) through Cashfree checkout.
  * `idempotencyKey` stays the same across retries of one purchase.
  */
 export async function payFor(purposeCode: string, idempotencyKey: string): Promise<PayResult> {
@@ -117,56 +124,28 @@ export async function payFor(purposeCode: string, idempotencyKey: string): Promi
   if (payment.status === 'paid') return payment.fulfilment === 'pending' ? poll(payment.code) : { status: 'paid' }
   const c = payment.checkout
   if (!c) return poll(payment.code)
-  await loadRazorpay()
-  if (!window.Razorpay) throw new ApiError('Couldn’t open the payment window. Please try again.', 0)
+  await loadCashfree()
+  if (!window.Cashfree) throw new ApiError('Couldn’t open the payment window. Please try again.', 0)
 
-  const result = await new Promise<{ ok: RazorpaySuccess } | { dismissed: true } | { failed: string }>((resolve) => {
-    let settled = false
-    const done = (v: { ok: RazorpaySuccess } | { dismissed: true } | { failed: string }) => {
-      if (!settled) {
-        settled = true
-        resolve(v)
-      }
-    }
-    const rzp = new window.Razorpay!({
-      key: c.keyId,
-      order_id: c.orderId,
-      amount: c.amount,
-      currency: c.currency,
-      name: c.name,
-      description: c.description,
-      ...(c.customerId ? { customer_id: c.customerId } : {}),
-      prefill: { name: c.prefill?.name ?? '', contact: c.prefill?.contact ?? '', email: c.prefill?.email ?? '' },
-      notes: c.notes ?? {},
-      theme: { color: BRAND },
-      handler: (r: RazorpaySuccess) => done({ ok: r }),
-      modal: { ondismiss: () => done({ dismissed: true }), confirm_close: true },
-    })
-    // Razorpay keeps its window open after a failed attempt so the patient can retry; we wait for the outcome.
-    rzp.on('payment.failed', (r) => {
-      void r
-    })
-    rzp.open()
-  })
+  let result: CashfreeResult
+  try {
+    result = await window.Cashfree({ mode: c.environment === 'production' ? 'production' : 'sandbox' }).checkout({ paymentSessionId: c.paymentSessionId, redirectTarget: '_modal' })
+  } catch (e) {
+    result = { error: { message: e instanceof Error ? e.message : undefined } }
+  }
 
-  if ('dismissed' in result) {
-    // Closed after paying (common with UPI): one look at the server, so a payment that went through is never shown as cancelled.
-    const v = await api.get<PaymentView>(`/patient/payments/${encodeURIComponent(payment.code)}`).catch(() => null)
+  if (result.error) {
+    // Closed or failed, perhaps after paying (common with UPI): one look at the server, so a payment that went through is never shown as cancelled.
+    const v = (await verify(payment.code, c.orderId)) ?? (await api.get<PaymentView>(`/patient/payments/${encodeURIComponent(payment.code)}`).catch(() => null))
     const o = v ? outcome(v) : null
     if (o && o.status !== 'cancelled' && o.status !== 'failed') return o
     if (v?.status === 'paid') return poll(payment.code)
-    return { status: 'cancelled' }
+    if (isCancel(result.error)) return { status: 'cancelled' }
+    if (o?.status === 'failed') return o
+    return { status: 'failed', reason: result.error.message || 'The payment didn’t go through. No money was taken.' }
   }
-  if ('failed' in result) return { status: 'failed', reason: result.failed }
-  try {
-    await api.post(`/patient/payments/${encodeURIComponent(payment.code)}/verify`, {
-      razorpayOrderId: result.ok.razorpay_order_id,
-      razorpayPaymentId: result.ok.razorpay_payment_id,
-      razorpaySignature: result.ok.razorpay_signature,
-    })
-  } catch {
-    // The signature didn't check out, or the server couldn't reach Razorpay: its own view decides.
-  }
+  // paymentDetails (checkout finished; not proof of payment) or redirect: the server decides either way.
+  await verify(payment.code, c.orderId)
   return poll(payment.code)
 }
 

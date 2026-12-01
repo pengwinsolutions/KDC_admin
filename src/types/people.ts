@@ -181,6 +181,9 @@ export interface ApplicationDocument {
   state: DocumentState
   note?: string
   required: boolean
+  /** Live: the uploaded file's id (GET /files/:id/content) and type, for the viewer. */
+  fileId?: number
+  mime?: string
 }
 
 export interface ApplicationQualification {

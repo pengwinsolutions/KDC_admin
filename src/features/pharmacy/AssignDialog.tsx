@@ -24,6 +24,7 @@ const RULE: Record<string, { label: string; icon: React.ComponentType<{ classNam
   pincode_not_served: { label: 'PIN code not served', icon: MapPinOff },
   closed_now: { label: 'Closed now', icon: Clock4 },
   no_service_area: { label: 'No service area', icon: MapPinOff },
+  other_city: { label: 'Another city', icon: MapPinOff },
 }
 const ruleChip = (r: AssignRule, tone: ChipTone) => {
   const x = RULE[r.code] ?? { label: r.code.replace(/_/g, ' '), icon: AlertTriangle }

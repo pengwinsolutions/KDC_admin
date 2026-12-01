@@ -14,7 +14,7 @@ import { Avatar, EmptyState, PageHeader } from './ui/premium'
 import { listConsultAppointments, photoSrc, type ConsultAppointment, type Scope } from '@/services/portal/patient-consult'
 import type { CareRules } from '@/services/portal/patient-consult'
 import { MODE, modeOf, todayIst, useCareRules, useLoad } from './consult/shared'
-import { AppointmentCard, AppointmentCardSkeleton, OpenHolds, apptWhen, canEnterRoom, forLabel, phaseNote, phaseOf, statusHeadline } from './consult/appointment-ui'
+import { AppointmentCard, AppointmentCardSkeleton, OpenHolds, apptWhen, callLive, canEnterRoom, forLabel, isUpcoming, phaseNote, phaseOf, statusHeadline } from './consult/appointment-ui'
 
 const TABS: { id: Scope; label: string }[] = [
   { id: 'upcoming', label: 'Upcoming' },
@@ -25,7 +25,8 @@ const TABS: { id: Scope; label: string }[] = [
 async function loadAll() {
   const [upcoming, completed, cancelled] = await Promise.all(TABS.map((t) => listConsultAppointments(t.id)))
   return {
-    upcoming: upcoming.sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+    // Only what's still to come: a visit whose call ended is listed under Completed.
+    upcoming: upcoming.filter(isUpcoming).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
     completed: completed.sort((a, b) => b.startsAt.localeCompare(a.startsAt)),
     cancelled: cancelled.sort((a, b) => b.startsAt.localeCompare(a.startsAt)),
   }
@@ -36,7 +37,7 @@ function NextUp({ a, rules }: { a: ConsultAppointment; rules: CareRules }) {
   const m = modeOf(a.mode)
   const I = MODE[m].Icon
   const phase = phaseOf(a, rules)
-  const live = a.status === 'waiting' || a.status === 'in_progress'
+  const live = callLive(a)
   const canJoin = m !== 'clinic' && canEnterRoom(phase)
   const note = phaseNote(a, rules)
   const opensMinutes = rules.waitingRoomOpensMinutes
@@ -65,7 +66,7 @@ function NextUp({ a, rules }: { a: ConsultAppointment; rules: CareRules }) {
             ) : null
           ) : canJoin ? (
             <Button asChild size="lg" variant="success" className="shadow-cta">
-              <Link href={`/my/appointments/${encodeURIComponent(a.code)}/call`}><I />{live ? 'Rejoin consultation' : 'Join Waiting Room'}</Link>
+              <Link href={`/my/appointments/${encodeURIComponent(a.code)}/call`}><I />{live ? 'Rejoin call' : 'Join Waiting Room'}</Link>
             </Button>
           ) : phase === 'overdue' ? (
             <Button asChild size="lg" className="bg-white text-brand-800 shadow-cta hover:bg-brand-50">
@@ -140,7 +141,7 @@ export function PatientAppointmentsScreen() {
               </div>
             </div>
             {data.upcoming.length === 0 ? (
-              <EmptyState icon={<Stethoscope />} title="No appointments yet" body="When you book a consultation it will appear here, with everything you need to join it." action={<Button asChild size="lg" className="shadow-cta"><Link href="/my/doctors">Find a doctor</Link></Button>} />
+              <EmptyState icon={<Stethoscope />} title={data.completed.length ? 'No upcoming appointments' : 'No appointments yet'} body="When you book a consultation it will appear here, with everything you need to join it." action={<Button asChild size="lg" className="shadow-cta"><Link href="/my/doctors">Find a doctor</Link></Button>} />
             ) : (
               <div className="space-y-6">
                 <div>
@@ -149,7 +150,7 @@ export function PatientAppointmentsScreen() {
                 </div>
                 {data.upcoming.length > 1 ? (
                   <div>
-                    <p className="mb-2.5 text-caption font-bold tracking-wide text-ink-400 uppercase">Later</p>
+                    <p className="mb-2.5 text-caption font-bold tracking-wide text-ink-400 uppercase">{data.upcoming.slice(1).every((a) => a.date === todayIst()) ? 'Later today' : 'Coming up'}</p>
                     <div className="space-y-3">{data.upcoming.slice(1).map((a) => <AppointmentCard key={a.code} a={a} />)}</div>
                   </div>
                 ) : null}
@@ -159,7 +160,7 @@ export function PatientAppointmentsScreen() {
         ) : data[tab].length === 0 ? (
           <EmptyState
             icon={tab === 'cancelled' ? <CalendarX2 /> : <Clock />}
-            title={tab === 'cancelled' ? 'No cancelled appointments' : 'No past consultations'}
+            title={tab === 'cancelled' ? 'No cancelled appointments' : 'No completed consultations yet'}
             body={tab === 'completed' ? 'Consultations you’ve finished appear here, with their prescriptions.' : undefined}
           />
         ) : (

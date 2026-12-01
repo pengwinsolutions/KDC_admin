@@ -13,7 +13,7 @@ import { Select } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import { ErrorState } from '@/components/data/primitives'
 import { EmptyState, PageHero, Section } from '../ui/premium'
-import { listSpecialties, searchDoctors, type AvailabilityFilter, type ConsultMode, type DoctorSearch, type SortKey } from '@/services/portal/patient-consult'
+import { listSpecialties, searchDoctors, type SpecialtyView, type AvailabilityFilter, type ConsultMode, type DoctorSearch, type SortKey } from '@/services/portal/patient-consult'
 import { DoctorTile, DoctorTileSkeleton, MODE, addDays, isMode, plural, todayIst, useLoad, usePlus } from './shared'
 
 const LANGUAGES = ['English', 'Hindi', 'Telugu', 'Tamil', 'Kannada', 'Marathi']
@@ -116,7 +116,12 @@ export function DoctorsScreen() {
   }, [text, urlQ, set])
 
   const [showFilters, setShowFilters] = useState(false)
-  const specialties = useLoad(listSpecialties, 'specialties')
+  const specialtiesRes = useLoad(listSpecialties, 'specialties')
+  // Only departments with a doctor to book (an empty one is a dead end), as in the app; the header counts the same list.
+  const specialties = useMemo(() => {
+    const keep = (l: SpecialtyView[] | null) => (l ? l.filter((x) => x.doctorCount > 0) : null)
+    return { data: keep(specialtiesRes.data), stale: keep(specialtiesRes.stale) }
+  }, [specialtiesRes.data, specialtiesRes.stale])
   const plus = usePlus()
 
   // Known values only (see the header).
@@ -211,7 +216,7 @@ export function DoctorsScreen() {
       <PageHero
         eyebrow="Book a doctor"
         title="Consult a verified doctor"
-        subtitle="Video, audio or in-clinic. Pick a time that suits you; your prescription is saved to KDC+."
+        subtitle={`Video, audio or in-clinic${specialties.data?.length ? ` across ${plural(specialties.data.length, 'department')}` : ''}. Pick a time that suits you; your prescription is saved to KDC+.`}
       >
         <form
           role="search"

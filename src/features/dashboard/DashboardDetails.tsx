@@ -22,20 +22,23 @@ import { getPatientStats } from '@/services/patients.service'
 import { getPaymentStats } from '@/services/payments.service'
 import { getPharmacyStats } from '@/services/pharmacy.service'
 import { getSupportStats } from '@/services/support.service'
+import { can } from '@/store/session.store'
 
 const opt = <T,>(p: Promise<T>) => p.catch(() => null)
+/** Skips the request when this admin's role lacks the permission (no 403 in the console). */
+const optIf = <T,>(slug: string, load: () => Promise<T>) => (can(slug) ? opt(load()) : Promise.resolve(null))
 
 async function loadDetails() {
   const [appts, consults, payments, pharmacy, labs, support, members, doctors, patients] = await Promise.all([
-    opt(getAppointmentSummary()),
-    opt(getConsultationStats()),
-    opt(getPaymentStats()),
-    opt(getPharmacyStats()),
-    opt(getLabStats()),
-    opt(getSupportStats()),
-    opt(getMembershipStats()),
-    opt(getDoctorStats()),
-    opt(getPatientStats()),
+    optIf('appointments.view', getAppointmentSummary),
+    optIf('consultations.view', getConsultationStats),
+    optIf('payments.view', getPaymentStats),
+    optIf('pharmacy.view', getPharmacyStats),
+    optIf('labs.view', getLabStats),
+    optIf('support.view', getSupportStats),
+    optIf('membership.view', getMembershipStats),
+    optIf('doctors.view', getDoctorStats),
+    optIf('patients.view', getPatientStats),
   ])
   return { appts, consults, payments, pharmacy, labs, support, members, doctors, patients }
 }
@@ -49,8 +52,8 @@ export function TodayAndMoney({ series }: { series: Series }) {
   return (
     <>
       <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
-        {data.appts ? <TodayPanel appts={data.appts} consults={data.consults} /> : null}
-        {data.payments ? <MoneyPanel payments={data.payments} series={series} /> : null}
+        {data.appts ? <TodayPanel appts={data.appts} consults={data.consults} wide={!data.payments} /> : null}
+        {data.payments ? <MoneyPanel payments={data.payments} series={series} wide={!data.appts} /> : null}
       </div>
       <Modules data={data} />
       <People doctors={data.doctors} patients={data.patients} />
@@ -63,7 +66,8 @@ export function TodayAndMoney({ series }: { series: Series }) {
 type Appts = NonNullable<Awaited<ReturnType<typeof getAppointmentSummary>>>
 type Consults = NonNullable<Awaited<ReturnType<typeof getConsultationStats>>>
 
-function TodayPanel({ appts, consults }: { appts: Appts; consults: Consults | null }) {
+/** wide: no Money panel beside it (no finance access), so it takes the whole row. */
+function TodayPanel({ appts, consults, wide }: { appts: Appts; consults: Consults | null; wide?: boolean }) {
   // Status colours as everywhere else: amber waiting, blue moving, green done, grey stopped.
   const parts = [
     { label: 'Upcoming', value: appts.upcoming, color: '#38bdf8' },
@@ -74,7 +78,7 @@ function TodayPanel({ appts, consults }: { appts: Appts; consults: Consults | nu
   ]
   const total = parts.reduce((s, p) => s + p.value, 0)
   return (
-    <Panel title="Today at a glance" description="Appointments booked for today, by where they are now" className="xl:col-span-2" actions={<ModuleLink href="/appointments" label="Appointments" />}>
+    <Panel title="Today at a glance" description="Appointments booked for today, by where they are now" className={wide ? 'xl:col-span-3' : 'xl:col-span-2'} actions={<ModuleLink href="/appointments" label="Appointments" />}>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="tnum font-display text-[40px] leading-none font-extrabold tracking-tight text-ink-900">{count(appts.total)}</div>
@@ -150,15 +154,17 @@ function LiveChip({ icon: Icon, label, value, tint, pulse }: { icon: React.Compo
 
 type Payments = NonNullable<Awaited<ReturnType<typeof getPaymentStats>>>
 
-function MoneyPanel({ payments, series }: { payments: Payments; series: Series }) {
+/** wide: no Today panel beside it (no appointments access), so it takes the whole row. */
+function MoneyPanel({ payments, series, wide }: { payments: Payments; series: Series; wide?: boolean }) {
   const mix = Object.keys(STREAM_COLORS)
     .map((k) => ({ name: streamLabel(k), key: k, value: series.reduce((s, d) => s + Number(d[k] ?? 0), 0) }))
     .filter((m) => m.value > 0)
   const mixTotal = mix.reduce((s, m) => s + m.value, 0)
   const net = payments.collected - payments.refunded
   return (
-    <Panel title="Money, last 30 days" description="Payments through Razorpay" actions={<ModuleLink href="/finance/transactions" label="Transactions" />}>
-      <div className="flex items-center gap-4">
+    <Panel title="Money, last 30 days" description="Online payments through Cashfree" className={wide ? 'xl:col-span-3' : undefined} actions={<ModuleLink href="/finance/transactions" label="Transactions" />}>
+      <div className={cn(wide && 'gap-6 lg:flex lg:items-center')}>
+      <div className={cn('flex items-center gap-4', wide && 'lg:w-1/2')}>
         <div className="relative size-[132px] shrink-0">
           <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 132, height: 132 }}>
             <PieChart>
@@ -184,11 +190,12 @@ function MoneyPanel({ payments, series }: { payments: Payments; series: Series }
           )) : <li className="text-caption text-ink-400">No collections yet</li>}
         </ul>
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-2">
+      <div className={cn('mt-4 grid grid-cols-2 gap-2', wide && 'lg:mt-0 lg:flex-1 lg:grid-cols-4')}>
         <MoneyCell label="Net" value={rupee(net)} strong />
         <MoneyCell label="Refunded" value={rupee(payments.refunded)} />
         <MoneyCell label="Pending" value={rupee(payments.pending)} />
         <MoneyCell label="Success rate" value={percent(payments.successRate, 0)} hint={payments.failed ? `${count(payments.failed)} failed` : 'No failures'} />
+      </div>
       </div>
     </Panel>
   )
@@ -209,6 +216,9 @@ function MoneyCell({ label, value, hint, strong }: { label: string; value: strin
 type Details = Awaited<ReturnType<typeof loadDetails>>
 
 type ModuleCard = { title: string; href: string; icon: React.ComponentType<{ className?: string }>; gradient: string; headline: { value: string; label: string }; rows: [string, string][] }
+
+/** Columns follow how many module cards this admin's role shows, so the row never has a hole. */
+const MODULE_COLS: Record<number, string> = { 1: '', 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-2 lg:grid-cols-3', 4: 'sm:grid-cols-2 xl:grid-cols-4' }
 
 function Modules({ data }: { data: Details }) {
   const cards: (ModuleCard | null)[] = [
@@ -236,7 +246,7 @@ function Modules({ data }: { data: Details }) {
   const shown = cards.filter((c): c is ModuleCard => c !== null)
   if (!shown.length) return null
   return (
-    <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className={cn('mb-4 grid grid-cols-1 gap-4', MODULE_COLS[shown.length])}>
       {shown.map((c) => (
         <Link key={c.title} href={c.href} className="group overflow-hidden rounded-[20px] bg-white shadow-tile transition-all duration-200 hover:-translate-y-0.5 hover:shadow-card">
           <div className={cn('relative overflow-hidden bg-linear-to-br px-5 pt-4 pb-5 text-white', c.gradient)}>
@@ -272,7 +282,7 @@ type PatientStats = NonNullable<Awaited<ReturnType<typeof getPatientStats>>>
 function People({ doctors, patients }: { doctors: DoctorStats | null; patients: PatientStats | null }) {
   if (!doctors && !patients) return null
   return (
-    <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+    <div className={cn('mb-4 grid grid-cols-1 gap-4', doctors && patients && 'xl:grid-cols-2')}>
       {doctors ? (
         <Panel title="Doctors" description="Availability and verification" actions={<ModuleLink href="/doctors" label="Doctors" />}>
           <div className="flex items-center gap-4">

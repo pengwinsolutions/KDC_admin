@@ -1,5 +1,6 @@
 import { api, saveBlob } from '@/lib/api/http'
 import { ApiError } from '@/lib/api/errors'
+import { can } from '@/store/session.store'
 import { listQuery, mapPage, pagedList, type ListMapping } from '@/lib/api/list'
 import type { FamilyMember, Gender, ListParams, Paged, Patient, PatientBulkResult, PatientDetail, PatientDocument, PatientMedical, PatientNote, PatientStats, PatientStatus, PatientTimelineEntry } from '@/types'
 import type * as mock from '../mock/patients.service'
@@ -238,11 +239,12 @@ export async function getPatientActivity(id: string): ReturnType<typeof mock.get
   const page = (pageSize: number) => ({ page: 1, pageSize, filters: { patientUserId: id } })
   const quiet = <T,>(p: Promise<Paged<T>>) => p.then((r) => r.rows).catch(() => [] as T[])
   const [appointments, orders, bookings, transactions, members] = await Promise.all([
-    quiet(listAppointments({ ...page(25), sort: { key: 'scheduledAt', dir: 'desc' } })),
-    quiet(listOrders(page(25))),
-    quiet(listBookings(page(25))),
-    quiet(listTransactions(page(25))),
-    quiet(listMembers(page(1))),
+    // Each list is skipped outright when the role lacks its permission, so no 403 is logged.
+    can('appointments.view') ? quiet(listAppointments({ ...page(25), sort: { key: 'scheduledAt', dir: 'desc' } })) : [],
+    can('pharmacy.view') ? quiet(listOrders(page(25))) : [],
+    can('labs.view') ? quiet(listBookings(page(25))) : [],
+    can('payments.view') ? quiet(listTransactions(page(25))) : [],
+    can('membership.view') ? quiet(listMembers(page(1))) : [],
   ])
   return { appointments, orders, bookings, transactions, membership: members[0] ?? null }
 }

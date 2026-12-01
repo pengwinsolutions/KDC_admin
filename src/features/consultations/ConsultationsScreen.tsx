@@ -13,6 +13,7 @@ import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { clearFlag, endConsultation, flagConsultation, getConsultationStats, listConsultationHistory, listLiveConsultations, tickLiveConsultations } from '@/services/consultations.service'
 import { confirmAction } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { Consultation } from '@/types'
 
 const baseFilters: FilterDef[] = [
@@ -56,10 +57,12 @@ export function ConsultationsScreen() {
     { key: 'state', header: 'State', sortable: true, cell: (c) => <span className="inline-flex items-center gap-1.5"><StatusBadge status={c.state} />{c.flagged ? <Flag className="size-3.5 text-critical-600" aria-label="Flagged" /> : null}</span>, csv: (c) => c.state },
   ]
 
+  // Flag, clear and end are consultations.edit's.
+  const canEdit = can('consultations.edit')
   const actions = (c: Consultation): RowAction[] => [
     { label: 'View session', icon: Activity, onSelect: () => setSelected(c) },
-    c.flagged ? { label: 'Clear flag', icon: FlagOff, onSelect: () => fire(() => clearFlag(c.id), 'Flag cleared', refresh) } : { label: 'Flag for review', icon: Flag, onSelect: () => flag(c) },
-    ...(c.state === 'live' ? [{ label: 'End session', icon: Square, destructive: true, onSelect: () => end(c) }] : []),
+    ...(!canEdit ? [] : [c.flagged ? { label: 'Clear flag', icon: FlagOff, onSelect: () => fire(() => clearFlag(c.id), 'Flag cleared', refresh) } : { label: 'Flag for review', icon: Flag, onSelect: () => flag(c) }]),
+    ...(canEdit && c.state === 'live' ? [{ label: 'End session', icon: Square, destructive: true, onSelect: () => end(c) }] : []),
   ]
 
   const s = stats.data
@@ -91,10 +94,10 @@ export function ConsultationsScreen() {
       </Tabs>
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
         {selected ? (
-          <SheetContent title={selected.id} description={selected.appointmentId} badge={<StatusBadge status={selected.state} />} footer={<>
+          <SheetContent title={selected.id} description={selected.appointmentId} badge={<StatusBadge status={selected.state} />} footer={canEdit ? <>
             {selected.flagged ? <Button variant="secondary" onClick={() => fire(() => clearFlag(selected.id), 'Flag cleared', refresh)}><FlagOff />Clear flag</Button> : <Button variant="secondary" onClick={() => flag(selected)}><Flag />Flag</Button>}
             {selected.state === 'live' ? <Button variant="destructive" onClick={() => end(selected)}><Square />End session</Button> : null}
-          </>}>
+          </> : undefined}>
             <KV items={[['Doctor', selected.doctorName], ['Patient', selected.patientName], ['Specialty', selected.specialty], ['Mode', humanize(selected.mode)], ['Started', dateTime(selected.startedAt)], ['Elapsed', `${selected.elapsedMin} min`], ['Waited', `${selected.waitMin} min`], ['Prescription', selected.prescriptionSent ? selected.rxId : 'Not sent']]} />
             <div className="mt-4 rounded-tile bg-ink-50 p-3.5">
               <div className="mb-2 flex items-center gap-2 font-medium text-ink-800"><Signal className="size-4 text-ink-400" />Connection <StatusBadge status={selected.quality} /></div>

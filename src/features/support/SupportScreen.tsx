@@ -1,7 +1,7 @@
 'use client'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { AlertCircle, Clock4, Inbox, LifeBuoy, Send, UserX } from 'lucide-react'
+import { AlertCircle, Clock4, Inbox, LifeBuoy, Paperclip, Send, UserX, X } from 'lucide-react'
 import { DataTable, type Column, type FilterDef } from '@/components/data/data-table'
 import { ErrorState, PageHeader, StatRow, StatTile, StatusBadge, type Tone } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -17,8 +17,12 @@ import { opts, plainOpts } from '@/lib/options'
 import { act } from '@/lib/task'
 import { cn } from '@/lib/utils'
 import { SUPPORT_AGENTS } from '@/services/reference.service'
-import { assignTicket, getSupportStats, getTicket, listTickets, replyTicket, setTicketPriority, setTicketStatus } from '@/services/support.service'
+import { assignTicket, getSupportStats, getTicket, listTickets, replyTicket, setTicketPriority, setTicketStatus, ticketAttachment, uploadTicketFile } from '@/services/support.service'
+import { openFile } from '@/features/pharmacy/partner/shared'
+import { errorText } from '@/lib/api/errors'
+import { toast } from 'sonner'
 import type { SupportTicket, TicketPriority, TicketStatus } from '@/types'
+import { can } from '@/store/session.store'
 
 const PRIORITY_TONE: Record<TicketPriority, Tone> = { Low: 'neutral', Medium: 'info', High: 'pending', Urgent: 'pending' }
 const STATUSES = opts(['open', 'in_progress', 'waiting', 'resolved', 'closed'])
@@ -83,6 +87,10 @@ function TicketDrawer({ id, onChanged }: { id: string; onChanged: () => void }) 
   const [internal, setInternal] = useState(false)
   const [busy, setBusy] = useState(false)
   const [invalid, setInvalid] = useState(false)
+  // Files uploaded for the next reply or note (the server allows 5 per message).
+  const [files, setFiles] = useState<{ id: number; name: string }[]>([])
+  const [uploading, setUploading] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
 
   if (error) return <SheetContent title="Ticket"><ErrorState message={error} onRetry={reload} /></SheetContent>
   if (!t) return <SheetContent title="Ticket"><Skeleton className="h-64" /></SheetContent>
@@ -92,13 +100,16 @@ function TicketDrawer({ id, onChanged }: { id: string; onChanged: () => void }) 
     onChanged()
   }
   const change = (task: () => Promise<unknown>, msg: string) => act(task, msg).then(after).catch(() => undefined)
+  // Replies, notes, status, priority and assignment are support.edit's.
+  const canEdit = can('support.edit')
 
   async function send() {
     if (!text.trim()) return setInvalid(true)
     setBusy(true)
     try {
-      await act(() => replyTicket(id, text.trim(), internal), internal ? 'Note added' : 'Reply sent')
+      await act(() => replyTicket(id, text.trim(), internal, files.map((f) => f.id)), internal ? 'Note added' : 'Reply sent')
       setText('')
+      setFiles([])
       after()
     } catch {
       /* toast already shown */
@@ -107,24 +118,55 @@ function TicketDrawer({ id, onChanged }: { id: string; onChanged: () => void }) 
     }
   }
 
+  async function attach(list: FileList | null) {
+    const picked = [...(list ?? [])].slice(0, 5 - files.length)
+    if (!picked.length) return
+    setUploading(true)
+    try {
+      for (const f of picked) {
+        const up = await uploadTicketFile(f)
+        setFiles((cur) => [...cur, { id: up.id, name: up.name }])
+      }
+    } catch (e) {
+      toast.error(errorText(e))
+    } finally {
+      setUploading(false)
+      if (fileInput.current) fileInput.current.value = ''
+    }
+  }
+
   return (
-    <SheetContent title={t.subject} description={`${t.id} · ${t.category}`} badge={<StatusBadge status={t.status} />} footer={
+    <SheetContent title={t.subject} description={`${t.id} · ${t.category}`} badge={<StatusBadge status={t.status} />} footer={!canEdit ? undefined :
       <div className="w-full">
         <Label htmlFor="reply">{internal ? 'Internal note' : 'Reply'}</Label>
         <Textarea id="reply" value={text} onChange={(e) => { setText(e.target.value); setInvalid(false) }} placeholder={internal ? 'Visible to the team only' : `Reply to ${t.requesterName}`} aria-invalid={invalid} />
         {invalid ? <p className="mt-1 text-caption text-critical-700">Write something first.</p> : null}
+        {files.length ? (
+          <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Files to attach">
+            {files.map((f) => (
+              <li key={f.id} className="inline-flex items-center gap-1 rounded-full bg-ink-50 px-2 py-0.5 text-caption text-ink-700">
+                <Paperclip className="size-3" />{f.name}
+                <button type="button" onClick={() => setFiles((cur) => cur.filter((x) => x.id !== f.id))} aria-label={`Remove ${f.name}`} className="text-ink-400 hover:text-ink-700"><X className="size-3" /></button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <div className="mt-2 flex items-center justify-between gap-3">
-          <label className="flex cursor-pointer items-center gap-2 text-caption text-ink-500"><Switch checked={internal} onCheckedChange={setInternal} aria-label="Internal note" />Internal note</label>
-          <Button onClick={send} disabled={busy}><Send />{busy ? 'Sending…' : internal ? 'Add note' : 'Send reply'}</Button>
+          <div className="flex items-center gap-3">
+            <label className="flex cursor-pointer items-center gap-2 text-caption text-ink-500"><Switch checked={internal} onCheckedChange={setInternal} aria-label="Internal note" />Internal note</label>
+            <input ref={fileInput} type="file" multiple className="sr-only" id="ticket-file" onChange={(e) => void attach(e.target.files)} />
+            <Button variant="ghost" size="sm" onClick={() => fileInput.current?.click()} disabled={uploading || files.length >= 5}><Paperclip />{uploading ? 'Uploading…' : 'Attach'}</Button>
+          </div>
+          <Button onClick={send} disabled={busy || uploading}><Send />{busy ? 'Sending…' : internal ? 'Add note' : 'Send reply'}</Button>
         </div>
       </div>
     }>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div><Label>Status</Label><Select ariaLabel="Status" value={t.status} onValueChange={(v) => change(() => setTicketStatus(id, v as TicketStatus), 'Status updated')} options={STATUSES} /></div>
-        <div><Label>Priority</Label><Select ariaLabel="Priority" value={t.priority} onValueChange={(v) => change(() => setTicketPriority(id, v as TicketPriority), 'Priority updated')} options={PRIORITIES} /></div>
-        <div><Label>Assignee</Label><Select ariaLabel="Assignee" value={t.assignee ?? ''} placeholder="Unassigned" onValueChange={(v) => v && change(() => assignTicket(id, v), `Assigned to ${v}`)} options={plainOpts(SUPPORT_AGENTS)} /></div>
+        <div><Label>Status</Label><Select ariaLabel="Status" value={t.status} onValueChange={(v) => change(() => setTicketStatus(id, v as TicketStatus), 'Status updated')} options={STATUSES} disabled={!canEdit} /></div>
+        <div><Label>Priority</Label><Select ariaLabel="Priority" value={t.priority} onValueChange={(v) => change(() => setTicketPriority(id, v as TicketPriority), 'Priority updated')} options={PRIORITIES} disabled={!canEdit} /></div>
+        <div><Label>Assignee</Label><Select ariaLabel="Assignee" value={t.assignee ?? ''} placeholder="Unassigned" onValueChange={(v) => v && change(() => assignTicket(id, v), `Assigned to ${v}`)} options={plainOpts(SUPPORT_AGENTS)} disabled={!canEdit} /></div>
       </div>
-      <p className="tnum mt-3 text-caption text-ink-400">Raised by {t.requesterName} ({t.requesterType}) on {dateTime(t.createdAt)}</p>
+      <p className="tnum mt-3 text-caption text-ink-400">Raised by {t.requesterName} ({t.requesterType}) on {dateTime(t.createdAt)}{t.bookingRef ? <> · about <span className="font-medium text-ink-600">{t.bookingRef}</span></> : null}</p>
       <ol className="mt-3 space-y-3">
         {t.thread.map((m) => (
           <li key={m.id} className={cn('rounded-tile px-3.5 py-2.5', m.from === 'requester' ? 'bg-ink-50' : m.from === 'note' ? 'bg-caution-50' : 'bg-brand-50')}>
@@ -133,6 +175,15 @@ function TicketDrawer({ id, onChanged }: { id: string; onChanged: () => void }) 
               <span className="tnum text-micro text-ink-400">{dateTime(m.at)}</span>
             </div>
             <p className="mt-1 text-body-sm text-ink-700">{m.text}</p>
+            {m.attachments?.length ? (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {m.attachments.map((f, i) => (
+                  <button key={f} type="button" onClick={() => void openFile(() => ticketAttachment(id, f))} className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-caption font-medium text-ink-700 hover:bg-ink-100">
+                    <Paperclip className="size-3" />Attachment {i + 1}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </li>
         ))}
       </ol>

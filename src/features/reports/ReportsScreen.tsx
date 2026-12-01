@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { act } from '@/lib/task'
 import { deleteScheduledReport, getReport, listScheduledReports, scheduleReport } from '@/services/reports.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { ScheduledReport } from '@/types'
 
 const scheduleFilters: FilterDef[] = [{ key: 'frequency', label: 'Frequencies', options: plainOpts(['Daily', 'Weekly', 'Monthly']) }]
@@ -70,7 +71,7 @@ export function ReportsScreen() {
       <PageHeader title="Reports & analytics" description="Revenue, volume and quality across the platform." actions={<>
         <Select value={days} onValueChange={setDays} options={RANGES} ariaLabel="Report period" className="w-[150px]" />
         <Button variant="secondary" onClick={exportSummary} disabled={!data}><Download />Export CSV</Button>
-        <Button onClick={schedule}><CalendarClock />Schedule report</Button>
+        {can('reports.edit') ? <Button onClick={schedule}><CalendarClock />Schedule report</Button> : null}
       </>} />
       {report.error ? <Panel><ErrorState message={report.error} onRetry={report.reload} /></Panel> : !data ? <ReportSkeleton /> : (
         <ReportBody data={data} days={Number(days)} />

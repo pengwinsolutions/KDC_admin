@@ -1,17 +1,21 @@
 'use client'
 import { useCallback, useState } from 'react'
-import { CalendarPlus, CheckCircle2, CircleAlert, XCircle, Eye, HandCoins, Landmark, PauseCircle, Play, RotateCcw, Send } from 'lucide-react'
+import Link from 'next/link'
+import { Banknote, CalendarPlus, CheckCircle2, CircleAlert, XCircle, Eye, HandCoins, Landmark, PauseCircle, Play, RotateCcw, Send } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { KV, PageHeader, PersonCell, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
+import { LIVE } from '@/lib/api/config'
 import { count, date, dateTime, rupee, rupeeCompact } from '@/lib/format'
 import { opts } from '@/lib/options'
 import { act } from '@/lib/task'
 import { getPayoutStats, holdPayout, listPayoutCycles, listPayouts, markPayoutFailed, markPayoutPaid, releasePayout, releasePayouts, runPayoutCycle } from '@/services/payouts.service'
+import { countBankAccountsToVerify } from '@/services/finance-ops.service'
 import { confirmAction } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { Payout } from '@/types'
 
 const canRelease = (p: Payout) => p.status !== 'paid'
@@ -22,6 +26,11 @@ export function PayoutsScreen() {
   const stats = useResource(getPayoutStats, String(signal))
   const fetchCycles = useCallback(() => listPayoutCycles(), [])
   const cycles = useResource(fetchCycles, String(signal))
+  // Payouts go only to verified accounts: the queue of accounts waiting for a check.
+  const fetchToVerify = useCallback(() => (LIVE ? countBankAccountsToVerify() : Promise.resolve(0)), [])
+  const toVerify = useResource(fetchToVerify, String(signal))
+  const canApprove = can('payouts.approve')
+  const canEdit = can('payouts.edit')
   const refresh = () => {
     reload()
     setSelected(null)
@@ -51,9 +60,9 @@ export function PayoutsScreen() {
 
   const actions = (p: Payout): RowAction[] => [
     { label: 'View payout', icon: Eye, onSelect: () => setSelected(p) },
-    ...(canRelease(p) ? [{ label: p.status === 'failed' ? 'Retry payout' : 'Release payout', icon: p.status === 'failed' ? RotateCcw : Play, onSelect: () => release(p) }] : []),
-    ...(p.status === 'processing' ? [{ label: 'Mark paid (UTR)', icon: CheckCircle2, onSelect: () => paid(p) }, { label: 'Mark failed', icon: XCircle, onSelect: () => failed(p) }] : []),
-    ...(p.status === 'scheduled' || p.status === 'failed' ? [{ label: 'Place on hold', icon: PauseCircle, onSelect: () => hold(p) }] : []),
+    ...(canApprove && canRelease(p) ? [{ label: p.status === 'failed' ? 'Retry payout' : 'Release payout', icon: p.status === 'failed' ? RotateCcw : Play, onSelect: () => release(p) }] : []),
+    ...(canApprove && p.status === 'processing' ? [{ label: 'Mark paid (UTR)', icon: CheckCircle2, onSelect: () => paid(p) }, { label: 'Mark failed', icon: XCircle, onSelect: () => failed(p) }] : []),
+    ...(canEdit && (p.status === 'scheduled' || p.status === 'failed') ? [{ label: 'Place on hold', icon: PauseCircle, onSelect: () => hold(p) }] : []),
   ]
 
   const runCycle = () =>
@@ -62,7 +71,10 @@ export function PayoutsScreen() {
   const s = stats.data
   return (
     <>
-      <PageHeader title="Payouts" description="Weekly settlements to doctors, net of platform fee and TDS under Section 194J." actions={<Button onClick={runCycle}><CalendarPlus />Generate next cycle</Button>} />
+      <PageHeader title="Payouts" description="Weekly settlements to doctors, net of platform fee and TDS under Section 194J." actions={<>
+        {LIVE ? <Button variant="secondary" asChild><Link href="/finance/bank-accounts"><Banknote />Bank accounts{toVerify.data ? ` · ${count(toVerify.data)} to verify` : ''}</Link></Button> : null}
+        {canEdit ? <Button onClick={runCycle}><CalendarPlus />Generate next cycle</Button> : null}
+      </>} />
       <StatRow loading={!s}>
         {s ? (
           <>
@@ -85,7 +97,7 @@ export function PayoutsScreen() {
         defaultSort={{ key: 'cycle', dir: 'desc' }}
         exportName="kdc-payouts"
         emptyTitle="No payouts"
-        bulkActions={(rows, clear) => {
+        bulkActions={canApprove ? (rows, clear) => {
           const eligible = rows.filter(canRelease)
           return (
             <Button size="sm" disabled={!eligible.length} onClick={() => confirmAction({ title: `Release ${eligible.length} payouts?`, description: `Total ${rupee(eligible.reduce((n, p) => n + p.net, 0))}.`, confirmLabel: 'Release all', onConfirm: async () => { await act(() => releasePayouts(eligible.map((p) => p.id)), (n) => `${n} payouts released`); clear(); reload() } })}>
@@ -93,13 +105,13 @@ export function PayoutsScreen() {
               Release {eligible.length}
             </Button>
           )
-        }}
+        } : undefined}
       />
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
         {selected ? (
           <SheetContent title={selected.doctorName} description={`${selected.id} · cycle ${date(selected.cycle)}`} badge={<StatusBadge status={selected.status} />} footer={<>
-            {selected.status === 'scheduled' || selected.status === 'failed' ? <Button variant="secondary" onClick={() => hold(selected)}><PauseCircle />Place on hold</Button> : null}
-            {canRelease(selected) ? <Button onClick={() => release(selected)}><Play />{selected.status === 'failed' ? 'Retry' : 'Release'}</Button> : null}
+            {canEdit && (selected.status === 'scheduled' || selected.status === 'failed') ? <Button variant="secondary" onClick={() => hold(selected)}><PauseCircle />Place on hold</Button> : null}
+            {canApprove && canRelease(selected) ? <Button onClick={() => release(selected)}><Play />{selected.status === 'failed' ? 'Retry' : 'Release'}</Button> : null}
           </>}>
             <KV items={[['Consultations', count(selected.consults)], ['Gross fees', rupee(selected.gross)], ['Platform fee', `−${rupee(selected.commission)}`], ['TDS 194J', `−${rupee(selected.tds)}`], ['Net payout', rupee(selected.net)], ['Bank account', selected.bank], ['IFSC', selected.ifsc], ['UTR', selected.utr ?? '—'], ['Paid on', dateTime(selected.paidAt)]]} />
             {selected.note ? <p className="mt-3 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">{selected.note}</p> : null}

@@ -7,7 +7,7 @@ import { ArrowLeft, Bike, FlaskConical, Info, Lock, Save } from 'lucide-react'
 import { ErrorState, PageHeader, Panel } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input, Label, Textarea } from '@/components/ui/input'
+import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useResource } from '@/hooks/useResource'
@@ -15,6 +15,7 @@ import { ApiError, errorText } from '@/lib/api/errors'
 import { cn } from '@/lib/utils'
 import { AGENT_SERVICES, getFieldAgent, ID_PROOF_LABEL, registerFieldAgent, SERVICE_LABEL, servicesOf, updateFieldAgent, VEHICLE_LABEL, type AgentIdProof, type AgentInput, type AgentService, type AgentVehicle, type FieldAgentDetail } from '@/services/agents.service'
 import { CITIES } from '@/services/reference.service'
+import { ServiceAreaPicker } from './ServiceAreaPicker'
 import { can } from '@/store/session.store'
 import { isoDay } from '../patients/shared'
 
@@ -250,12 +251,18 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
               {field('homePincode', 'Home pincode', { inputMode: 'numeric', maxLength: 6, className: 'tnum', placeholder: '500034' })}
               {select('vehicleType', 'Vehicle', [{ value: '', label: 'Not recorded' }, ...Object.entries(VEHICLE_LABEL).map(([value, label]) => ({ value, label }))], { placeholder: 'Not recorded' })}
               {field('vehicleNumber', 'Vehicle number', { maxLength: 16, placeholder: 'TS09EK4521', className: 'uppercase tnum' })}
-              <div className="sm:col-span-2">
-                <Label htmlFor="agent-servicePincodes">Pincodes covered</Label>
-                <Textarea id="agent-servicePincodes" rows={2} value={v.servicePincodes} onChange={(e) => set('servicePincodes', e.target.value)} disabled={readOnly || busy} aria-invalid={Boolean(errors.servicePincodes)} placeholder="500034, 500033, 500049" className="tnum" />
-                {errors.servicePincodes ? <p className="mt-1 text-caption text-critical-700">{errors.servicePincodes}</p> : <p className="mt-1 text-caption text-ink-400">Comma or space separated. {pins(v.servicePincodes).length} listed. Leave empty for the whole city.</p>}
-              </div>
             </div>
+          </Panel>
+
+          <Panel title="Service areas" description="The PIN codes this agent covers. New home collections there are assigned to them automatically (the nearest covering agent first). None set: anywhere in their city.">
+            <ServiceAreaPicker
+              city={v.city}
+              value={pins(v.servicePincodes)}
+              onChange={(list) => set('servicePincodes', list.join(', '))}
+              homePincode={v.homePincode.trim()}
+              disabled={readOnly || busy}
+              error={errors.servicePincodes}
+            />
           </Panel>
 
           <Panel title="KYC" description="Record which document was checked and only its last 4 characters.">

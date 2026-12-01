@@ -6,6 +6,7 @@ import { ErrorState, Panel, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input, Label, Textarea } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useResource } from '@/hooks/useResource'
@@ -15,6 +16,7 @@ import { dateTime } from '@/lib/format'
 import { act } from '@/lib/task'
 import { listIntegrations, testIntegration, updateIntegration } from '@/services/integrations.service'
 import { confirmAction } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { Integration, IntegrationCheck, IntegrationTestResult } from '@/types'
 import { CATEGORIES, PROVIDERS, STATUS, type ConfigField, type ProviderMeta } from './integrations.meta'
 
@@ -26,6 +28,8 @@ export function IntegrationsPanel({ category }: { category?: Integration['catego
   const { data, error, reload } = useResource(listIntegrations)
   const [editing, setEditing] = React.useState<Integration | null>(null)
   const [testing, setTesting] = React.useState<Integration | null>(null)
+  // Saving, switching and testing providers are settings.approve's.
+  const canManage = can('settings.approve')
 
   if (error) return <Panel><ErrorState message={error} onRetry={reload} /></Panel>
   if (!data) return <Skeleton className="h-96 rounded-card" />
@@ -60,7 +64,7 @@ export function IntegrationsPanel({ category }: { category?: Integration['catego
               <span className="hidden truncate text-caption text-ink-400 2xl:inline">{cat.description}</span>
             </div>
             <div className="grid grid-cols-1 gap-3">
-              {items.map((i) => <IntegrationCard key={i.key} item={i} onEdit={() => setEditing(i)} onTest={() => setTesting(i)} onToggle={(v) => toggle(i, v)} />)}
+              {items.map((i) => <IntegrationCard key={i.key} item={i} canManage={canManage} onEdit={() => setEditing(i)} onTest={() => setTesting(i)} onToggle={(v) => toggle(i, v)} />)}
             </div>
           </section>
         )
@@ -83,7 +87,7 @@ function offWarning(category: Integration['category']) {
   }
 }
 
-function IntegrationCard({ item, onEdit, onTest, onToggle }: { item: Integration; onEdit: () => void; onTest: () => void; onToggle: (v: boolean) => void }) {
+function IntegrationCard({ item, canManage, onEdit, onTest, onToggle }: { item: Integration; canManage: boolean; onEdit: () => void; onTest: () => void; onToggle: (v: boolean) => void }) {
   const meta = PROVIDERS[item.key]
   const status = STATUS[item.status]
   const rows = summary(item, meta)
@@ -95,7 +99,7 @@ function IntegrationCard({ item, onEdit, onTest, onToggle }: { item: Integration
       actions={
         <label className="flex items-center gap-2 text-caption text-ink-500">
           {item.enabled ? 'On' : 'Off'}
-          <Switch aria-label={`Use ${meta?.title ?? item.label}`} checked={item.enabled} onCheckedChange={onToggle} disabled={item.status === 'unconfigured' && !item.enabled} />
+          <Switch aria-label={`Use ${meta?.title ?? item.label}`} checked={item.enabled} onCheckedChange={onToggle} disabled={!canManage || (item.status === 'unconfigured' && !item.enabled)} />
         </label>
       }
     >
@@ -115,10 +119,10 @@ function IntegrationCard({ item, onEdit, onTest, onToggle }: { item: Integration
           {failed.map((c) => <li key={c.name}>{c.message}</li>)}
         </ul>
       ) : null}
-      {item.key === 'payments.razorpay' ? <WebhookHint /> : null}
+      {item.key === 'payments.cashfree' ? <WebhookHint /> : null}
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button variant="secondary" size="sm" onClick={onEdit}><Pencil />{item.status === 'unconfigured' ? 'Set up' : 'Edit'}</Button>
-        <Button variant="secondary" size="sm" onClick={onTest} disabled={item.status === 'unconfigured'}><FlaskConical />Test</Button>
+        {canManage ? <Button variant="secondary" size="sm" onClick={onEdit}><Pencil />{item.status === 'unconfigured' ? 'Set up' : 'Edit'}</Button> : null}
+        {canManage ? <Button variant="secondary" size="sm" onClick={onTest} disabled={item.status === 'unconfigured'}><FlaskConical />Test</Button> : null}
         {meta?.docs ? <a className="ml-auto inline-flex items-center gap-1 text-caption text-brand-700 hover:underline" href={meta.docs} target="_blank" rel="noreferrer">Provider console<ExternalLink className="size-3" /></a> : null}
       </div>
     </Panel>
@@ -142,8 +146,9 @@ function summary(item: Integration, meta: ProviderMeta | undefined): [string, Re
   return rows
 }
 
+/** Where Cashfree sends payment and refund events: the API's own address plus the fixed path. */
 function WebhookHint() {
-  const url = `${API_URL || 'https://api.kdcplus.in/api/v1'}/webhooks/payments/razorpay`
+  const url = `${API_URL || 'https://api.kdcplus.in/api/v1'}/webhooks/payments/cashfree`
   const local = /localhost|127\.0\.0\.1/.test(url)
   return (
     <div className="mt-3 rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-600">
@@ -153,8 +158,8 @@ function WebhookHint() {
         <button type="button" className="ml-auto shrink-0 text-brand-700 hover:underline" onClick={() => navigator.clipboard?.writeText(url).then(() => toast.success('Webhook URL copied'), () => undefined)} aria-label="Copy webhook URL"><Copy className="size-3.5" /></button>
       </div>
       <p className="mt-1 text-ink-400">
-        Add it in Razorpay → Webhooks with the events payment.captured, payment.failed, order.paid, refund.created, refund.processed, refund.failed and qr_code.credited, and the same webhook secret.
-        {local ? ' Razorpay can’t reach localhost; payments still confirm in the app, and a tunnel (e.g. ngrok) is needed only to test webhooks.' : ''}
+        Cashfree dashboard → Developers → Webhooks → add this URL (version 2023-08-01) for payment and refund events.
+        {local ? ' Cashfree can’t reach localhost; payments still confirm in the app, and a tunnel (e.g. ngrok) is needed only to test webhooks.' : ''}
       </p>
     </div>
   )
@@ -176,6 +181,16 @@ function ConfigureDialog({ item, onClose, onSaved }: { item: Integration; onClos
     <Field key={f.name} label={f.label} hint={f.hint} error={errors[`config.${f.name}`]}>
       {f.kind === 'switch' ? (
         <Switch aria-label={f.label} checked={Boolean(config[f.name])} onCheckedChange={(v) => setConfig((c) => ({ ...c, [f.name]: v }))} />
+      ) : f.kind === 'select' ? (
+        <Select
+          id={`f-${f.name}`}
+          ariaLabel={f.label}
+          options={f.options ?? []}
+          placeholder={f.placeholder}
+          value={String(config[f.name] ?? '')}
+          invalid={Boolean(errors[`config.${f.name}`])}
+          onValueChange={(v) => setConfig((c) => ({ ...c, [f.name]: v }))}
+        />
       ) : (
         <Input
           id={`f-${f.name}`}

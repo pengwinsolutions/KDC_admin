@@ -2,20 +2,19 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Ban, Bike, CheckCircle2, ChevronRight, Download, FileCheck2, FileText, Hand, PackageX, Pencil, RotateCcw, ScrollText, ShieldAlert, Undo2, Warehouse, XCircle } from 'lucide-react'
-import { ErrorState, KV, PageHeader, Panel, SectionTitle, StatusBadge, statusLabel } from '@/components/data/primitives'
+import { ArrowLeft, Ban, Bike, CheckCircle2, ChevronRight, Download, FileCheck2, FileText, Hand, History, ListChecks, PackageX, Pencil, Pill, RotateCcw, ScrollText, ShieldAlert, Undo2, UserRound, Warehouse, XCircle } from 'lucide-react'
+import { ErrorState, KV, SectionTitle, StatusBadge, statusLabel } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useResource } from '@/hooks/useResource'
 import { errorText } from '@/lib/api/errors'
 import { saveBlob } from '@/lib/api/http'
-import { dateTime, humanize, rupee } from '@/lib/format'
 import { MAX_DELIVERY_ATTEMPTS, proofFile } from '@/services/portal/delivery'
 import type { PortalOrder, RxRef } from '@/services/portal/pharmacy'
-import { OrderLines } from '../pharmacy/OrderLines'
 import { canCancel, canTake, needsVerify, nextStep, orderActions } from './order-actions'
 // Wave 1D: the order's documents (invoice, packing slip, labels).
 import { OrderDocuments } from './OrderDocuments'
+import { ActivityFeed, ItemsTable, OrderHero, PatientCard, Section } from './order-detail-parts'
 import { PackPicker, type PackChoice } from './PackPicker'
 import { useStoreCaps, useStoreScope } from './store-scope'
 // Wave 2: intake and delivery actions and read-outs (Partner portal only).
@@ -72,113 +71,88 @@ export function PharmacyOrderDetailScreen({ code }: { code: string }) {
   const advanceTo = wave2 && (next === 'out_for_delivery' || next === 'delivered') ? null : next
   const s = order.status
   const canDispatch = wave2 && caps.deliveryEdit && s === 'packed' && (!caps.ownDeliveries || ops.riderStaffId === null)
-  // A KDC+ delivery agent records deliver / failed in their app (the portal routes refuse it).
+  // A KDC+ delivery agent records a failed attempt in their app (they have the parcel); the delivery
+  // itself the store may complete too, with the patient's code.
   const fleet = ops.riderKind === 'fleet'
-  const out = wave2 && caps.deliveryEdit && s === 'out_for_delivery' && !fleet
+  const out = wave2 && caps.deliveryEdit && s === 'out_for_delivery'
   const failed = wave2 && s === 'delivery_failed'
   const showDelivery = wave2 && (caps.deliveryView || caps.deliveryEdit) && (ops.delivery.attempts > 0 || ['packed', 'out_for_delivery', 'delivery_failed'].includes(s))
+  const headerActions = (
+    <>
+      {portal && caps.decline && intake ? <Button variant="destructive-soft" onClick={() => w2.decline(order)}><Undo2 />Hand back</Button> : null}
+      {caps.cancelOrders && canCancel(order) ? <Button variant="destructive-soft" onClick={() => (portal ? w2.cancel(order) : actions.cancel(order))}><Ban />Cancel</Button> : null}
+      {verify ? <Button variant="destructive-soft" onClick={() => actions.reject(order)}><XCircle />Reject prescription</Button> : null}
+      {verify ? <Button variant="secondary" onClick={() => (portal ? w2.verify(order, caps.editPrescriber) : actions.verify(order))}><FileCheck2 />Verify prescription</Button> : null}
+      {portal && caps.accept && intake && !ops.accepted ? <Button variant={advanceTo ? 'secondary' : 'primary'} onClick={() => void w2.accept(order)}><Hand />Accept</Button> : null}
+      {advanceTo ? (
+        <Button onClick={() => void actions.advance(order, advanceTo === 'packed' ? pack.batches : undefined)} disabled={advanceTo === 'packed' && !pack.valid} title={advanceTo === 'packed' && !pack.valid ? 'Pick batches for every item first' : undefined}>
+          <ChevronRight />
+          {advanceTo === 'packed' ? 'Mark packed' : `Move to ${statusLabel(advanceTo).toLowerCase()}`}
+        </Button>
+      ) : null}
+      {canDispatch ? <Button onClick={() => w2.dispatch(order, caps.ownDeliveries)}><Bike />{caps.ownDeliveries ? 'Take it out' : 'Send out for delivery'}</Button> : null}
+      {out && !fleet ? <Button variant="secondary" onClick={() => w2.failed(order)}><PackageX />Delivery failed</Button> : null}
+      {out && !ops.delivery.codeLocked ? <Button variant="success" onClick={() => w2.deliver(order)}><CheckCircle2 />Deliver with code</Button> : null}
+      {failed && caps.deliveryApprove ? <Button variant="destructive-soft" onClick={() => w2.returnToStore(order)}><Warehouse />Return to store</Button> : null}
+      {failed && caps.deliveryEdit && ops.delivery.attempts < MAX_DELIVERY_ATTEMPTS ? <Button onClick={() => w2.reattempt(order, caps.ownDeliveries)}><RotateCcw />Send out again</Button> : null}
+    </>
+  )
   return (
     <>
-      <Link href={href('/orders')} className="mb-3 inline-flex items-center gap-1 text-caption font-medium text-brand-700 hover:underline">
-        <ArrowLeft className="size-3.5" />
-        All orders
-      </Link>
-      <PageHeader
-        title={order.id}
-        description={`Placed ${dateTime(order.placedAt)}`}
-        actions={
-          <>
-            {portal ? <SlaChip order={order} full /> : null}
-            {wave2 ? <OrderStatusBadge status={s} /> : <StatusBadge status={s} />}
-            {portal && caps.decline && intake ? <Button variant="destructive-soft" onClick={() => w2.decline(order)}><Undo2 />Hand back</Button> : null}
-            {caps.cancelOrders && canCancel(order) ? <Button variant="destructive-soft" onClick={() => (portal ? w2.cancel(order) : actions.cancel(order))}><Ban />Cancel</Button> : null}
-            {verify ? <Button variant="destructive-soft" onClick={() => actions.reject(order)}><XCircle />Reject prescription</Button> : null}
-            {verify ? <Button variant="secondary" onClick={() => (portal ? w2.verify(order, caps.editPrescriber) : actions.verify(order))}><FileCheck2 />Verify prescription</Button> : null}
-            {portal && caps.accept && intake && !ops.accepted ? <Button variant={advanceTo ? 'secondary' : 'primary'} onClick={() => void w2.accept(order)}><Hand />Accept</Button> : null}
-            {advanceTo ? (
-              <Button onClick={() => void actions.advance(order, advanceTo === 'packed' ? pack.batches : undefined)} disabled={advanceTo === 'packed' && !pack.valid} title={advanceTo === 'packed' && !pack.valid ? 'Pick batches for every item first' : undefined}>
-                <ChevronRight />
-                {advanceTo === 'packed' ? 'Mark packed' : `Move to ${statusLabel(advanceTo).toLowerCase()}`}
-              </Button>
-            ) : null}
-            {canDispatch ? <Button onClick={() => w2.dispatch(order, caps.ownDeliveries)}><Bike />{caps.ownDeliveries ? 'Take it out' : 'Send out for delivery'}</Button> : null}
-            {out ? <Button variant="secondary" onClick={() => w2.failed(order)}><PackageX />Delivery failed</Button> : null}
-            {out && !ops.delivery.codeLocked ? <Button variant="success" onClick={() => w2.deliver(order)}><CheckCircle2 />Deliver</Button> : null}
-            {failed && caps.deliveryApprove ? <Button variant="destructive-soft" onClick={() => w2.returnToStore(order)}><Warehouse />Return to store</Button> : null}
-            {failed && caps.deliveryEdit && ops.delivery.attempts < MAX_DELIVERY_ATTEMPTS ? <Button onClick={() => w2.reattempt(order, caps.ownDeliveries)}><RotateCcw />Send out again</Button> : null}
-          </>
-        }
+      <nav className="mb-3 flex items-center gap-1.5 text-caption text-ink-400" aria-label="Breadcrumb">
+        <Link href={href('/orders')} className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline">
+          <ArrowLeft className="size-3.5" />
+          Orders
+        </Link>
+        <ChevronRight className="size-3" aria-hidden />
+        <span className="tnum text-ink-600">{order.id}</span>
+      </nav>
+      <OrderHero
+        order={order}
+        status={wave2 ? <OrderStatusBadge status={s} /> : <StatusBadge status={s} />}
+        sla={portal ? <SlaChip order={order} full /> : null}
+        actions={headerActions}
       />
       <OrderRecallFlag orderCode={order.id} status={s} />
       {verify ? (
-        <p className="mb-4 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700" role="status">
-          This order has prescription medicines. Check the prescription below, then verify it (and confirm the order) or reject it (which cancels the order).
+        <p className="mb-4 flex items-start gap-2 rounded-tile bg-caution-50 px-4 py-3 text-body-sm text-caution-800 ring-1 ring-caution-100" role="status">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          This order has prescription medicines. Check the prescription, then verify it (and confirm the order) or reject it (which cancels the order).
         </p>
       ) : null}
       {pharmacistBlocked ? (
-        <p className="mb-4 flex items-start gap-2 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700" role="alert">
+        <p className="mb-4 flex items-start gap-2 rounded-tile bg-critical-50 px-4 py-3 text-body-sm text-critical-700 ring-1 ring-critical-100" role="alert">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           {pharmacistBlocked}
         </p>
       ) : null}
       {failed ? (
-        <p className="mb-4 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700" role="status">
+        <p className="mb-4 flex items-start gap-2 rounded-tile bg-critical-50 px-4 py-3 text-body-sm text-critical-700 ring-1 ring-critical-100" role="status">
+          <PackageX className="mt-0.5 size-4 shrink-0" aria-hidden />
           {ops.delivery.attempts < MAX_DELIVERY_ATTEMPTS
             ? `Delivery attempt ${ops.delivery.attempts} of ${MAX_DELIVERY_ATTEMPTS} failed. Send it out again, or return it to the store.`
             : `All ${MAX_DELIVERY_ATTEMPTS} delivery attempts failed. Return it to the store.`}
         </p>
       ) : null}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-        <div className="space-y-4">
+      {out && fleet ? (
+        <p className="mb-4 flex items-start gap-2 rounded-tile bg-vital-50 px-4 py-3 text-body-sm text-vital-800 ring-1 ring-vital-100" role="status">
+          <Bike className="mt-0.5 size-4 shrink-0" aria-hidden />
+          A KDC+ delivery agent is taking this order and records the delivery in the KDC+ Agent app. If the patient shares their delivery code with you, complete it here with Deliver with code.
+        </p>
+      ) : null}
+
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+        {/* Main column: what's in it, how it went out, what happened. */}
+        <div className="min-w-0 space-y-5">
           {portal ? <OrderChangesPanel order={order} onOrderChanged={() => { setUpdated(null); res.reload() }} /> : null}
           {advanceTo === 'packed' ? <PackPicker key={`${order.id}:${order.status}`} code={order.id} onChange={setPack} /> : null}
-          {/* Wave 1D: documents by stage (print / download) */}
-          <OrderDocuments order={order} />
-          {wave2 && !ops.legacy ? (
-            <Panel title="Progress" description={ops.sla?.late ? (ops.sla.lateLabel ?? 'Late') : undefined}>
-              <OrderTimeline order={order} />
-            </Panel>
-          ) : null}
-          <Panel title="Order">
-            <KV
-              items={[
-                ['Patient', order.patientName],
-                ['Deliver to', order.address || '—'],
-                ['Delivery slot', order.deliverySlot ?? '—'],
-                ['Payment', [order.paymentMethod === 'cod' ? 'Cash on delivery' : order.paymentMethod ? 'Online' : null, order.paymentStatus ? humanize(order.paymentStatus) : null].filter(Boolean).join(' · ') || '—'],
-                ['Rider', order.rider ? `${order.rider}${order.riderMobile ? `, +91 ${order.riderMobile}` : ''}` : 'Not assigned'],
-                ['Prescription', order.rxRequired ? (order.rxVerified ? 'Verified' : 'Awaiting verification') : 'Not required'],
-                ...(order.cancelReason ? ([['Cancellation', order.cancelReason]] as [string, string][]) : []),
-                ...(order.deliveredAt ? ([['Delivered', dateTime(order.deliveredAt)]] as [string, string][]) : []),
-              ]}
-            />
-            <SectionTitle className="mt-5">Items</SectionTitle>
-            <OrderLines lines={order.lines} />
-            <SectionTitle className="mt-5">Bill</SectionTitle>
-            <dl className="tnum space-y-1 text-body-sm">
-              <div className="flex justify-between"><dt className="text-ink-500">Subtotal</dt><dd>{rupee(order.subtotal)}</dd></div>
-              <div className="flex justify-between"><dt className="text-ink-500">KDC+ Plus saving</dt><dd>{order.memberSaving ? `−${rupee(order.memberSaving)}` : '—'}</dd></div>
-              <div className="flex justify-between"><dt className="text-ink-500">Delivery</dt><dd>{order.delivery ? rupee(order.delivery) : 'Free'}</dd></div>
-              <div className="flex justify-between border-t border-ink-50 pt-1 font-medium text-ink-900"><dt>Total</dt><dd>{rupee(order.total)}</dd></div>
-            </dl>
-          </Panel>
-          {order.history.length ? (
-            <Panel title="History">
-              <ol className="space-y-2 text-body-sm">
-                {order.history.map((h, i) => (
-                  <li key={i} className="flex flex-wrap justify-between gap-x-3">
-                    <span className="text-ink-800">{statusLabel(h.to)}{h.reason ? <span className="text-ink-400"> · {h.reason}</span> : null}</span>
-                    <span className="tnum text-caption text-ink-400">{dateTime(h.at)}</span>
-                  </li>
-                ))}
-              </ol>
-            </Panel>
-          ) : null}
+          <Section icon={Pill} title="Items and bill" description={`${order.lines.length} ${order.lines.length === 1 ? 'medicine' : 'medicines'} · batches packed first-expiry-first`}>
+            <ItemsTable order={order} />
+          </Section>
           {showDelivery ? (
-            <Panel title="Delivery" description={ops.delivery.attempts ? `${ops.delivery.attempts} of ${MAX_DELIVERY_ATTEMPTS} attempts used` : undefined}>
-              <div className="space-y-3">
+            <Section icon={Bike} title="Delivery" description={ops.delivery.attempts ? `${ops.delivery.attempts} of ${MAX_DELIVERY_ATTEMPTS} attempts used` : 'Not sent out yet'}>
+              <div className="space-y-4">
                 {ops.rider && ['out_for_delivery', 'delivery_failed'].includes(s) ? <p className="text-body-sm"><RiderLine ops={ops} status={s} /></p> : null}
-                {fleet && s === 'out_for_delivery' ? <p className="rounded-chip bg-vital-50 px-3 py-2 text-caption text-vital-700">The KDC+ agent records the delivery, or a failed attempt, in the KDC+ Agent app.</p> : null}
                 {fleet && s === 'delivery_failed' ? <p className="rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">The KDC+ agent brings the parcel back to the store. Record the return when it’s here, or send it out again.</p> : null}
                 <CodeState ops={ops} status={s} />
                 <DeliveryAttempts attempts={ops.deliveryAttempts} />
@@ -197,21 +171,37 @@ export function PharmacyOrderDetailScreen({ code }: { code: string }) {
                   </div>
                 ) : null}
               </div>
-            </Panel>
+            </Section>
+          ) : null}
+          {order.history.length ? (
+            <Section icon={History} title="Activity" description="Everything that happened to this order, newest first">
+              <ActivityFeed history={order.history} />
+            </Section>
           ) : null}
           {ops.declines.length ? (
-            <Panel title="Handed back before" description="Pharmacies that declined this order.">
+            <Section icon={Undo2} title="Handed back before" description="Pharmacies that declined this order.">
               <DeclineHistory declines={ops.declines} />
-            </Panel>
+            </Section>
           ) : null}
         </div>
-        <div className="space-y-4">
-          {portal && order.rxRequired ? (
-            <Panel title="Prescription record" actions={caps.editPrescriber && !['cancelled', 'returned'].includes(s) ? <Button variant="ghost" size="sm" onClick={() => w2.prescriber(order)}><Pencil />Prescriber</Button> : null}>
-              <KV items={rxRecordItems(ops)} />
-            </Panel>
+
+        {/* Side column: who and where, the full timeline, paperwork. */}
+        <aside className="min-w-0 space-y-5 xl:sticky xl:top-4 xl:self-start">
+          <Section icon={UserRound} title="Patient and delivery">
+            <PatientCard order={order} />
+          </Section>
+          {wave2 && !ops.legacy ? (
+            <Section icon={ListChecks} title="Timeline" description={ops.sla?.late ? (ops.sla.lateLabel ?? 'Late') : 'Each step with its time'}>
+              <OrderTimeline order={order} />
+            </Section>
           ) : null}
-          <Panel title="Prescriptions" description={order.rxRequired ? undefined : 'No prescription medicines in this order.'}>
+          <OrderDocuments order={order} />
+          {portal && order.rxRequired ? (
+            <Section icon={ScrollText} title="Prescription record" actions={caps.editPrescriber && !['cancelled', 'returned'].includes(s) ? <Button variant="ghost" size="sm" onClick={() => w2.prescriber(order)}><Pencil />Prescriber</Button> : null}>
+              <KV items={rxRecordItems(ops)} />
+            </Section>
+          ) : null}
+          <Section icon={FileCheck2} title="Prescriptions" description={order.rxRequired ? (order.rxVerified ? 'Verified' : 'Awaiting verification') : 'No prescription medicines in this order'}>
             {order.prescriptions.length ? (
               <div className="space-y-4">
                 {order.prescriptions.map((p, i) => (caps.viewRx || p.kind === 'kdc' ? <RxItem key={i} code={order.id} rx={p} /> : <p key={i} className="text-body-sm text-ink-500">An uploaded prescription is attached. Your account can’t open prescription files.</p>))}
@@ -219,8 +209,8 @@ export function PharmacyOrderDetailScreen({ code }: { code: string }) {
             ) : (
               <p className="text-body-sm text-ink-500">No prescription attached.</p>
             )}
-          </Panel>
-        </div>
+          </Section>
+        </aside>
       </div>
     </>
   )

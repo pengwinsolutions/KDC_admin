@@ -61,6 +61,26 @@ export function orderActions(api: StoreOrdersApi, done: (o: PortalOrder) => void
           onSubmit: async (v) => done(await act(() => advanceOrder(o.id, { riderName: v.riderName, riderMobile: v.riderMobile.replace(/\D/g, '').slice(-10) }), moved)),
         })
       }
+      // The parcel is handed over only against the patient's delivery code (KDC+ app and SMS).
+      if (next === 'delivered') {
+        return openForm<{ otp: string }>({
+          title: `Deliver ${o.id}`,
+          description: `Ask ${o.patientName || 'the patient'} for the 4-digit delivery code in their KDC+ app or SMS. Don’t hand over the parcel without it. After 5 wrong codes it locks until KDC+ resets it.`,
+          fields: [
+            {
+              name: 'otp',
+              label: 'Delivery code',
+              type: 'tel',
+              required: true,
+              full: true,
+              placeholder: '4-digit code',
+              validate: (v) => (/^\d{4}$/.test(String(v).replace(/\s/g, '')) ? undefined : 'Enter the 4-digit code from the patient’s KDC+ app or SMS.'),
+            },
+          ],
+          submitLabel: 'Mark delivered',
+          onSubmit: async (v) => done(await act(() => advanceOrder(o.id, { otp: v.otp.replace(/\s/g, '') }), moved)),
+        })
+      }
       return quiet(act(() => advanceOrder(o.id), moved))
     },
     cancel: (o: PharmacyOrder) =>

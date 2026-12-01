@@ -83,8 +83,9 @@ export function KpiStrip({ children, cols = 4, loading, className }: { children?
 /** Status tabs with a count each; `value` '' is "All". Links or buttons, so they work with URL state. */
 export function CountTabs<K extends string>({ tabs, value, onChange, label }: { tabs: { key: K; label: string; count?: number | null; tone?: 'alert' | 'warn' }[]; value: K; onChange: (k: K) => void; label: string }) {
   return (
-    <div className="scrollbar-thin -mx-3 mb-3 overflow-x-auto px-3 sm:mx-0 sm:px-0">
-      <div role="tablist" aria-label={label} className="flex w-fit min-w-max gap-1 rounded-[14px] bg-ink-50/80 p-1 ring-1 ring-ink-100/70">
+    // Phones scroll the strip sideways; wider screens wrap it, so no tab is ever hidden past the edge.
+    <div className="scrollbar-thin -mx-3 mb-3 overflow-x-auto px-3 sm:mx-0 sm:overflow-visible sm:px-0">
+      <div role="tablist" aria-label={label} className="flex w-fit min-w-max gap-1 rounded-[14px] bg-ink-50/80 p-1 ring-1 ring-ink-100/70 sm:max-w-full sm:min-w-0 sm:flex-wrap">
         {tabs.map((t) => {
           const active = t.key === value
           return (

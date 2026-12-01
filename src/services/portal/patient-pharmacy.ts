@@ -85,7 +85,7 @@ export interface PharmacyRules {
   ordering: boolean
   /** Cash on delivery is offered. */
   cash: boolean
-  /** Online payments are set up (Razorpay keys in Admin → Settings → Integrations). */
+  /** Online payments are set up (Cashfree in Admin → Settings → Integrations). */
   online: boolean
   maxUploadMb: number
   uploadTypes: string[]
@@ -98,7 +98,7 @@ interface PublicConfig {
   rules?: { pharmacyDeliveryFee?: number; pharmacyFreeDeliveryAbove?: number }
   uploads?: { maxFileSizeMb?: number; allowedTypes?: string[] }
   features?: Record<string, boolean>
-  payments?: { razorpayKeyId?: string } | null
+  payments?: { provider: 'cashfree'; environment: 'sandbox' | 'production' } | null
 }
 
 /** The app's defaults (services/live/doctors.ts careRules) until the server answers. */
@@ -121,7 +121,7 @@ export async function getPharmacyRules(): Promise<PharmacyRules> {
     freeDeliveryAbove: c.rules?.pharmacyFreeDeliveryAbove ?? DEFAULT_RULES.freeDeliveryAbove,
     ordering: c.features?.pharmacy !== false,
     cash: c.features?.['payments.cash'] !== false,
-    online: Boolean(c.payments?.razorpayKeyId),
+    online: Boolean(c.payments?.provider),
     maxUploadMb: c.uploads?.maxFileSizeMb ?? DEFAULT_RULES.maxUploadMb,
     uploadTypes: c.uploads?.allowedTypes?.length ? c.uploads.allowedTypes : DEFAULT_RULES.uploadTypes,
     supportPhone: c.app?.supportPhone ?? null,
@@ -178,12 +178,12 @@ export const deleteUpload = (fileId: number) => api.del(`/files/${fileId}`)
 
 /** The delivery windows the server takes (pharmacy/delivery-slots.ts). */
 const WINDOWS = [
-  { value: 'Today, 2–5 PM', day: 0, endHour: 17, time: '2–5 PM' },
-  { value: 'Today, 5–8 PM', day: 0, endHour: 20, time: '5–8 PM' },
-  { value: 'Tomorrow, 9 AM–12 PM', day: 1, endHour: 12, time: '9 AM–12 PM' },
+  { value: 'Today, 2–5 PM', day: 0, startHour: 14, time: '2–5 PM' },
+  { value: 'Today, 5–8 PM', day: 0, startHour: 17, time: '5–8 PM' },
+  { value: 'Tomorrow, 9 AM–12 PM', day: 1, startHour: 9, time: '9 AM–12 PM' },
 ] as const
 export type DeliverySlot = (typeof WINDOWS)[number]['value']
-/** A window must stay open at least an hour after the order (time to pack and send); the server refuses later. */
+/** A window must start at least an hour after the order (time to pack and send); the server refuses later. */
 const SLOT_CUTOFF_MIN = 60
 
 const TZ = 'Asia/Kolkata'
@@ -201,7 +201,7 @@ const istParts = (d: Date) => {
 export function openDeliverySlots(now = new Date(), closed: readonly string[] = []) {
   const { hour, minute } = istParts(now)
   const secondsNow = hour * 3600 + minute * 60 + now.getUTCSeconds() + now.getUTCMilliseconds() / 1000
-  return WINDOWS.filter((w) => !closed.includes(w.value) && (w.day > 0 || w.endHour * 3600 - secondsNow >= SLOT_CUTOFF_MIN * 60)).map((w) => ({
+  return WINDOWS.filter((w) => !closed.includes(w.value) && (w.day > 0 || w.startHour * 3600 - secondsNow >= SLOT_CUTOFF_MIN * 60)).map((w) => ({
     value: w.value as DeliverySlot,
     day: w.day === 0 ? 'Today' : 'Tomorrow',
     date: istParts(new Date(now.getTime() + w.day * 86_400_000)).label,

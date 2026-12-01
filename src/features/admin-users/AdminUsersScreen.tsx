@@ -18,10 +18,11 @@ import { opts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
 import { ADMIN_MODULES } from '@/services/reference.service'
-import { createRole, deleteAdminUser, deleteRole, getRoleCounts, listAdminUsers, listRoles, resendInvite, saveRolePermissions, setAdminStatus, updateAdminUser, type AdminUserInput } from '@/services/adminUsers.service'
+import { createRole, deleteAdminUser, deleteRole, getRoleCounts, listAdminUsers, listRoles, saveRolePermissions, setAdminStatus, updateAdminUser, type AdminUserInput } from '@/services/adminUsers.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { AdminUser, Permission, Role } from '@/types'
-import { AccessBadge, invitationText } from './shared'
+import { AccessBadge, disableAdmin, resendInvitation } from './shared'
 
 const PERMS: Permission[] = ['view', 'edit', 'approve']
 const page = (u: AdminUser, tab?: 'access') => `/admin-users/${encodeURIComponent(u.id)}${tab ? `?tab=${tab}` : ''}`
@@ -70,18 +71,22 @@ export function AdminUsersScreen() {
     { key: 'status', header: 'Status', sortable: !LIVE, cell: (u) => <StatusBadge status={u.status} />, csv: (u) => u.status },
   ]
 
+  // Inviting, editing, enabling and disabling admins are admin_users.edit's (custom access: admin_users.view, checked again on the server).
+  const canEdit = can('admin_users.edit')
   const actions = (u: AdminUser): RowAction[] => [
     { label: 'Open', icon: ExternalLink, onSelect: () => router.push(page(u)) },
     { label: 'Access', icon: SlidersHorizontal, onSelect: () => router.push(page(u, 'access')) },
+    ...(!canEdit ? [] : [
     { label: 'Edit', icon: Pencil, onSelect: () => form(u) },
-    ...(u.status === 'invited' ? [{ label: 'Resend invite', icon: Send, onSelect: () => fire(() => resendInvite(u.id), (r) => invitationText(r, u.email), reload) }] : []),
-    u.status === 'disabled' ? { label: 'Enable', icon: Power, onSelect: () => fire(() => setAdminStatus(u.id, 'active'), 'Admin enabled', reload) } : { label: 'Disable', icon: Power, onSelect: () => confirmAction({ title: `Disable ${u.name}?`, description: 'They will lose access immediately.', confirmLabel: 'Disable', destructive: true, onConfirm: async () => { await act(() => setAdminStatus(u.id, 'disabled'), 'Admin disabled'); reload() } }) },
-    ...(LIVE ? [] : [{ label: 'Remove', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Remove ${u.name}?`, confirmLabel: 'Remove', destructive: true, onConfirm: async () => { await act(() => deleteAdminUser(u.id), 'Admin removed'); reload() } }) }]),
+    ...(u.status === 'invited' ? [{ label: 'Resend invite', icon: Send, onSelect: () => resendInvitation(u, reload) }] : []),
+    u.status === 'disabled' ? { label: 'Enable', icon: Power, onSelect: () => fire(() => setAdminStatus(u.id, 'active'), 'Admin enabled', reload) } : { label: 'Disable', icon: Power, onSelect: () => disableAdmin(u, reload) },
+    ]),
+    ...(LIVE || !canEdit ? [] : [{ label: 'Remove', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Remove ${u.name}?`, confirmLabel: 'Remove', destructive: true, onConfirm: async () => { await act(() => deleteAdminUser(u.id), 'Admin removed'); reload() } }) }]),
   ]
 
   return (
     <>
-      <PageHeader title="Admin users & roles" description="Who can use this console, what each role can do, and anyone with hand-picked access." actions={<Button asChild><Link href="/admin-users/new"><UserPlus />Invite admin</Link></Button>} />
+      <PageHeader title="Admin users & roles" description="Who can use this console, what each role can do, and anyone with hand-picked access." actions={canEdit ? <Button asChild><Link href="/admin-users/new"><UserPlus />Invite admin</Link></Button> : undefined} />
       <Tabs defaultValue="users">
         <TabsList>
           <TabsTrigger value="users">Users</TabsTrigger>
@@ -112,7 +117,7 @@ function RolesPanel({ roles, onChanged }: { roles: Role[]; onChanged: () => void
 
   return (
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-[280px_minmax(0,1fr)]">
-      <Panel title="Roles" flush actions={<Button variant="ghost" size="sm" onClick={addRole}><Plus />New</Button>}>
+      <Panel title="Roles" flush actions={can('admin_users.edit') ? <Button variant="ghost" size="sm" onClick={addRole}><Plus />New</Button> : undefined}>
         <ul className="p-2">
           {roles.map((r) => (
             <li key={r.id}>
@@ -136,6 +141,7 @@ function PermissionMatrix({ role, onChanged }: { role: Role; onChanged: () => vo
   const [draft, setDraft] = useState(role.permissions)
   const dirty = JSON.stringify(draft) !== JSON.stringify(role.permissions)
   const locked = Boolean(role.system)
+  const readOnly = locked || !can('admin_users.edit')
 
   const toggle = (module: string, perm: Permission) =>
     setDraft((d) => {
@@ -147,7 +153,7 @@ function PermissionMatrix({ role, onChanged }: { role: Role; onChanged: () => vo
     <Panel
       title={role.name}
       description={role.description}
-      actions={locked ? <StatusBadge label="System role, locked" tone="neutral" /> : (
+      actions={locked ? <StatusBadge label="System role, locked" tone="neutral" /> : readOnly ? undefined : (
         <Button variant="destructive-soft" size="sm" onClick={() => confirmAction({ title: `Remove ${role.name}?`, confirmLabel: 'Remove role', destructive: true, onConfirm: async () => { await act(() => deleteRole(role.id), 'Role removed'); onChanged() } })}><Trash2 />Remove role</Button>
       )}
     >
@@ -165,7 +171,7 @@ function PermissionMatrix({ role, onChanged }: { role: Role; onChanged: () => vo
                 <td className="py-1.5 text-ink-700">{moduleLabel(m)}</td>
                 {PERMS.map((p) => (
                   <td key={p} className="py-1.5 text-center">
-                    <span className="inline-flex"><Checkbox aria-label={`${moduleLabel(m)} ${p}`} disabled={locked} checked={(draft[m] ?? []).includes(p)} onCheckedChange={() => toggle(m, p)} /></span>
+                    <span className="inline-flex"><Checkbox aria-label={`${moduleLabel(m)} ${p}`} disabled={readOnly} checked={(draft[m] ?? []).includes(p)} onCheckedChange={() => toggle(m, p)} /></span>
                   </td>
                 ))}
               </tr>
@@ -173,12 +179,12 @@ function PermissionMatrix({ role, onChanged }: { role: Role; onChanged: () => vo
           </tbody>
         </table>
       </div>
-      {!locked ? (
+      {!readOnly ? (
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="secondary" disabled={!dirty} onClick={() => setDraft(role.permissions)}><RotateCcw />Discard</Button>
           <Button disabled={!dirty} onClick={() => fire(() => saveRolePermissions(role.id, draft), 'Permissions saved', onChanged)}><Save />Save permissions</Button>
         </div>
-      ) : <p className="mt-3 flex items-center gap-1.5 text-caption text-ink-400"><ShieldCheck className="size-3.5" />System roles always have full access.</p>}
+      ) : locked ? <p className="mt-3 flex items-center gap-1.5 text-caption text-ink-400"><ShieldCheck className="size-3.5" />System roles always have full access.</p> : null}
     </Panel>
   )
 }

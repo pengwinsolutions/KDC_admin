@@ -13,6 +13,7 @@ import { act, fire } from '@/lib/task'
 import { SPECIALTIES } from '@/services/reference.service'
 import { cancelAppointment, getAppointmentSummary, listAppointments, rescheduleAppointment, setAppointmentStatus } from '@/services/appointments.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { Appointment } from '@/types'
 
 /** Built on render: specialties and categories come from the server in live mode. */
@@ -23,7 +24,8 @@ const filters = (): FilterDef[] => [
   { key: 'specialty', label: 'Specialties', options: plainOpts(SPECIALTIES.map((s) => s.name)) },
 ]
 const modeLabel = (m: Appointment['mode']) => (m === 'clinic' ? 'In-person' : humanize(m))
-const canChange = (a: Appointment) => ['upcoming', 'waiting'].includes(a.status)
+// Reschedule, status and cancel are appointments.edit's.
+const canChange = (a: Appointment) => can('appointments.edit') && ['upcoming', 'waiting'].includes(a.status)
 
 export function AppointmentsScreen() {
   const [selected, setSelected] = useState<Appointment | null>(null)
@@ -106,7 +108,7 @@ export function AppointmentsScreen() {
           ) : undefined}>
             <KV items={[
               ['Patient', selected.patientName], ['Doctor', selected.doctorName], ['Specialty', selected.specialty], ['Mode', modeLabel(selected.mode)], ['Duration', `${selected.durationMin} min`], ['Follow-up', selected.isFollowUp ? 'Yes' : 'No'],
-              ['Consultation fee', rupee(selected.fee)], ['Platform fee', rupee(selected.platformFee)], ['Subscriber discount', selected.memberDiscount ? `−${rupee(selected.memberDiscount)}` : 'None'], ['Patient paid', rupee(selected.fee + selected.platformFee - selected.memberDiscount)], ['Paid via', selected.paidVia], ['Location', selected.location ?? 'Online'],
+              ['Consultation fee', rupee(selected.fee)], ['Platform fee', rupee(selected.platformFee)], ['Subscriber discount', selected.memberDiscount ? `−${rupee(selected.memberDiscount)}` : 'None'], ['Patient pays', rupee(selected.total ?? selected.fee + selected.platformFee - selected.memberDiscount)], ['Payment', selected.paymentStatus ? `${humanize(selected.paymentStatus)}${selected.paidVia ? ` · ${selected.paidVia}` : ''}` : selected.paidVia], ...(selected.prescriptionCode ? [['Prescription', selected.prescriptionCode] as [string, string]] : []), ['Location', selected.location ?? 'Online'],
             ]} />
             <div className="mt-4 rounded-chip bg-ink-50 p-3">
               <p className="text-caption text-ink-400">Reason for visit</p>

@@ -2,7 +2,7 @@
 /**
  * Checkout (the app's CheckoutScreen and its live hold → pay flow): address, delivery
  * window, payment method, then POST /patient/pharmacy/orders. Cash on delivery is
- * placed at once; online holds the order and pays it through payFor() (Razorpay), and a
+ * placed at once; online holds the order and pays it through payFor() (Cashfree), and a
  * retry pays the same held order rather than placing another.
  */
 import Link from 'next/link'
@@ -406,7 +406,7 @@ export function CheckoutScreen() {
               onClick={() => setMethod('online')}
               icon={<CreditCard className="size-5" />}
               title="Pay online"
-              body={rules.online ? 'UPI, cards, net banking or wallets, through Razorpay' : 'Online payments aren’t available right now'}
+              body={rules.online ? 'UPI, cards, net banking or wallets, through Cashfree' : 'Online payments aren’t available right now'}
             />
             {rules.cash ? <PayOption on={chosen === 'cod'} disabled={Boolean(held)} onClick={() => setMethod('cod')} icon={<BadgeIndianRupee className="size-5" />} title="Cash on delivery" body="Pay the delivery partner directly" /> : null}
             {!rules.cash && !rules.online ? <p className="text-body-sm text-critical-700">No payment method is available right now. Please try again later.</p> : null}

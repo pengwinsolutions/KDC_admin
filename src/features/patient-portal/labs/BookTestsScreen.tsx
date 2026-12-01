@@ -8,7 +8,7 @@
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Banknote, Building2, CalendarDays, Check, CreditCard, FlaskConical, Home, Loader2, MapPin, Plus, ShieldCheck, Star, Trash2 } from 'lucide-react'
+import { AlertTriangle, Banknote, Building2, CalendarDays, Check, ChevronDown, ChevronRight, CreditCard, FlaskConical, Home, Loader2, MapPin, Plus, ShieldCheck, Star, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ErrorState } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -28,7 +28,6 @@ import {
   getTest,
   istDays,
   labSlots,
-  labsNear,
   needsFasting,
   paramsText,
   reportTime,
@@ -193,12 +192,14 @@ export function BookTestsScreen() {
   const pin = place.pincode
   const placeKey = `${place.city ?? ''}|${place.at ? `${place.at.lat},${place.at.lng}` : ''}|${pin ?? ''}`
   const loadLabs = useCallback(async () => {
-    if (!codes.length) return { all: [] as LabOffer[], home: new Set<string>(), local: true }
-    const [near, home] = await Promise.all([
-      labsNear({ tests: codes, city: place.city, at: place.at }),
+    if (!codes.length) return { all: [] as LabOffer[], home: new Set<string>(), inCity: null }
+    // Every lab offering the tests; which of them collect at home at the PIN; which are in the address's city (the app's loadLabsFor).
+    const [all, home, inCity] = await Promise.all([
+      searchLabs({ tests: codes, at: place.at }),
       pin ? searchLabs({ tests: codes, method: 'home_collection', pincode: pin }).catch(() => [] as LabOffer[]) : Promise.resolve([] as LabOffer[]),
+      place.city ? searchLabs({ tests: codes, city: place.city, at: place.at }).catch(() => null) : Promise.resolve(null),
     ])
-    return { all: near.labs, home: new Set(home.map((l) => l.code)), local: near.local }
+    return { all, home: new Set(home.map((l) => l.code)), inCity: inCity ? new Set(inCity.map((l) => l.code)) : null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [codes, placeKey])
   const labs = useResource(loadLabs, addresses.data ? `${codesKey}|${placeKey}` : 'wait')
@@ -209,9 +210,18 @@ export function BookTestsScreen() {
     else if (sort === 'report') l.sort((a, b) => a.reportHours - b.reportHours)
     else if (sort === 'nearest') l.sort((a, b) => (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9))
     else l.sort((a, b) => num(a.price) - num(b.price))
+    // Labs that collect at home at the address's PIN first.
+    const home = labs.data?.home
+    if (pin && home) l.sort((a, b) => Number(!home.has(a.code)) - Number(!home.has(b.code)))
     return l
-  }, [labs.data, sort])
+  }, [labs.data, sort, pin])
+  // Labs in the address's city first; labs elsewhere (a lab visit in another city) set apart.
+  const away = (l: LabOffer) => Boolean(place.city && labs.data?.inCity) && !labs.data!.inCity!.has(l.code)
+  const localLabs = sortedLabs.filter((l) => !away(l))
+  const otherLabs = sortedLabs.filter(away)
+  const [showOther, setShowOther] = useState(false)
   const lab = labs.data?.all.find((l) => l.code === labCode) ?? null
+  const otherOpen = showOther || !localLabs.length || (lab !== null && away(lab))
 
   /* ---------------------------------------------------------------- method & coverage */
   const features = config.data?.features ?? {}
@@ -229,6 +239,27 @@ export function BookTestsScreen() {
   const method: CollectionMethod = homeBlocked ? 'lab_visit' : methodPick
   const home = method === 'home_collection'
   const labServesAddress = !home || !lab || !address || !labs.data || labs.loading ? true : labs.data.home.has(lab.code)
+  // A lab visit is easy to pick by mistake: say plainly that nobody comes, and offer home collection when this lab collects at the address.
+  const homePossible = !home && !homeBlocked && Boolean(pin && lab && labs.data?.home.has(lab.code))
+  const switchToHome = () => write({ m: null, pay: null, addr: address?.id ?? defaultAddress?.id ?? null })
+  const visitNotice =
+    !home && lab ? (
+      <div className="mb-5 flex flex-wrap items-start gap-x-3 gap-y-2.5 rounded-tile bg-brand-50 p-4 text-brand-800" role="status">
+        <Building2 className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-body-sm font-bold">You’ll visit {lab.name}</p>
+          <p className="text-body-sm">
+            {lab.locality ? `${lab.locality}. ` : ''}Nobody comes to your home for a lab visit.{homePossible ? ' This lab can collect at your address instead.' : ''}
+          </p>
+        </div>
+        {homePossible ? (
+          <Button size="sm" variant="secondary" onClick={switchToHome}>
+            <Home />
+            Switch to home collection
+          </Button>
+        ) : null}
+      </div>
+    ) : null
   const onAddress = useCallback((a: AddressView) => write({ addr: a.id }), [write])
   const onMembers = useCallback((ids: number[]) => write({ who: ids.slice(0, MAX_PEOPLE).join(',') || null }), [write])
 
@@ -380,6 +411,41 @@ export function BookTestsScreen() {
     ...(home ? [{ label: 'Home collection', value: homeFee ? rupees(homeFee) : 'Free', tone: homeFee ? undefined : ('saving' as const) }] : visitDiscount ? [{ label: 'Lab visit discount', value: `−${rupees(visitDiscount)}`, tone: 'saving' as const }] : []),
     ...(memberSaving ? [{ label: `KDC+ Plus savings (${pct}%)`, value: `−${rupees(memberSaving)}`, tone: 'saving' as const }] : []),
   ]
+  const labTile = (l: LabOffer) => {
+    const collects = labs.data?.home.has(l.code) ?? false
+    return (
+    <Tile
+      key={l.code}
+      selected={l.code === labCode}
+      onClick={() => {
+        if (l.code !== labCode) setLabCode(l.code)
+        go(2, true)
+      }}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-display text-body font-bold text-ink-900">{l.name}</p>
+          <p className="text-caption text-ink-500">{[l.locality, l.city, l.distanceKm !== null ? `${num(l.distanceKm).toFixed(1)} km` : null].filter(Boolean).join(', ')}</p>
+        </div>
+        <Price amount={num(l.price)} pct={pct} size="font-display text-title-sm font-extrabold" className="justify-end text-right" />
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        {l.nabl ? <Badge tone="brand"><ShieldCheck className="size-3" />NABL</Badge> : null}
+        <Badge tone="ink">
+          <Star className="size-3 fill-current text-caution-500" />
+          {num(l.rating) > 0 ? `${num(l.rating).toFixed(1)}${l.reviews ? ` (${l.reviews.toLocaleString('en-IN')})` : ''}` : 'New'}
+        </Badge>
+        <Badge tone="ink">Report in {reportTime(l.reportHours)}</Badge>
+        {l.homeCollection ? (
+          pin && !collects ? <Badge tone="caution">Lab visit only at {pin}</Badge> : <Badge tone="vital"><Home className="size-3" />Home collection</Badge>
+        ) : (
+          <Badge tone="ink">Lab visit only</Badge>
+        )}
+      </div>
+      {l.code === labCode ? <p className="mt-2 flex items-center gap-1 text-caption font-semibold text-brand-700"><Check className="size-3.5" />Selected</p> : null}
+    </Tile>
+    )
+  }
   const cta =
     step < 5 ? (
       <Button size="lg" className="w-full shadow-cta" disabled={!valid[step]} onClick={() => go(step + 1)}>
@@ -463,7 +529,7 @@ export function BookTestsScreen() {
         {step === 1 ? (
           <Section
             title="Choose a lab"
-            description={`Labs ${labs.data?.local && place.city ? `in ${place.city} ` : ''}offering ${codes.length > 1 ? 'all these tests' : 'this test'}.${pin ? ` Home collection shown for ${pin}.` : ''}`}
+            description={`Labs ${localLabs.length && place.city && labs.data?.inCity ? `in ${place.city} ` : ''}offering ${codes.length > 1 ? 'all these tests' : 'this test'}.${pin ? ` Home collection shown for ${pin}.` : ''}`}
             action={
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sort labs">
                 {(
@@ -490,49 +556,38 @@ export function BookTestsScreen() {
               <div className="grid gap-3 md:grid-cols-2">{[0, 1].map((i) => <div key={i} className="h-[150px] animate-pulse rounded-tile bg-ink-50" />)}</div>
             ) : sortedLabs.length ? (
               <>
-              {!labs.data.local && place.city ? (
-                <p className="mb-3 flex items-start gap-2 rounded-tile bg-caution-50 p-3 text-body-sm text-caution-700" role="status">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-                  No partner lab in {place.city} offers {codes.length > 1 ? 'all these tests' : 'this test'} yet. These labs are in other cities.
-                </p>
+              {!localLabs.length && place.city ? (
+                <div className="mb-3 flex items-start gap-2.5 rounded-tile bg-caution-50 p-4 text-caution-700" role="status">
+                  <Building2 className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  <div>
+                    <p className="text-body-sm font-bold">No partner lab in {place.city} offers {codes.length > 1 ? 'all these tests' : 'this test'} yet</p>
+                    <p className="text-body-sm">The labs below are in other cities, so only a lab visit there is possible. Change the address if the test is for someone elsewhere.</p>
+                  </div>
+                </div>
               ) : null}
-              <div className="grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="Lab">
-                {sortedLabs.map((l) => {
-                  const collects = labs.data!.home.has(l.code)
-                  return (
-                    <Tile
-                      key={l.code}
-                      selected={l.code === labCode}
-                      onClick={() => {
-                        if (l.code !== labCode) setLabCode(l.code)
-                        go(2, true)
-                      }}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="font-display text-body font-bold text-ink-900">{l.name}</p>
-                          <p className="text-caption text-ink-500">{[l.locality, l.city, l.distanceKm !== null ? `${num(l.distanceKm).toFixed(1)} km` : null].filter(Boolean).join(', ')}</p>
-                        </div>
-                        <Price amount={num(l.price)} pct={pct} size="font-display text-title-sm font-extrabold" className="justify-end text-right" />
-                      </div>
-                      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                        {l.nabl ? <Badge tone="brand"><ShieldCheck className="size-3" />NABL</Badge> : null}
-                        <Badge tone="ink">
-                          <Star className="size-3 fill-current text-caution-500" />
-                          {num(l.rating) > 0 ? `${num(l.rating).toFixed(1)}${l.reviews ? ` (${l.reviews.toLocaleString('en-IN')})` : ''}` : 'New'}
-                        </Badge>
-                        <Badge tone="ink">Report in {reportTime(l.reportHours)}</Badge>
-                        {l.homeCollection ? (
-                          pin && !collects ? <Badge tone="caution">Lab visit only at {pin}</Badge> : <Badge tone="vital"><Home className="size-3" />Home collection</Badge>
-                        ) : (
-                          <Badge tone="ink">Lab visit only</Badge>
-                        )}
-                      </div>
-                      {l.code === labCode ? <p className="mt-2 flex items-center gap-1 text-caption font-semibold text-brand-700"><Check className="size-3.5" />Selected</p> : null}
-                    </Tile>
-                  )
-                })}
-              </div>
+              {localLabs.length ? (
+                <div className="grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="Lab">
+                  {localLabs.map(labTile)}
+                </div>
+              ) : null}
+              {otherLabs.length ? (
+                <div className={localLabs.length ? 'mt-4' : undefined}>
+                  {localLabs.length ? (
+                    <button type="button" aria-expanded={otherOpen} onClick={() => setShowOther((v) => !v)} className="flex w-full items-center justify-between gap-3 rounded-tile bg-white px-4 py-3 text-left shadow-tile ring-1 ring-ink-100 ring-inset transition-colors hover:bg-ink-50/50 focus-visible:outline-2 focus-visible:outline-brand-600">
+                      <span className="min-w-0">
+                        <span className="block text-body-sm font-bold text-ink-900">Labs in other cities ({otherLabs.length})</span>
+                        <span className="block text-caption text-ink-500">Lab visit only{place.city ? `, not near ${place.city}` : ''}</span>
+                      </span>
+                      {otherOpen ? <ChevronDown className="size-4 shrink-0 text-ink-300" aria-hidden /> : <ChevronRight className="size-4 shrink-0 text-ink-300" aria-hidden />}
+                    </button>
+                  ) : null}
+                  {otherOpen ? (
+                    <div className={cn('grid gap-3 md:grid-cols-2', localLabs.length && 'mt-3')} role="radiogroup" aria-label="Labs in other cities">
+                      {otherLabs.map(labTile)}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               </>
             ) : (
               <EmptyState icon={<Building2 />} title="No partner lab offers this yet" body={codes.length > 1 ? 'No single lab offers all these tests. Try booking them separately.' : 'No partner lab offers this test yet.'} action={<Button asChild variant="secondary"><Link href="/my/lab-tests/search">Change tests</Link></Button>} />
@@ -591,6 +646,7 @@ export function BookTestsScreen() {
 
         {step === 3 ? (
           <Section title="Pick a slot" description={home ? 'Home collection · one-hour windows' : 'Lab visit · one-hour windows'}>
+            {visitNotice}
             {(tests.data ?? []).some(needsFasting) ? (
               <div className="mb-5 flex items-start gap-2.5 rounded-tile bg-caution-50 p-4 text-caution-700">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -680,6 +736,7 @@ export function BookTestsScreen() {
         {step === 5 ? (
           <>
             <Section title="Review your booking">
+              {visitNotice}
               <dl className="grid gap-x-6 gap-y-3 text-body-sm sm:grid-cols-2">
                 <ReviewItem label="Tests" value={(tests.data ?? []).map((t) => t.name).join(', ')} onEdit={() => go(0)} />
                 <ReviewItem label="Lab" value={lab?.name ?? '—'} onEdit={() => go(1)} />
@@ -690,7 +747,7 @@ export function BookTestsScreen() {
             </Section>
             <Section title="Payment" description="Choose how you’d like to pay.">
               <div className="grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="Payment">
-                <PayTile on={pay === 'online' && onlinePayments} disabled={!onlinePayments} onClick={() => { setPay('online'); setPayError(null) }} icon={CreditCard} title="Pay online" body={onlinePayments ? 'UPI, cards, net banking or wallets, through Razorpay.' : 'Online payment isn’t available right now.'} />
+                <PayTile on={pay === 'online' && onlinePayments} disabled={!onlinePayments} onClick={() => { setPay('online'); setPayError(null) }} icon={CreditCard} title="Pay online" body={onlinePayments ? 'UPI, cards, net banking or wallets, through Cashfree.' : 'Online payment isn’t available right now.'} />
                 <PayTile
                   on={pay === 'cash'}
                   disabled={!cashAllowed}

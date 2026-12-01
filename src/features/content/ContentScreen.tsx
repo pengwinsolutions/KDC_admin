@@ -13,6 +13,7 @@ import { act, fire } from '@/lib/task'
 import { LIVE } from '@/lib/api/config'
 import { deleteContent, listArticles, listBanners, listFaqs, saveArticle, saveBanner, saveFaq, setContentStatus, type ArticleInput, type BannerInput, type FaqInput } from '@/services/content.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { Article, Banner, Faq, PublishStatus } from '@/types'
 
 const STATUS = opts(['draft', 'published', 'archived'])
@@ -29,7 +30,9 @@ export function ContentScreen() {
   const [signal, reload] = useReloader()
   const [tab, setTab] = useState('banners')
 
-  const statusActions = (collection: Collection, row: { id: string; status: PublishStatus }, title: string): RowAction[] => [
+  // Every content change is content.edit's.
+  const canEdit = can('content.edit')
+  const statusActions = (collection: Collection, row: { id: string; status: PublishStatus }, title: string): RowAction[] => !canEdit ? [] : [
     ...(row.status !== 'published' ? [{ label: 'Publish', icon: Send, onSelect: () => fire(() => setContentStatus(collection, row.id, 'published'), 'Published', reload) }] : []),
     ...(row.status === 'published' ? [{ label: 'Unpublish', icon: Eye, onSelect: () => fire(() => setContentStatus(collection, row.id, 'draft'), 'Moved to draft', reload) }] : []),
     ...(row.status !== 'archived' ? [{ label: 'Archive', icon: Archive, onSelect: () => fire(() => setContentStatus(collection, row.id, 'archived'), 'Archived', reload) }] : []),
@@ -108,16 +111,16 @@ export function ContentScreen() {
 
   return (
     <>
-      <PageHeader title="Content management" description="What patients see in the app: banners, articles and FAQs." actions={<Button onClick={add}><Plus />{addLabel}</Button>} />
+      <PageHeader title="Content management" description="What patients see in the app: banners, articles and FAQs." actions={canEdit ? <Button onClick={add}><Plus />{addLabel}</Button> : undefined} />
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="banners">Banners</TabsTrigger>
           <TabsTrigger value="articles">Articles</TabsTrigger>
           <TabsTrigger value="faqs">FAQs</TabsTrigger>
         </TabsList>
-        <TabsContent value="banners"><DataTable fetcher={listBanners} columns={bannerColumns} rowKey={(r) => r.id} filters={[statusFilter, { key: 'placement', label: 'Placements', options: PLACEMENTS }]} searchPlaceholder="Search banners" onRowClick={bannerForm} actions={(r) => [{ label: 'Edit', icon: Pencil, onSelect: () => bannerForm(r) }, ...statusActions('banners', r, r.title)]} reloadSignal={signal} exportName="kdc-banners" emptyTitle="No banners" /></TabsContent>
-        <TabsContent value="articles"><DataTable fetcher={listArticles} columns={articleColumns} rowKey={(r) => r.id} filters={[statusFilter, { key: 'category', label: 'Categories', options: CATEGORIES }]} searchPlaceholder="Search articles" onRowClick={articleForm} actions={(r) => [{ label: 'Edit', icon: Pencil, onSelect: () => articleForm(r) }, ...statusActions('articles', r, r.title)]} reloadSignal={signal} defaultSort={{ key: 'updatedAt', dir: 'desc' }} exportName="kdc-articles" emptyTitle="No articles" /></TabsContent>
-        <TabsContent value="faqs"><DataTable fetcher={listFaqs} columns={faqColumns} rowKey={(r) => r.id} filters={[statusFilter, { key: 'topic', label: 'Topics', options: TOPICS }]} searchPlaceholder="Search FAQs" onRowClick={faqForm} actions={(r) => [{ label: 'Edit', icon: Pencil, onSelect: () => faqForm(r) }, ...statusActions('faqs', r, r.question)]} reloadSignal={signal} exportName="kdc-faqs" emptyTitle="No FAQs" /></TabsContent>
+        <TabsContent value="banners"><DataTable fetcher={listBanners} columns={bannerColumns} rowKey={(r) => r.id} filters={[statusFilter, { key: 'placement', label: 'Placements', options: PLACEMENTS }]} searchPlaceholder="Search banners" onRowClick={canEdit ? bannerForm : undefined} actions={(r) => [...(canEdit ? [{ label: 'Edit', icon: Pencil, onSelect: () => bannerForm(r) }] : []), ...statusActions('banners', r, r.title)]} reloadSignal={signal} exportName="kdc-banners" emptyTitle="No banners" /></TabsContent>
+        <TabsContent value="articles"><DataTable fetcher={listArticles} columns={articleColumns} rowKey={(r) => r.id} filters={[statusFilter, { key: 'category', label: 'Categories', options: CATEGORIES }]} searchPlaceholder="Search articles" onRowClick={canEdit ? articleForm : undefined} actions={(r) => [...(canEdit ? [{ label: 'Edit', icon: Pencil, onSelect: () => articleForm(r) }] : []), ...statusActions('articles', r, r.title)]} reloadSignal={signal} defaultSort={{ key: 'updatedAt', dir: 'desc' }} exportName="kdc-articles" emptyTitle="No articles" /></TabsContent>
+        <TabsContent value="faqs"><DataTable fetcher={listFaqs} columns={faqColumns} rowKey={(r) => r.id} filters={[statusFilter, { key: 'topic', label: 'Topics', options: TOPICS }]} searchPlaceholder="Search FAQs" onRowClick={canEdit ? faqForm : undefined} actions={(r) => [...(canEdit ? [{ label: 'Edit', icon: Pencil, onSelect: () => faqForm(r) }] : []), ...statusActions('faqs', r, r.question)]} reloadSignal={signal} exportName="kdc-faqs" emptyTitle="No FAQs" /></TabsContent>
       </Tabs>
     </>
   )

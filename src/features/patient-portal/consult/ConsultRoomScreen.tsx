@@ -2,14 +2,14 @@
 /**
  * The waiting room and the call, in the browser. As in the app (screens/consultation.tsx,
  * call/LiveCall.tsx): entering marks the patient present (POST /patient/consultations/:code/join)
- * and returns LiveKit credentials; the session is polled for the doctor joining, starting and
+ * and returns the call credentials (LiveKit or VideoSDK, by `media.provider`); the session is polled for the doctor joining, starting and
  * ending. Before connecting, a device check: camera preview, microphone level, device pickers.
  * In the call: mute, camera, devices, reconnecting, connection lost (rejoin), call ended → feedback.
  * Without credentials (calls not set up on the server) the room says so and still follows the session.
  */
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ConnectionQuality,
   DisconnectReason,
@@ -30,9 +30,14 @@ import { ErrorState } from '@/components/data/primitives'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { cn } from '@/lib/utils'
 import { Avatar, Badge, CardSkeleton, PageHeader, Section } from '../ui/premium'
-import { getConsultAppointment, getSession, joinSession, leaveSession, photoSrc, reportConnection, type ConsultAppointment, type JoinResult, type SessionView } from '@/services/portal/patient-consult'
+import { getConsultAppointment, getSession, joinSession, leaveSession, photoSrc, reportConnection, type ConsultAppointment, type JoinResult, type MediaCredentials, type SessionView } from '@/services/portal/patient-consult'
+import { useSessionStore } from '@/store/session.store'
+// Types only: the SDK itself is loaded on demand in the browser (useVideoSdkCall).
+import type { Meeting as VsMeeting, Participant as VsParticipant, Stream as VsStream } from '@videosdk.live/js-sdk'
 import { MODE, clock, freeCancelUntil, modeOf, useCareRules, useLoad } from './shared'
 import { NotFound, canEnterRoom, phaseNote, phaseOf, statusHeadline } from './appointment-ui'
+import { useCallTile } from './consult-call-tile'
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 
 type CallMode = 'video' | 'audio'
 interface Devices {
@@ -120,6 +125,7 @@ export function ConsultRoomScreen({ code }: { code: string }) {
   if (!a) return <CardSkeleton rows={6} />
   const detail = `/my/appointments/${encodeURIComponent(code)}`
   // Check the appointment before entering: the server would refuse, and the room would poll in vain.
+  if (a.awaitingNotes) return <Closed a={a} title="This consultation has ended" body="Your doctor is preparing the prescription. We’ll notify you as soon as it’s ready." />
   if (a.status === 'completed') return <Closed a={a} title="This consultation has ended" body="Your prescription and notes are on the appointment page." action={a.canGiveFeedback ? { href: `${detail}/complete`, label: 'Rate this consultation' } : undefined} />
   if (a.status === 'cancelled') return <Closed a={a} title="This appointment was cancelled" body="There’s no consultation to join. You can book a new time with the doctor." action={a.doctor ? { href: `/my/doctors/${encodeURIComponent(a.doctor.code)}`, label: 'Book again' } : undefined} />
   if (a.status === 'no_show') return <Closed a={a} title="This consultation was missed" body="Nobody joined the waiting room in time, so it was marked as missed." action={{ href: '/my/help', label: 'Contact support' }} />
@@ -143,6 +149,7 @@ function Room_({ a }: { a: ConsultAppointment }) {
   const [session, setSession] = useSession(a.code, null, Boolean(join?.r))
   const [inCall, setInCall] = useState(false)
   const [devices, setDevices] = useState<Devices>({ camera: '', mic: '', speaker: '' })
+  const patientName = useSessionStore((s) => s.session?.name) || 'Patient'
 
   // Enter the waiting room (and again for a fresh token after a lost connection).
   useEffect(() => {
@@ -176,7 +183,9 @@ function Room_({ a }: { a: ConsultAppointment }) {
   }, [a.code, detail, router])
 
   const isOver = ended(session)
-  const media = join?.r?.media ?? null
+  // The browser joins LiveKit and VideoSDK calls; any other provider counts as calls not set up.
+  const offered = join?.r?.media ?? null
+  const media = offered && (offered.provider === 'livekit' || offered.provider === 'videosdk') ? offered : null
 
   if (inCall && media && !isOver) {
     return (
@@ -184,8 +193,8 @@ function Room_({ a }: { a: ConsultAppointment }) {
         key={attempt}
         a={a}
         mode={mode}
-        url={media.url}
-        token={media.token}
+        media={media}
+        name={patientName}
         devices={devices}
         session={session}
         onLeave={leave}
@@ -396,11 +405,52 @@ function PreJoin({ mode, devices, setDevices, onJoin }: { mode: CallMode; device
 
 type Link_ = 'connecting' | 'connected' | 'reconnecting' | 'lost'
 
-function LiveCall({ a, mode, url, token, devices, session, onLeave, onRejoin }: { a: ConsultAppointment; mode: CallMode; url: string; token: string; devices: Devices; session: SessionView | null; onLeave: () => void; onRejoin: () => void }) {
+/** The call's media elements, owned by the screen; the engine attaches its tracks to them. */
+interface CallRefs {
+  remoteVideo: React.RefObject<HTMLVideoElement | null>
+  localVideo: React.RefObject<HTMLVideoElement | null>
+  audioBox: React.RefObject<HTMLDivElement | null>
+}
+
+/** What the call screen needs from a media provider (LiveKit or VideoSDK): state and controls. */
+interface CallEngine {
+  link: Link_
+  error: string | null
+  doctorHere: boolean
+  doctorCam: boolean
+  mic: boolean
+  cam: boolean
+  /** The network is limiting the call. */
+  weak: boolean
+  /** The browser blocked autoplay: a tap starts the doctor's audio. */
+  needsAudio: boolean
+  connectedAt: number | null
+  devList: { cams: MediaDeviceInfo[]; mics: MediaDeviceInfo[] }
+  toggleMic: () => Promise<void>
+  toggleCam: () => Promise<void>
+  switchDevice: (kind: MediaDeviceKind, id: string) => void
+  startAudio: () => void
+}
+
+interface EngineParams {
+  enabled: boolean
+  code: string
+  mode: CallMode
+  media: MediaCredentials
+  name: string
+  devices: Devices
+  refs: CallRefs
+}
+
+const listDevices = async () => {
+  const all = await navigator.mediaDevices.enumerateDevices()
+  return { cams: all.filter((d) => d.kind === 'videoinput'), mics: all.filter((d) => d.kind === 'audioinput') }
+}
+
+/** The call on LiveKit. */
+function useLiveKitCall({ enabled, code, mode, media, devices, refs }: EngineParams): CallEngine {
+  const { url, token } = media
   const roomRef = useRef<Room | null>(null)
-  const remoteVideo = useRef<HTMLVideoElement>(null)
-  const localVideo = useRef<HTMLVideoElement>(null)
-  const audioBox = useRef<HTMLDivElement>(null)
   const [link, setLink] = useState<Link_>('connecting')
   const [error, setError] = useState<string | null>(null)
   const [doctorHere, setDoctorHere] = useState(false)
@@ -409,12 +459,12 @@ function LiveCall({ a, mode, url, token, devices, session, onLeave, onRejoin }: 
   const [cam, setCam] = useState(mode === 'video')
   const [quality, setQuality] = useState<ConnectionQuality>(ConnectionQuality.Unknown)
   const [needsAudio, setNeedsAudio] = useState(false)
-  const [online, setOnline] = useState(true)
   const [connectedAt, setConnectedAt] = useState<number | null>(null)
-  const [showDevices, setShowDevices] = useState(false)
-  const [devList, setDevList] = useState<{ cams: MediaDeviceInfo[]; mics: MediaDeviceInfo[] }>({ cams: [], mics: [] })
+  const [devList, setDevList] = useState<CallEngine['devList']>({ cams: [], mics: [] })
 
   useEffect(() => {
+    if (!enabled) return
+    const { remoteVideo, localVideo, audioBox } = refs
     const room = new Room({ adaptiveStream: true, dynacast: true, audioOutput: devices.speaker ? { deviceId: devices.speaker } : undefined })
     roomRef.current = room
     let live = true
@@ -452,12 +502,12 @@ function LiveCall({ a, mode, url, token, devices, session, onLeave, onRejoin }: 
       .on(RoomEvent.Reconnecting, () => setLink('reconnecting'))
       .on(RoomEvent.Reconnected, () => {
         setLink('connected')
-        void reportConnection(a.code, 'reconnected').catch(() => undefined)
+        void reportConnection(code, 'reconnected').catch(() => undefined)
       })
       .on(RoomEvent.Disconnected, (reason) => {
         if (reason === DisconnectReason.CLIENT_INITIATED || !live) return
         setLink('lost')
-        void reportConnection(a.code, 'dropped').catch(() => undefined)
+        void reportConnection(code, 'dropped').catch(() => undefined)
       })
       .on(RoomEvent.ConnectionQualityChanged, (q, p) => {
         if (p.isLocal) setQuality(q)
@@ -478,8 +528,8 @@ function LiveCall({ a, mode, url, token, devices, session, onLeave, onRejoin }: 
         refreshRemote()
         room.remoteParticipants.forEach((p) => p.trackPublications.forEach((pub) => pub.track && attachRemote(pub.track as RemoteTrack)))
         setNeedsAudio(!room.canPlaybackAudio)
-        const all = await navigator.mediaDevices.enumerateDevices()
-        if (live) setDevList({ cams: all.filter((d) => d.kind === 'videoinput'), mics: all.filter((d) => d.kind === 'audioinput') })
+        const list = await listDevices()
+        if (live) setDevList(list)
       } catch (e) {
         if (!live) return
         setError(errorText(e))
@@ -492,7 +542,275 @@ function LiveCall({ a, mode, url, token, devices, session, onLeave, onRejoin }: 
       void room.disconnect()
       roomRef.current = null
     }
-  }, [a.code, url, token, mode, devices.mic, devices.camera, devices.speaker])
+  }, [enabled, code, url, token, mode, devices.mic, devices.camera, devices.speaker, refs])
+
+  return {
+    link,
+    error,
+    doctorHere,
+    doctorCam,
+    mic,
+    cam,
+    weak: quality === ConnectionQuality.Poor || quality === ConnectionQuality.Lost,
+    needsAudio,
+    connectedAt,
+    devList,
+    toggleMic: async () => {
+      const r = roomRef.current
+      if (!r) return
+      await r.localParticipant.setMicrophoneEnabled(!mic).catch(() => undefined)
+      setMic(r.localParticipant.isMicrophoneEnabled)
+    },
+    toggleCam: async () => {
+      const r = roomRef.current
+      if (!r) return
+      await r.localParticipant.setCameraEnabled(!cam).catch(() => undefined)
+      setCam(r.localParticipant.isCameraEnabled)
+    },
+    switchDevice: (kind, id) => void roomRef.current?.switchActiveDevice(kind, id).catch(() => undefined),
+    startAudio: () => void roomRef.current?.startAudio().then(() => setNeedsAudio(false)),
+  }
+}
+
+
+/**
+ * The call on VideoSDK (js-sdk, loaded on demand in the browser). meetingId = the server's roomId;
+ * the camera starts on only for a video consultation (VideoSDK tokens can't stop an audio
+ * consultation from publishing video, so the browser must not).
+ */
+function useVideoSdkCall({ enabled, code, mode, media, name, devices, refs }: EngineParams): CallEngine {
+  const { roomId, token, participantId } = media
+  const meetingRef = useRef<VsMeeting | null>(null)
+  const [link, setLink] = useState<Link_>('connecting')
+  const [error, setError] = useState<string | null>(null)
+  const [doctorHere, setDoctorHere] = useState(false)
+  const [doctorCam, setDoctorCam] = useState(false)
+  const [mic, setMic] = useState(true)
+  const [cam, setCam] = useState(mode === 'video')
+  const [weak, setWeak] = useState(false)
+  const [needsAudio, setNeedsAudio] = useState(false)
+  const [connectedAt, setConnectedAt] = useState<number | null>(null)
+  const [devList, setDevList] = useState<CallEngine['devList']>({ cams: [], mics: [] })
+
+  useEffect(() => {
+    if (!enabled) return
+    const { remoteVideo, localVideo, audioBox } = refs
+    let live = true
+    let leaving = false
+    let dropped = false
+    let joined = false
+    let meeting: VsMeeting | null = null
+    const remoteCams = new Set<string>()
+    const audios = new Map<string, HTMLAudioElement>()
+
+    const reportDrop = () => {
+      if (leaving || dropped) return
+      dropped = true
+      void reportConnection(code, 'dropped').catch(() => undefined)
+    }
+    const playAudio = (el: HTMLAudioElement) => el.play().then(() => setNeedsAudio(false), () => setNeedsAudio(true))
+    const refreshRemote = () => {
+      if (!meeting) return
+      setDoctorHere([...meeting.participants.values()].some((p) => !p.local))
+      setDoctorCam(remoteCams.size > 0)
+    }
+    const watchRemote = (p: VsParticipant) => {
+      const onEnabled = (stream: VsStream) => {
+        if (stream.kind === 'video') {
+          remoteCams.add(p.id)
+          if (remoteVideo.current) remoteVideo.current.srcObject = new MediaStream([stream.track])
+        } else if (stream.kind === 'audio' && audioBox.current) {
+          const el = audios.get(p.id) ?? document.createElement('audio')
+          el.autoplay = true
+          el.srcObject = new MediaStream([stream.track])
+          if (devices.speaker && 'setSinkId' in el) void (el as HTMLAudioElement & { setSinkId: (id: string) => Promise<void> }).setSinkId(devices.speaker).catch(() => undefined)
+          if (!audios.has(p.id)) {
+            audios.set(p.id, el)
+            audioBox.current.appendChild(el)
+          }
+          void playAudio(el)
+        }
+        refreshRemote()
+      }
+      const onDisabled = (stream: VsStream) => {
+        if (stream.kind === 'video') {
+          remoteCams.delete(p.id)
+          if (remoteVideo.current && remoteCams.size === 0) remoteVideo.current.srcObject = null
+        } else if (stream.kind === 'audio') {
+          audios.get(p.id)?.remove()
+          audios.delete(p.id)
+        }
+        refreshRemote()
+      }
+      p.on('stream-enabled', onEnabled)
+      p.on('stream-disabled', onDisabled)
+      p.streams.forEach((s) => onEnabled(s))
+    }
+    const watchLocal = (p: VsParticipant) => {
+      p.on('stream-enabled', (stream: VsStream) => {
+        if (stream.kind === 'video') {
+          setCam(true)
+          if (localVideo.current) localVideo.current.srcObject = new MediaStream([stream.track])
+        } else if (stream.kind === 'audio') setMic(true)
+      })
+      p.on('stream-disabled', (stream: VsStream) => {
+        if (stream.kind === 'video') {
+          setCam(false)
+          if (localVideo.current) localVideo.current.srcObject = null
+        } else if (stream.kind === 'audio') setMic(false)
+      })
+    }
+
+    ;(async () => {
+      try {
+        const { VideoSDK } = await import('@videosdk.live/js-sdk')
+        if (!live) return
+        VideoSDK.config(token)
+        const customMicrophoneAudioTrack = devices.mic ? await VideoSDK.createMicrophoneAudioTrack({ microphoneId: devices.mic }) : undefined
+        const customCameraVideoTrack = mode === 'video' && devices.camera ? await VideoSDK.createCameraVideoTrack({ cameraId: devices.camera }) : undefined
+        if (!live) {
+          customMicrophoneAudioTrack?.getTracks().forEach((t) => t.stop())
+          customCameraVideoTrack?.getTracks().forEach((t) => t.stop())
+          return
+        }
+        meeting = VideoSDK.initMeeting({
+          meetingId: roomId,
+          participantId,
+          name,
+          micEnabled: true,
+          webcamEnabled: mode === 'video',
+          customMicrophoneAudioTrack,
+          customCameraVideoTrack,
+        })
+        meetingRef.current = meeting
+        const m = meeting
+        watchLocal(m.localParticipant)
+        m.on('meeting-joined', () => {
+          joined = true
+          if (!live) return
+          setLink('connected')
+          setConnectedAt((t) => t ?? Date.now())
+          m.participants.forEach((p) => !p.local && watchRemote(p))
+          refreshRemote()
+          void listDevices().then((list) => live && setDevList(list), () => undefined)
+        })
+        m.on('participant-joined', (p: VsParticipant) => {
+          watchRemote(p)
+          refreshRemote()
+        })
+        m.on('participant-left', (p: VsParticipant) => {
+          remoteCams.delete(p.id)
+          audios.get(p.id)?.remove()
+          audios.delete(p.id)
+          refreshRemote()
+        })
+        m.on('meeting-state-changed', ({ state }: { state: string }) => {
+          if (!live || leaving) return
+          if (state === 'RECONNECTING') {
+            setLink('reconnecting')
+            reportDrop()
+          } else if (state === 'CONNECTED') {
+            setLink('connected')
+            if (dropped) {
+              dropped = false
+              void reportConnection(code, 'reconnected').catch(() => undefined)
+            }
+          } else if (state === 'FAILED' || state === 'DISCONNECTED') {
+            setLink('lost')
+            reportDrop()
+          }
+        })
+        m.on('meeting-left', () => {
+          if (!live || leaving) return
+          setLink('lost')
+          reportDrop()
+        })
+        m.on('quality-limitation', ({ state }: { state: string }) => setWeak(state === 'detected'))
+        // An error before joining (bad token, room closed) ends the attempt; later ones are transient.
+        m.on('error', ({ message }: { code: number; message: string }) => {
+          if (!live || joined) return
+          setError(message)
+          setLink('lost')
+        })
+        await m.join()
+      } catch (e) {
+        if (!live) return
+        setError(errorText(e))
+        setLink('lost')
+      }
+    })()
+
+    return () => {
+      live = false
+      leaving = true
+      if (meeting) void Promise.resolve().then(() => meeting?.leave()).catch(() => undefined)
+      audios.forEach((el) => el.remove())
+      meetingRef.current = null
+    }
+  }, [enabled, code, roomId, token, participantId, name, mode, devices.mic, devices.camera, devices.speaker, refs])
+
+  return {
+    link,
+    error,
+    doctorHere,
+    doctorCam,
+    mic,
+    cam,
+    weak,
+    needsAudio,
+    connectedAt,
+    devList,
+    toggleMic: async () => {
+      const m = meetingRef.current
+      if (!m) return
+      await (mic ? m.muteMic() : m.unmuteMic()).then(() => setMic(!mic), () => undefined)
+    },
+    toggleCam: async () => {
+      const m = meetingRef.current
+      if (!m || mode !== 'video') return
+      await (cam ? m.disableWebcam() : m.enableWebcam()).then(() => setCam(!cam), () => undefined)
+    },
+    switchDevice: (kind, id) => {
+      const m = meetingRef.current
+      if (!m) return
+      if (kind === 'videoinput') void m.changeWebcam(id).catch(() => undefined)
+      else if (kind === 'audioinput') void m.changeMic(id).catch(() => undefined)
+    },
+    startAudio: () => {
+      const els = [...(refs.audioBox.current?.querySelectorAll('audio') ?? [])]
+      void Promise.all(els.map((el) => el.play())).then(() => setNeedsAudio(false), () => undefined)
+    },
+  }
+}
+
+function LiveCall({ a, mode, media, name, devices, session, onLeave, onRejoin }: { a: ConsultAppointment; mode: CallMode; media: MediaCredentials; name: string; devices: Devices; session: SessionView | null; onLeave: () => void; onRejoin: () => void }) {
+  const remoteVideo = useRef<HTMLVideoElement>(null)
+  const localVideo = useRef<HTMLVideoElement>(null)
+  const audioBox = useRef<HTMLDivElement>(null)
+  const refs = useMemo<CallRefs>(() => ({ remoteVideo, localVideo, audioBox }), [])
+  const videoSdk = media.provider === 'videosdk'
+  const params = { code: a.code, mode, media, name, devices, refs }
+  const lk = useLiveKitCall({ ...params, enabled: !videoSdk })
+  const vs = useVideoSdkCall({ ...params, enabled: videoSdk })
+  const { link, error, doctorHere, doctorCam, mic, cam, weak: limited, needsAudio, connectedAt, devList, toggleMic, toggleCam, switchDevice, startAudio } = videoSdk ? vs : lk
+  const [online, setOnline] = useState(true)
+  const [showDevices, setShowDevices] = useState(false)
+  // Leaving by accident (the red button, closing or reloading the tab) asks first: the consultation keeps running.
+  const [confirmLeave, setConfirmLeave] = useState(false)
+  // Your video full-size and the doctor in the small tile (a click on the tile swaps back).
+  const [swapped, setSwapped] = useState(false)
+  const swap = useCallback(() => setSwapped((v) => !v), [])
+  const { containerRef, headerRef, controlsRef, dragging, tileProps } = useCallTile({ onTap: swap })
+
+  useEffect(() => {
+    const stay = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      // Older browsers still need returnValue set to ask.
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', stay)
+    return () => window.removeEventListener('beforeunload', stay)
+  }, [])
 
   useEffect(() => {
     const on = () => setOnline(true)
@@ -505,25 +823,29 @@ function LiveCall({ a, mode, url, token, devices, session, onLeave, onRejoin }: 
     }
   }, [])
 
-  const toggleMic = async () => {
-    const r = roomRef.current
-    if (!r) return
-    await r.localParticipant.setMicrophoneEnabled(!mic).catch(() => undefined)
-    setMic(r.localParticipant.isMicrophoneEnabled)
-  }
-  const toggleCam = async () => {
-    const r = roomRef.current
-    if (!r) return
-    await r.localParticipant.setCameraEnabled(!cam).catch(() => undefined)
-    setCam(r.localParticipant.isCameraEnabled)
-  }
-  const switchDevice = (kind: MediaDeviceKind, id: string) => void roomRef.current?.switchActiveDevice(kind, id).catch(() => undefined)
-
   const startedAt = session?.startedAt ? Date.parse(session.startedAt) : null
   const seconds = useElapsed(doctorHere ? (startedAt ?? connectedAt) : null)
-  const weak = quality === ConnectionQuality.Poor || quality === ConnectionQuality.Lost || !online
+  const weak = limited || !online
   const doctorName = a.doctor?.name ?? 'the doctor'
   const status = !online || link === 'reconnecting' ? 'Reconnecting…' : link === 'connecting' ? 'Connecting…' : doctorHere ? null : `Waiting for ${doctorName} to join`
+  const leaveDialog = (
+    <Dialog open={confirmLeave} onOpenChange={setConfirmLeave}>
+      <DialogContent title="Leave the call?" description="The consultation keeps running. You can rejoin from Home or your appointment until the doctor ends it.">
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => setConfirmLeave(false)}>Stay</Button>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              setConfirmLeave(false)
+              onLeave()
+            }}
+          >
+            Leave call
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
 
   if (link === 'lost') {
     return (
@@ -536,15 +858,16 @@ function LiveCall({ a, mode, url, token, devices, session, onLeave, onRejoin }: 
         <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-body-sm font-semibold"><AlertTriangle className="size-4 text-caution-400" aria-hidden />{online ? 'Weak network detected' : 'You’re offline'}</p>
         <div className="mt-8 flex w-full max-w-sm flex-col gap-2">
           <Button size="lg" className="shadow-cta" disabled={!online} onClick={onRejoin}>{mode === 'video' ? 'Rejoin consultation' : 'Call again'}</Button>
-          <Button size="lg" variant="destructive" onClick={onLeave}>Leave call</Button>
+          <Button size="lg" variant="destructive" onClick={() => setConfirmLeave(true)}>Leave call</Button>
         </div>
         {mode === 'video' ? <p className="mt-4 text-caption text-white/45">If this keeps happening, switch to an audio consultation.</p> : null}
+        {leaveDialog}
       </div>
     )
   }
 
   const header = (
-    <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 bg-gradient-to-b from-black/70 to-transparent p-5">
+    <div ref={headerRef} className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 bg-gradient-to-b from-black/70 to-transparent p-5">
       <div className="min-w-0">
         <p className="truncate font-display text-title-sm font-bold">{doctorName}</p>
         <p className="truncate text-body-sm text-white/75">{a.doctor?.specialty}</p>
@@ -560,18 +883,22 @@ function LiveCall({ a, mode, url, token, devices, session, onLeave, onRejoin }: 
     </div>
   )
 
+  const tileClass = cn(
+    'absolute z-10 h-36 w-28 cursor-grab touch-none overflow-hidden rounded-2xl border border-white/20 bg-ink-900 shadow-lift select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:h-44 sm:w-32',
+    dragging ? 'cursor-grabbing' : 'transition-[left,top] duration-200 ease-out',
+  )
   const ctl = 'grid size-14 place-items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-white [&_svg]:size-6'
   const controls = (
-    <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-3 bg-gradient-to-t from-black/75 to-transparent p-5">
-      {status && (doctorCam || mode === 'audio') ? <span className="rounded-full bg-black/55 px-3 py-1.5 text-body-sm font-semibold" aria-live="polite">{status}</span> : null}
-      {needsAudio ? <Button variant="secondary" onClick={() => void roomRef.current?.startAudio().then(() => setNeedsAudio(false))}><Volume2 />Tap to hear the doctor</Button> : null}
+    <div ref={controlsRef} className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-3 bg-gradient-to-t from-black/75 to-transparent p-5">
+      {status && (doctorCam || mode === 'audio' || swapped) ? <span className="rounded-full bg-black/55 px-3 py-1.5 text-body-sm font-semibold" aria-live="polite">{status}</span> : null}
+      {needsAudio ? <Button variant="secondary" onClick={startAudio}><Volume2 />Tap to hear the doctor</Button> : null}
       <div className="flex items-center gap-3 rounded-full bg-white/10 p-2.5 ring-1 ring-white/15 backdrop-blur">
         <button type="button" onClick={toggleMic} aria-pressed={!mic} aria-label={mic ? 'Mute' : 'Unmute'} className={cn(ctl, mic ? 'bg-white/15 hover:bg-white/25' : 'bg-white text-ink-900')}>{mic ? <Mic /> : <MicOff />}</button>
         {mode === 'video' ? (
           <button type="button" onClick={toggleCam} aria-pressed={!cam} aria-label={cam ? 'Turn camera off' : 'Turn camera on'} className={cn(ctl, cam ? 'bg-white/15 hover:bg-white/25' : 'bg-white text-ink-900')}>{cam ? <Video /> : <VideoOff />}</button>
         ) : null}
         <button type="button" onClick={() => setShowDevices((v) => !v)} aria-expanded={showDevices} aria-label="Devices" className={cn(ctl, 'bg-white/15 hover:bg-white/25')}><Settings2 /></button>
-        <button type="button" onClick={onLeave} aria-label="Leave call" className={cn(ctl, 'bg-critical-600 hover:bg-critical-700')}><PhoneOff /></button>
+        <button type="button" onClick={() => setConfirmLeave(true)} aria-label="Leave call" className={cn(ctl, 'bg-critical-600 hover:bg-critical-700')}><PhoneOff /></button>
       </div>
       {showDevices ? (
         <div className="grid w-full max-w-md gap-2 rounded-tile bg-white p-3 text-ink-900 shadow-lift sm:grid-cols-2">
@@ -583,22 +910,39 @@ function LiveCall({ a, mode, url, token, devices, session, onLeave, onRejoin }: 
   )
 
   return (
-    <div className={cn('relative min-h-[calc(100dvh-140px)] overflow-hidden rounded-card text-white shadow-lift', mode === 'video' ? 'bg-black' : 'bg-gradient-to-br from-brand-900 to-brand-700')}>
+    <div ref={containerRef} className={cn('relative min-h-[calc(100dvh-140px)] overflow-hidden rounded-card text-white shadow-lift', mode === 'video' ? 'bg-black' : 'bg-gradient-to-br from-brand-900 to-brand-700')}>
       <div ref={audioBox} className="hidden" />
       {mode === 'video' ? (
         <>
-          <video ref={remoteVideo} autoPlay playsInline className={cn('absolute inset-0 size-full object-cover', !doctorCam && 'invisible')} />
-          {!doctorCam ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-ink-900 px-6 text-center">
-              <Avatar name={doctorName} src={photoSrc(a.doctor?.photoUrl)} size={120} />
-              <p className="mt-5 text-body-lg text-white/80" aria-live="polite">{status ?? `${doctorName}’s camera is off`}</p>
-              {link !== 'connected' ? <Loader2 className="mt-3 size-5 animate-spin text-white/60" aria-hidden /> : null}
-            </div>
-          ) : null}
-          <div className="absolute top-24 right-4 z-10 h-36 w-28 overflow-hidden rounded-2xl border border-white/20 bg-ink-900 shadow-lift sm:h-44 sm:w-32">
-            <video ref={localVideo} autoPlay playsInline muted className={cn('size-full -scale-x-100 object-cover', !cam && 'invisible')} />
-            {!cam ? <div className="absolute inset-0 grid place-items-center"><VideoOff className="size-5 text-white/60" aria-hidden /></div> : null}
-            <span className="absolute bottom-1.5 left-2 text-micro font-semibold">You</span>
+          {/* Both views stay mounted (the tracks are attached to these elements); a swap only moves them. */}
+          <div className={swapped ? tileClass : 'absolute inset-0'} {...(swapped ? { ...tileProps, 'aria-label': `${doctorName} in the small view. Activate to show ${doctorName} full screen, or drag to move.` } : {})}>
+            <video ref={remoteVideo} autoPlay playsInline className={cn('absolute inset-0 size-full object-cover', !doctorCam && 'invisible')} />
+            {!doctorCam ? (
+              swapped ? (
+                <div className="absolute inset-0 grid place-items-center bg-ink-900"><Avatar name={doctorName} src={photoSrc(a.doctor?.photoUrl)} size={52} /></div>
+              ) : (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-ink-900 px-6 text-center">
+                  <Avatar name={doctorName} src={photoSrc(a.doctor?.photoUrl)} size={120} />
+                  <p className="mt-5 text-body-lg text-white/80" aria-live="polite">{status ?? `${doctorName}’s camera is off`}</p>
+                  {link !== 'connected' ? <Loader2 className="mt-3 size-5 animate-spin text-white/60" aria-hidden /> : null}
+                </div>
+              )
+            ) : null}
+            {swapped ? <span className="absolute inset-x-2 bottom-1.5 truncate text-micro font-semibold [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">{doctorName}</span> : null}
+          </div>
+          <div className={swapped ? 'absolute inset-0' : tileClass} {...(swapped ? {} : { ...tileProps, 'aria-label': 'Your video in the small view. Activate to show your video full screen, or drag to move.' })}>
+            <video ref={localVideo} autoPlay playsInline muted className={cn('absolute inset-0 size-full -scale-x-100 object-cover', !cam && 'invisible')} />
+            {!cam ? (
+              swapped ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-ink-900 px-6 text-center">
+                  <Avatar name={name} size={120} />
+                  <p className="mt-5 text-body-lg text-white/80">Your camera is off</p>
+                </div>
+              ) : (
+                <div className="absolute inset-0 grid place-items-center"><VideoOff className="size-5 text-white/60" aria-hidden /></div>
+              )
+            ) : null}
+            {swapped ? null : <span className="absolute bottom-1.5 left-2 text-micro font-semibold [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]">You</span>}
           </div>
         </>
       ) : (
@@ -611,6 +955,7 @@ function LiveCall({ a, mode, url, token, devices, session, onLeave, onRejoin }: 
       {header}
       {controls}
       {mode === 'video' && link === 'reconnecting' ? <div className="absolute inset-0 z-[5] grid place-items-center bg-black/40"><Badge tone="caution">Reconnecting…</Badge></div> : null}
+      {leaveDialog}
     </div>
   )
 }

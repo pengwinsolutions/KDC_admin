@@ -247,6 +247,7 @@ export interface UploadRules {
 interface PublicConfig {
   app?: { supportPhone?: string | null; supportEmail?: string | null }
   uploads?: { maxFileSizeMb?: number; allowedTypes?: string[] }
+  features?: Record<string, boolean>
 }
 /** Used until /config/public answers (the server's defaults). */
 export const DEFAULT_UPLOADS: UploadRules = { maxMb: 10, types: ['image/jpeg', 'image/png', 'image/heic', 'application/pdf'] }
@@ -261,6 +262,14 @@ const getPublicConfig = () =>
 export const getUploadRules = async (): Promise<UploadRules> => {
   const u = (await getPublicConfig().catch(() => ({}) as PublicConfig)).uploads
   return { maxMb: u?.maxFileSizeMb ?? DEFAULT_UPLOADS.maxMb, types: u?.allowedTypes?.length ? u.allowedTypes : DEFAULT_UPLOADS.types }
+}
+/**
+ * The admin's feature switches (Settings → Features), as the app reads them: a feature is on
+ * unless it, or a parent (`pharmacy` for `pharmacy.x`), is switched off. All on if the config can't load.
+ */
+export const getPatientFeatures = async (): Promise<(key: string) => boolean> => {
+  const f = (await getPublicConfig().catch(() => ({}) as PublicConfig)).features ?? {}
+  return (key) => key.split('.').every((_, i, parts) => f[parts.slice(0, i + 1).join('.')] !== false)
 }
 export const getSupportContacts = async () => {
   const a = (await getPublicConfig()).app
@@ -300,6 +309,8 @@ export interface LabBookingView {
   status: string
   stage: string
   method: 'home_collection' | 'lab_visit' | string
+  /** Past its window without the collection starting (operations reschedule it). */
+  missed?: boolean
   lab: { name: string; locality?: string | null } | null
   slot: { date: string; window: string; startsAt: string } | null
   people: { name: string; tests: { name: string }[] }[]

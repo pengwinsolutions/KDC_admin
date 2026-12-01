@@ -15,6 +15,7 @@ import { opts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { cancelMember, extendMember, getMembershipStats, listMembers, setAutoRenew } from '@/services/membership.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { Member } from '@/types'
 
 const filters: FilterDef[] = [
@@ -56,11 +57,15 @@ export function MembershipScreen() {
     confirmAction({ title: `Cancel ${m.name}’s subscription?`, description: 'Subscriber pricing stops immediately.', confirmLabel: 'Cancel subscription', destructive: true, reason: { label: 'Reason', options: opts(['not_using_benefits', 'switched_provider', 'price', 'requested_by_subscriber']) }, onConfirm: async (reason) => { await act(() => cancelMember(m.id, reason.replace(/_/g, ' ')), 'Subscription cancelled'); refresh() } })
   const toggleRenew = (m: Member) => fire(() => setAutoRenew(m.id, !m.autoRenew), `Auto-renew ${m.autoRenew ? 'off' : 'on'}`, refresh)
 
+  // Extend, auto-renew and cancel are membership.edit's.
+  const canEdit = can('membership.edit')
   const actions = (m: Member): RowAction[] => [
     { label: 'View subscriber', icon: Eye, onSelect: () => setSelected(m) },
-    { label: 'Extend', icon: CalendarPlus, onSelect: () => extend(m) },
-    { label: m.autoRenew ? 'Turn off auto-renew' : 'Turn on auto-renew', icon: RefreshCw, onSelect: () => toggleRenew(m) },
-    ...(m.status === 'active' || m.status === 'expiring' ? [{ label: 'Cancel subscription', icon: Ban, destructive: true, onSelect: () => cancel(m) }] : []),
+    ...(canEdit ? [
+      { label: 'Extend', icon: CalendarPlus, onSelect: () => extend(m) },
+      { label: m.autoRenew ? 'Turn off auto-renew' : 'Turn on auto-renew', icon: RefreshCw, onSelect: () => toggleRenew(m) },
+    ] : []),
+    ...(canEdit && (m.status === 'active' || m.status === 'expiring') ? [{ label: 'Cancel subscription', icon: Ban, destructive: true, onSelect: () => cancel(m) }] : []),
   ]
 
   const s = stats.data
@@ -85,11 +90,11 @@ export function MembershipScreen() {
       </div>
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
         {selected ? (
-          <SheetContent title={selected.name} description={selected.id} badge={<StatusBadge status={selected.status} />} footer={<>
+          <SheetContent title={selected.name} description={selected.id} badge={<StatusBadge status={selected.status} />} footer={canEdit ? <>
             <Button variant="secondary" onClick={() => toggleRenew(selected)}><RefreshCw />{selected.autoRenew ? 'Turn off auto-renew' : 'Turn on auto-renew'}</Button>
             {selected.status === 'active' || selected.status === 'expiring' ? <Button variant="destructive-soft" onClick={() => cancel(selected)}><Ban />Cancel</Button> : null}
             <Button onClick={() => extend(selected)}><CalendarPlus />Extend</Button>
-          </>}>
+          </> : undefined}>
             <KV items={[['Plan', selected.planName], ['Subscriber rate', `${selected.discount}%`], ['Price paid', rupee(selected.pricePaid)], ['Mobile', selected.mobile], ['City', selected.city], ['Since', date(selected.startedAt)], ['Renews', date(selected.renewsAt)], ['Auto-renew', selected.autoRenew ? 'On' : 'Off']]} />
             {selected.cancelReason ? <p className="mt-3 rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-600">Cancelled: {selected.cancelReason}</p> : null}
             <SectionTitle>Savings to date</SectionTitle>

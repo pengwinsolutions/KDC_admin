@@ -13,7 +13,8 @@ import { activeHref, visibleNav } from './nav'
 export function SidebarNav({ collapsed, onNavigate, dark }: { collapsed?: boolean; onNavigate?: () => void; dark?: boolean }) {
   const pathname = usePathname()
   const version = useAppStore((s) => s.dataVersion)
-  const fetchCounts = useCallback(() => getNavCounts(), [])
+  // Shared with the other bar and reused across page changes; refetched when data changes (version).
+  const fetchCounts = useCallback(() => getNavCounts(version), [version])
   const { data: counts } = useResource(fetchCounts, `${pathname}:${version}`)
   const active = activeHref(pathname)
   return (

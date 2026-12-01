@@ -11,6 +11,7 @@ import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
 import { effectiveRate, getPlans, updatePlan, updatePlanConfig, type PlanInput } from '@/services/membership.service'
 import { openForm } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { BenefitArea, Plan, PlanConfig } from '@/types'
 
 const AREAS: { area: BenefitArea; label: string; detail: string; icon: typeof Stethoscope; sample: number; sampleLabel: string }[] = [
@@ -68,7 +69,7 @@ export function PlansScreen() {
               <span className="text-body-sm text-ink-600">Subscriber discount</span>
               <span className="tnum font-display text-title-md text-gold-700" data-testid="plan-discount">{p.discount}%</span>
             </div>
-            <Button variant="secondary" className="mt-4 w-full" onClick={() => edit(p)} aria-label={`Edit ${p.name} plan`}><Pencil />Edit plan</Button>
+            {can('membership.edit') ? <Button variant="secondary" className="mt-4 w-full" onClick={() => edit(p)} aria-label={`Edit ${p.name} plan`}><Pencil />Edit plan</Button> : null}
           </article>
         ))}
       </div>
@@ -121,7 +122,7 @@ function ConfigEditor({ config, plans, onSaved }: { config: PlanConfig; plans: P
             <p className="mt-1 text-caption text-ink-400">Shown wherever the subscriber rate is explained.</p>
           </div>
         </div>
-        <div className="mt-4 flex justify-end gap-2">
+        {can('membership.edit') ? <div className="mt-4 flex justify-end gap-2">
           <Button variant="secondary" disabled={!dirty || busy} onClick={() => setDraft(config)}><RotateCcw />Discard</Button>
           <Button
             disabled={!dirty || busy}
@@ -133,7 +134,7 @@ function ConfigEditor({ config, plans, onSaved }: { config: PlanConfig; plans: P
             <Save />
             {busy ? 'Saving…' : 'Save discounts'}
           </Button>
-        </div>
+        </div> : null}
       </Panel>
       <Panel title="What subscribers pay" description="Each plan's rate, capped by the category discount above">
         <div className="scrollbar-thin overflow-x-auto">

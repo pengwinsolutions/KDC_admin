@@ -21,6 +21,7 @@ import { getDatabaseStatus, testDatabase, type DatabaseStatus } from '@/services
 import { cn } from '@/lib/utils'
 import { useAppStore } from '@/store/app.store'
 import { confirmAction, openForm, type FormField } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { AuditEntry, Integration, SystemSettings } from '@/types'
 import { PharmacyMoneyPanel } from '../pharmacy-finance/PharmacyMoneyPanel'
 import { FeatureFlagsPanel } from './FeatureFlagsPanel'
@@ -121,7 +122,7 @@ interface CardDef {
 }
 
 const INTEGRATION_CARDS: (CardDef & { category: Integration['category'] })[] = [
-  { id: 'payments', category: 'payments', title: 'Payments', description: 'Razorpay and Cashfree: online payments for consultations, medicines, lab tests and subscriptions.', icon: CreditCard, tint: 'from-blue-500 to-indigo-600' },
+  { id: 'payments', category: 'payments', title: 'Payments', description: 'Cashfree: online payments for consultations, medicines, lab tests and subscriptions.', icon: CreditCard, tint: 'from-blue-500 to-indigo-600' },
   { id: 'video', category: 'video', title: 'Video and audio calls', description: 'LiveKit and VideoSDK.live: the media server for consultations.', icon: Video, tint: 'from-violet-500 to-purple-600' },
   { id: 'push', category: 'push', title: 'Push notifications', description: 'Firebase Cloud Messaging: alerts on patients’, doctors’ and agents’ phones.', icon: Smartphone, tint: 'from-amber-400 to-orange-500' },
   { id: 'sms', category: 'sms', title: 'SMS', description: 'MSG91: sign-in codes and text alerts with DLT templates.', icon: MessageSquare, tint: 'from-cyan-500 to-sky-600' },
@@ -179,7 +180,8 @@ export function SettingsScreen() {
   const platformCards: CardDef[] = [
     { id: 'database', title: 'Database', description: 'The MySQL database the server runs on: status and connection test.', icon: Database, tint: 'from-sky-500 to-blue-700' },
     { id: 'features', title: 'Features', description: 'Switch app features on or off for patients, doctors and agents.', icon: ToggleRight, tint: 'from-lime-500 to-green-600' },
-    { id: 'audit', title: 'Audit log', description: 'Who changed what, and when.', icon: ScrollText, tint: 'from-ink-500 to-ink-700', wide: true },
+    // GET /admin/audit-logs is audit_logs.view's, not settings.view's.
+    ...(can('audit_logs.view') ? [{ id: 'audit', title: 'Audit log', description: 'Who changed what, and when.', icon: ScrollText, tint: 'from-ink-500 to-ink-700', wide: true }] : []),
     ...(!LIVE ? [{ id: 'demo', title: 'Demo data', description: 'This build has no backend. Data lives in this browser.', icon: FlaskRound, tint: 'from-caution-400 to-caution-600' }] : []),
   ]
   const every = [...configCards, ...INTEGRATION_CARDS, ...platformCards]
@@ -268,7 +270,7 @@ export function SettingsScreen() {
             title={<span className="flex items-center gap-2.5"><IconBadge icon={current.icon} tint={current.tint} />{current.title}</span>}
             description={current.description}
             className={current.wide ? 'max-w-[960px]' : 'max-w-[720px]'}
-            footer={section && data ? <Button onClick={() => edit(section, data)}><Pencil />Edit {section.title.toLowerCase()}</Button> : undefined}
+            footer={section && data && can('settings.edit') ? <Button onClick={() => edit(section, data)}><Pencil />Edit {section.title.toLowerCase()}</Button> : undefined}
           >
             {section ? (
               data ? <KV items={section.rows(data)} /> : <Skeleton className="h-40" />

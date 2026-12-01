@@ -65,7 +65,7 @@ export interface OrderRow {
 export const addressText = (a: Address | null) => (a ? [a.line, a.area, [a.city, a.pincode].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '')
 
 /** An admin order row with the Wave 2 fields (SLA, attempts, declines…); read them with `opsOf`. */
-export type AdminPharmacyOrder = PharmacyOrder & { ops: OrderOps; paymentMethod: string | null; deliverySlot: string | null }
+export type AdminPharmacyOrder = PharmacyOrder & { ops: OrderOps; paymentMethod: string | null; paymentStatus: string | null; paidVia: string | null; deliverySlot: string | null }
 
 /** The Wave 2 fields of an order from the live server (null from the demo, or a row without them). */
 export const opsOf = (o: PharmacyOrder): OrderOps | null => (o as Partial<AdminPharmacyOrder>).ops ?? null
@@ -92,20 +92,22 @@ export const toOrder = (o: OrderRow): AdminPharmacyOrder => ({
   cancelReason: o.cancellation?.reason ?? undefined,
   ops: toOps(o),
   paymentMethod: (o as { paymentMethod?: string | null }).paymentMethod ?? null,
+  paymentStatus: (o as { paymentStatus?: string | null }).paymentStatus ?? null,
+  paidVia: (o as { paidVia?: string | null }).paidVia ?? null,
   deliverySlot: (o as { deliverySlot?: string | null }).deliverySlot ?? null,
 })
 
-/** GET /admin/pharmacy/orders (`filters.queue`: handed_back | late, sent as it is). */
+/** GET /admin/pharmacy/orders (`filters.queue`: handed_back | late | delivery_failed, sent as it is; unassigned → ?unassigned=true). */
 export function listOrders(params: ListParams): Promise<Paged<PharmacyOrder>> {
   return pagedList(params, async (p) =>
-    mapPage(await api.get<Paged<OrderRow>>('/admin/pharmacy/orders', listQuery(p, { sort: { id: null, patientName: null, itemCount: null, status: null } })), toOrder),
+    mapPage(await api.get<Paged<OrderRow>>('/admin/pharmacy/orders', listQuery(p, { sort: { id: null, patientName: null, itemCount: null, status: null }, filters: { queue: (v) => (v === 'unassigned' ? { unassigned: 'true' } : { queue: v }) } })), toOrder),
   )
 }
 
 /** GET /admin/pharmacy/orders/stats */
-export async function getPharmacyStats(): Promise<{ active: number; rxPending: number; delivered: number; partners: number; handedBack: number; late: number }> {
-  const s = await api.get<{ activeOrders: number; prescriptionsToVerify: number; delivered: number; activePartners: number; handedBack?: number; late?: number }>('/admin/pharmacy/orders/stats')
-  return { active: s.activeOrders, rxPending: s.prescriptionsToVerify, delivered: s.delivered, partners: s.activePartners, handedBack: Number(s.handedBack ?? 0), late: Number(s.late ?? 0) }
+export async function getPharmacyStats(): Promise<{ active: number; rxPending: number; delivered: number; partners: number; handedBack: number; late: number; unassigned: number }> {
+  const s = await api.get<{ activeOrders: number; prescriptionsToVerify: number; delivered: number; activePartners: number; handedBack?: number; late?: number; unassigned?: number }>('/admin/pharmacy/orders/stats')
+  return { active: s.activeOrders, rxPending: s.prescriptionsToVerify, delivered: s.delivered, partners: s.activePartners, handedBack: Number(s.handedBack ?? 0), late: Number(s.late ?? 0), unassigned: Number(s.unassigned ?? 0) }
 }
 
 /* ---------------------------------------------------------------- Wave 2 (live only) */
@@ -128,9 +130,11 @@ export const orderProofFile = (id: string, fileId: number) => api.file(`/admin/p
  * packed → out_for_delivery → delivered. The server needs more than the panel's
  * button sends at two steps, and says so (422): confirming an order with no
  * partner pharmacy needs the pharmacy, and going out for delivery needs the
- * rider's name and mobile. The demo made up a rider; this never does.
+ * rider's name and mobile, and delivering needs the patient's 4-digit delivery code
+ * (`otp`; wrong 422 errors.otp, the 5th wrong code locks it until it is reset).
+ * The demo made up a rider; this never does.
  */
-export async function advanceOrder(id: string, details: { pharmacyCode?: string; riderName?: string; riderMobile?: string } = {}): Promise<PharmacyOrder> {
+export async function advanceOrder(id: string, details: { pharmacyCode?: string; riderName?: string; riderMobile?: string; otp?: string } = {}): Promise<PharmacyOrder> {
   return toOrder(await api.post<OrderRow>(`/admin/pharmacy/orders/${encodeURIComponent(id)}/advance`, details))
 }
 

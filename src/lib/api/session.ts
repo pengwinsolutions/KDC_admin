@@ -207,6 +207,27 @@ export function refreshAccess(kind: AccountKind = current()): Promise<string | n
 
 const restoring: Partial<Record<AccountKind, boolean>> = {}
 
+const SIGNED_OUT_KEY = 'kdc-signed-out-reason'
+
+function rememberSignedOutReason(message: string) {
+  try {
+    sessionStorage.setItem(SIGNED_OUT_KEY, message)
+  } catch {
+    // storage blocked: the sign-in page just shows no reason
+  }
+}
+
+/** Why this tab was signed out by the server on restore (e.g. "This pharmacy is not active…"), once; null if it wasn't. For the sign-in page. */
+export function takeSignedOutReason(): string | null {
+  try {
+    const m = sessionStorage.getItem(SIGNED_OUT_KEY)
+    if (m !== null) sessionStorage.removeItem(SIGNED_OUT_KEY)
+    return m
+  } catch {
+    return null
+  }
+}
+
 /** On page load: restore the current portal's session from its cookie, if there is one. */
 export async function restoreSession(kind: AccountKind = current()): Promise<void> {
   const store = useSessionStore.getState()
@@ -230,7 +251,13 @@ export async function restoreSession(kind: AccountKind = current()): Promise<voi
       try {
         store.signIn(await profile(token, kind), token)
         return
-      } catch {
+      } catch (e) {
+        // The account may no longer use this portal (say, a deactivated pharmacy): end the session so its cookies
+        // clear (otherwise /login sends the visitor straight back here, in a loop) and keep the server's reason for the sign-in page.
+        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+          rememberSignedOutReason(e.message)
+          await session(kind, 'logout', undefined, token).catch(() => undefined)
+        }
         // fall through: treated as signed out
       }
     }

@@ -1,41 +1,47 @@
 'use client'
 /**
- * The portal's home (the app's home.tsx): greeting and how to consult, what's coming up
+ * The portal's home (the app's home.tsx): a consultation running right now (Rejoin), greeting and
+ * how to consult, lab tests and medicines (as the admin's feature switches allow), what's coming up
  * (next appointment, sample collection, medicine order) with one-tap actions, quick actions,
  * KDC+ Plus (savings for a member, the offer otherwise), the latest prescription and
  * recent records.
  */
 import Link from 'next/link'
 import { useState } from 'react'
-import { ArrowUpRight, Bell, Building2, CalendarClock, ChevronRight, Clock, FileText, FileUp, FlaskConical, Home, MapPin, Package, Phone, Pill, ShieldCheck, Sparkles, Stethoscope, Truck, Video } from 'lucide-react'
+import { Activity, ArrowUpRight, Bell, Building2, CalendarClock, ChevronRight, Clock, FileText, FileUp, FlaskConical, Home, MapPin, Package, Phone, Pill, ShieldCheck, Sparkles, Stethoscope, Truck, Upload, Video } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useResource } from '@/hooks/useResource'
 import { date, dayMonth, time } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api/http'
 import { getMe, pharmacyName, type AppointmentView, type OrderView, type PrescriptionView } from '@/services/portal/patient'
-import { getMembership, listActiveLabBookings, type TimelineRow } from '@/services/portal/patient-account'
+import { getMembership, getPatientFeatures, listActiveLabBookings, type TimelineRow } from '@/services/portal/patient-account'
+import { deliveryWindow, isDelayed } from '@/services/portal/patient-pharmacy'
 import { useSessionStore } from '@/store/session.store'
 import { Badge, PageHero, Section, Tile, rupees } from './ui/premium'
 import { greeting, modeLabel, portalHref, relationLabel, useUnreadCount } from './common'
+import { callLive } from './consult/appointment-ui'
 
 const MODES = [
   { id: 'video', label: 'Video', sub: 'Face to face', icon: Video, tag: 'Popular' },
   { id: 'audio', label: 'Audio', sub: 'Voice call', icon: Phone },
   { id: 'clinic', label: 'In-person', sub: 'Visit clinic', icon: Building2 },
 ]
-const QUICK = [
+// Lab tests and medicines have their own cards above, so the shortcuts are what's left (as in the app).
+const QUICK: { label: string; sub: string; icon: typeof Stethoscope; href: string; tint: string; feature?: string }[] = [
   { label: 'Book a doctor', sub: 'Verified doctors', icon: Stethoscope, href: '/my/doctors', tint: 'bg-brand-50 text-brand-600' },
-  { label: 'Lab tests', sub: 'Home collection', icon: FlaskConical, href: '/my/lab-tests', tint: 'bg-vital-50 text-vital-600' },
-  { label: 'Pharmacy', sub: 'Medicines delivered today', icon: Pill, href: '/my/pharmacy', tint: 'bg-caution-50 text-caution-600' },
   { label: 'Upload a record', sub: 'Reports, prescriptions, scans', icon: FileUp, href: '/my/records?tab=documents&upload=1', tint: 'bg-ink-50 text-ink-600' },
+  { label: 'Lab reports', sub: 'Your results', icon: Activity, href: '/my/reports', tint: 'bg-vital-50 text-vital-600', feature: 'diagnostics' },
+  { label: 'Upload Rx', sub: 'Order from it', icon: Upload, href: '/my/pharmacy/prescription', tint: 'bg-caution-50 text-caution-600', feature: 'pharmacy' },
 ]
 const TL_ICON = { consultation: Video, followup: CalendarClock, prescription: FileText, report: FlaskConical, lab: FlaskConical, pharmacy: Pill } as const
 
 // Small pages only: the home needs the next one or the latest few, never whole lists.
 const rowsOf = <T,>(r: { rows: T[] } | T[] | null | undefined): T[] => (Array.isArray(r) ? r : (r?.rows ?? []))
-/** Soonest first; unpaid holds aren't appointments yet. */
-const fetchUpcoming = async () => rowsOf(await api.get<{ rows: AppointmentView[] }>('/patient/appointments', { scope: 'upcoming', limit: 5 })).filter((a) => a.status !== 'pending_payment')
+/** `awaitingNotes`: the call ended and the doctor is writing the notes (over for the patient). */
+type HomeAppointment = AppointmentView & { awaitingNotes?: boolean }
+/** Soonest first; unpaid holds aren't appointments yet, and a visit whose call ended isn't coming up. */
+const fetchUpcoming = async () => rowsOf(await api.get<{ rows: HomeAppointment[] }>('/patient/appointments', { scope: 'upcoming', limit: 5 })).filter((a) => a.status !== 'pending_payment' && !a.awaitingNotes)
 /** Orders on their way (the server's `active` scope), newest first; unpaid holds left out. */
 const fetchActiveOrders = async () => rowsOf(await api.get<{ rows: OrderView[] }>('/patient/pharmacy/orders', { scope: 'active', limit: 5 })).filter((o) => o.status !== 'pending_payment')
 /** The server lists the latest issued first. */
@@ -52,7 +58,7 @@ const fetchRecent = async () => {
 }
 
 /** Joinable from 10 minutes before until it ends (the waiting room opens on the appointment page). */
-const joinable = (a: AppointmentView, now: number) => a.mode !== 'clinic' && (['waiting', 'in_progress'].includes(a.status) || (Date.parse(a.startsAt) - now < 10 * 60_000 && Date.parse(a.endsAt) > now))
+const joinable = (a: HomeAppointment, now: number) => a.mode !== 'clinic' && (['waiting', 'in_progress'].includes(a.status) || (Date.parse(a.startsAt) - now < 10 * 60_000 && Date.parse(a.endsAt) > now))
 
 export function PatientOverviewScreen() {
   const name = useSessionStore((s) => s.session?.name)
@@ -64,13 +70,42 @@ export function PatientOverviewScreen() {
   const rx = useResource(fetchLatestRx)
   const unread = useUnreadCount()
   const recent = useResource(fetchRecent)
+  const features = useResource(getPatientFeatures)
+  // Until the switches load, everything shows (the server's default).
+  const on = (key: string) => features.data?.(key) ?? true
+  const labOn = on('diagnostics')
+  const pharmacyOn = on('pharmacy')
+  const quick = QUICK.filter((q) => !q.feature || on(q.feature))
+  // A consultation the doctor is running right now: rejoin it from the top of Home.
+  const liveCall = upcoming.data?.find((a) => callLive(a) && a.mode !== 'clinic') ?? null
   const [now] = useState(() => Date.now())
   const next = [...(upcoming.data ?? [])].filter((a) => Date.parse(a.endsAt) > now - 30 * 60_000).sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0] ?? null
-  const nextLab = [...(labs.data ?? [])].sort((a, b) => (a.slot?.startsAt ?? '').localeCompare(b.slot?.startsAt ?? ''))[0] ?? null
+  // Bookings still ahead come first; one whose window passed says so rather than "Booking confirmed".
+  const nextLab = [...(labs.data ?? [])].sort((a, b) => Number(Boolean(a.missed)) - Number(Boolean(b.missed)) || (a.slot?.startsAt ?? '').localeCompare(b.slot?.startsAt ?? ''))[0] ?? null
   const nextOrder = orders.data?.[0] ?? null
+  // As on Medicine orders: an order past its delivery window says so.
+  const orderLate = nextOrder ? isDelayed(nextOrder, new Date(now)) : false
 
   return (
     <div className="space-y-6">
+      {liveCall ? (
+        <Link
+          href={`/my/appointments/${encodeURIComponent(liveCall.code)}/call`}
+          aria-label={`Rejoin your consultation with ${liveCall.doctor?.name ?? 'your doctor'}`}
+          className="flex items-center gap-4 rounded-card bg-vital-600 p-4 text-white shadow-card transition-colors hover:bg-vital-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vital-600 sm:p-5"
+        >
+          <span className="grid size-12 shrink-0 place-items-center rounded-[14px] bg-white/20">{liveCall.mode === 'audio' ? <Phone className="size-6" aria-hidden /> : <Video className="size-6" aria-hidden />}</span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5 text-caption font-bold tracking-[.08em] text-white/85 uppercase">
+              <span className="size-2 animate-pulse rounded-full bg-white" aria-hidden />
+              Consultation in progress
+            </span>
+            <span className="mt-0.5 block truncate font-display text-title-sm font-bold">{liveCall.doctor?.name ?? 'Your doctor'} is on the call</span>
+          </span>
+          <span className="shrink-0 rounded-full bg-white px-4 py-2 text-body-sm font-bold text-vital-700 shadow-tile">Rejoin</span>
+        </Link>
+      ) : null}
+
       <PageHero
         eyebrow={greeting()}
         title={first ? `Hello, ${first}` : 'Welcome to KDC+'}
@@ -94,8 +129,33 @@ export function PatientOverviewScreen() {
         </div>
       </PageHero>
 
+      {labOn || pharmacyOn ? (
+        <section aria-labelledby="home-tests-medicines">
+          <h2 id="home-tests-medicines" className="font-display text-title-sm font-bold text-ink-900">Tests & medicines</h2>
+          <p className="mt-0.5 text-body-sm text-ink-500">Lab tests at home and medicines to your door.</p>
+          <div className={cn('mt-3 grid gap-4', labOn && pharmacyOn && 'sm:grid-cols-2')}>
+            {labOn ? (
+              <ServiceCard href="/my/lab-tests" icon={FlaskConical} title="Book a lab test" body="Home sample collection, reports online" cta="Book now" className="from-vital-600 to-vital-700" ctaClass="text-vital-700" />
+            ) : null}
+            {pharmacyOn ? (
+              <ServiceCard href="/my/pharmacy" icon={Pill} title="Order medicines" body="Delivered to your door from trusted pharmacies" cta="Order now" className="from-brand-600 to-brand-800" ctaClass="text-brand-700" />
+            ) : null}
+          </div>
+          {pharmacyOn ? (
+            <Link href="/my/pharmacy/prescription" aria-label="Upload a prescription to order medicines" className="mt-3 flex items-center gap-3 rounded-card bg-white px-4 py-3 shadow-tile transition-all hover:-translate-y-0.5 hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600">
+              <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-brand-50 text-brand-600"><Upload className="size-4" aria-hidden /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-body-sm font-bold text-ink-900">Have a prescription?</span>
+                <span className="block text-caption text-ink-500">Upload it and we’ll prepare your order</span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-ink-300" aria-hidden />
+            </Link>
+          ) : null}
+        </section>
+      ) : null}
+
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {QUICK.map((q) => (
+        {quick.map((q) => (
           <Tile key={q.label} href={q.href} className="p-5">
             <span className={cn('grid size-11 place-items-center rounded-tile', q.tint)}><q.icon className="size-5" /></span>
             <p className="mt-3 font-display text-body font-bold text-ink-900">{q.label}</p>
@@ -121,7 +181,7 @@ export function PatientOverviewScreen() {
                 {next.member && next.member.relation !== 'self' ? <p className="mt-0.5 text-caption text-ink-400">For {relationLabel(next.member)}</p> : null}
                 <div className="mt-4 flex gap-2">
                   {joinable(next, now) ? (
-                    <Button asChild className="flex-1 shadow-cta"><Link href={`/my/appointments/${encodeURIComponent(next.code)}/call`}><Video />Join now</Link></Button>
+                    <Button asChild variant={callLive(next) ? 'success' : undefined} className="flex-1 shadow-cta"><Link href={`/my/appointments/${encodeURIComponent(next.code)}/call`}>{next.mode === 'audio' ? <Phone /> : <Video />}{callLive(next) ? 'Rejoin call' : 'Join now'}</Link></Button>
                   ) : next.mode === 'clinic' && next.doctor?.clinic?.address ? (
                     <Button asChild variant="secondary" className="flex-1"><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([next.doctor.clinic.name, next.doctor.clinic.address, next.doctor.clinic.city].filter(Boolean).join(', '))}`} target="_blank" rel="noreferrer"><MapPin />Directions</a></Button>
                   ) : null}
@@ -143,7 +203,7 @@ export function PatientOverviewScreen() {
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <p className="tnum flex items-center gap-1.5 text-body-sm font-semibold text-ink-700"><Clock className="size-4 text-ink-400" />{nextLab.slot ? `${dayMonth(nextLab.slot.startsAt)} · ${nextLab.slot.window}` : '—'}</p>
-                  <Badge tone="vital" dot>{nextLab.stage}</Badge>
+                  {nextLab.missed ? <Badge tone="caution" dot>{nextLab.method === 'lab_visit' ? 'Visit window passed' : 'Collection window passed'}</Badge> : <Badge tone="vital" dot>{nextLab.stage}</Badge>}
                 </div>
                 <Button asChild variant="secondary" className="mt-4 w-full"><Link href={`/my/lab-tests/bookings/${encodeURIComponent(nextLab.code)}`}>Track booking</Link></Button>
               </>
@@ -161,8 +221,8 @@ export function PatientOverviewScreen() {
                   </div>
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2">
-                  <p className="flex items-center gap-1.5 text-body-sm font-semibold text-ink-700"><Clock className="size-4 text-ink-400" />{nextOrder.deliverySlot}</p>
-                  <Badge tone="caution" dot>{nextOrder.stage}</Badge>
+                  <p className="flex items-center gap-1.5 text-body-sm font-semibold text-ink-700"><Clock className="size-4 text-ink-400" />{orderLate ? `Was due ${deliveryWindow(nextOrder.deliverySlot)}` : nextOrder.deliverySlot}</p>
+                  <Badge tone="caution" dot>{orderLate ? 'Delayed' : nextOrder.stage}</Badge>
                 </div>
                 <Button asChild variant="secondary" className="mt-4 w-full"><Link href={`/my/orders/${encodeURIComponent(nextOrder.code)}`}>Track order</Link></Button>
               </>
@@ -235,6 +295,27 @@ export function PatientOverviewScreen() {
         </aside>
       </div>
     </div>
+  )
+}
+
+/** One of the two "Tests & medicines" cards: a gradient tile with its call to action pinned to the bottom. */
+function ServiceCard({ href, icon: Icon, title, body, cta, className, ctaClass }: { href: string; icon: typeof Pill; title: string; body: string; cta: string; className: string; ctaClass: string }) {
+  return (
+    <Link
+      href={href}
+      className={cn('relative flex min-h-44 flex-col overflow-hidden rounded-card bg-gradient-to-br p-5 text-white shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600', className)}
+    >
+      <span className="pointer-events-none absolute -top-8 -right-8 size-28 rounded-full bg-white/10" aria-hidden />
+      <span className="pointer-events-none absolute -bottom-10 -left-6 size-24 rounded-full bg-white/5" aria-hidden />
+      <span className="relative grid size-11 place-items-center rounded-[13px] bg-white/20"><Icon className="size-5" aria-hidden /></span>
+      <span className="relative mt-3 font-display text-body-lg font-bold">{title}</span>
+      <span className="relative mt-1 text-body-sm text-white/80">{body}</span>
+      <span className="min-h-4 flex-1" aria-hidden />
+      <span className={cn('relative inline-flex items-center gap-1 self-start rounded-full bg-white px-3.5 py-1.5 text-caption font-bold shadow-tile', ctaClass)}>
+        {cta}
+        <ChevronRight className="size-3.5" strokeWidth={2.8} aria-hidden />
+      </span>
+    </Link>
   )
 }
 

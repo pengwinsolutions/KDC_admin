@@ -11,7 +11,7 @@ import { date, dateTime, percent, rupeeCompact, count } from '@/lib/format'
 import { getOverview } from '@/services/dashboard.service'
 import { nowIso } from '@/lib/clock'
 import { cn } from '@/lib/utils'
-import { useSessionStore } from '@/store/session.store'
+import { can, useSessionStore } from '@/store/session.store'
 
 function Delta({ value }: { value: number }) {
   const up = value >= 0
@@ -31,13 +31,17 @@ export function DashboardScreen() {
   if (error) return <Panel><ErrorState message={error} onRetry={reload} /></Panel>
   if (!data) return <DashboardSkeleton />
   const k = data.kpis
+  // Queues this admin's role can't open: no link to them, and no "0" that reads as an empty queue.
+  const seeQueue = can('verification.view')
+  const seeTickets = can('support.view')
   return (
     <>
       <Hero
         name={name}
+        showQueue={seeQueue}
         stats={[
-          { label: 'Verification queue', value: count(k.queue), href: '/doctors/verification' },
-          { label: 'Open tickets', value: count(k.openTickets), href: '/support' },
+          ...(seeQueue ? [{ label: 'Verification queue', value: count(k.queue), href: '/doctors/verification' }] : []),
+          ...(seeTickets ? [{ label: 'Open tickets', value: count(k.openTickets), href: '/support' }] : []),
           { label: 'Payouts due', value: rupeeCompact(k.payoutDue), href: '/reports' },
         ]}
       />
@@ -47,8 +51,8 @@ export function DashboardScreen() {
         <StatTile label="Active patients" value={count(k.activePatients)} hint={`${count(k.patientsTotal)} registered`} icon={Users} />
         <StatTile label="Active doctors" value={count(k.activeDoctors)} hint={`${count(k.doctorsTotal)} on the platform`} icon={Stethoscope} />
         <StatTile label="KDC+ Plus subscribers" value={count(k.members)} hint={`+${count(k.newMembers)} in 30 days · ${rupeeCompact(k.memberRevenue30)}`} icon={Crown} gold />
-        <StatTile label="Verification queue" value={count(k.queue)} hint={k.queueBreached ? `${count(k.queueBreached)} past SLA` : 'All within SLA'} icon={ClipboardCheck} />
-        <StatTile label="Open tickets" value={count(k.openTickets)} hint={`${count(k.urgentTickets)} marked urgent`} icon={Headphones} />
+        <StatTile label="Verification queue" value={seeQueue ? count(k.queue) : '—'} hint={!seeQueue ? 'Not in your role' : k.queueBreached ? `${count(k.queueBreached)} past SLA` : 'All within SLA'} icon={ClipboardCheck} />
+        <StatTile label="Open tickets" value={seeTickets ? count(k.openTickets) : '—'} hint={seeTickets ? `${count(k.urgentTickets)} marked urgent` : 'Not in your role'} icon={Headphones} />
         <StatTile label="Payouts due" value={rupeeCompact(k.payoutDue)} hint={`${count(k.payoutDueCount)} doctors`} icon={HandCoins} />
       </div>
       <TodayAndMoney series={data.series} />
@@ -61,8 +65,8 @@ export function DashboardScreen() {
           <Panel title="Top specialties" description="By appointment volume"><RankedBars data={data.topSpecialties} /></Panel>
         </div>
       </div>
-      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Panel title="Verification queue" description="Oldest first needs attention" actions={<Button variant="ghost" size="sm" asChild><Link href="/doctors/verification">View queue</Link></Button>} flush>
+      {seeQueue || seeTickets ? <div className={cn('mt-4 grid grid-cols-1 gap-4', seeQueue && seeTickets && 'xl:grid-cols-2')}>
+        {seeQueue ? <Panel title="Verification queue" description="Oldest first needs attention" actions={<Button variant="ghost" size="sm" asChild><Link href="/doctors/verification">View queue</Link></Button>} flush>
           {data.queuePreview.length ? (
             <ul className="divide-y divide-ink-50 pb-1">
               {data.queuePreview.map((a) => (
@@ -78,8 +82,8 @@ export function DashboardScreen() {
               ))}
             </ul>
           ) : <EmptyState title="Queue is clear" />}
-        </Panel>
-        <Panel title="High-priority tickets" description="Open and unresolved" actions={<Button variant="ghost" size="sm" asChild><Link href="/support">View tickets</Link></Button>} flush>
+        </Panel> : null}
+        {seeTickets ? <Panel title="High-priority tickets" description="Open and unresolved" actions={<Button variant="ghost" size="sm" asChild><Link href="/support">View tickets</Link></Button>} flush>
           {data.ticketsPreview.length ? (
             <ul className="divide-y divide-ink-50 pb-1">
               {data.ticketsPreview.map((t) => (
@@ -95,8 +99,8 @@ export function DashboardScreen() {
               ))}
             </ul>
           ) : <EmptyState title="No high-priority tickets" />}
-        </Panel>
-      </div>
+        </Panel> : null}
+      </div> : null}
     </>
   )
 }
@@ -107,7 +111,7 @@ function greeting(iso: string) {
 }
 
 /** Welcome banner: who is signed in, today, and the three numbers that usually need someone. */
-function Hero({ name, stats }: { name?: string; stats: { label: string; value: string; href: string }[] }) {
+function Hero({ name, stats, showQueue }: { name?: string; stats: { label: string; value: string; href: string }[]; showQueue: boolean }) {
   const now = nowIso()
   return (
     <section className="hero-gradient relative mb-5 overflow-hidden rounded-[24px] px-6 py-6 text-white shadow-card sm:px-8">
@@ -127,12 +131,14 @@ function Hero({ name, stats }: { name?: string; stats: { label: string; value: s
             <Button asChild className="bg-white text-brand-700 shadow-none hover:bg-white/90">
               <Link href="/reports"><BarChart3 />Open reports</Link>
             </Button>
-            <Button asChild variant="ghost" className="bg-white/10 text-white ring-1 ring-white/25 hover:bg-white/20 hover:text-white">
-              <Link href="/doctors/verification"><ClipboardCheck />Verification queue</Link>
-            </Button>
+            {showQueue ? (
+              <Button asChild variant="ghost" className="bg-white/10 text-white ring-1 ring-white/25 hover:bg-white/20 hover:text-white">
+                <Link href="/doctors/verification"><ClipboardCheck />Verification queue</Link>
+              </Button>
+            ) : null}
           </div>
         </div>
-        <div className="grid w-full grid-cols-3 gap-2.5 sm:w-auto">
+        <div className={cn('grid w-full gap-2.5 sm:w-auto', ['grid-cols-1', 'grid-cols-2', 'grid-cols-3'][stats.length - 1])}>
           {stats.map((st) => (
             <Link key={st.label} href={st.href} className="min-w-[120px] rounded-[16px] bg-white/10 px-4 py-3 ring-1 ring-white/20 backdrop-blur transition-colors hover:bg-white/20">
               <span className="tnum block font-display text-[24px] leading-8 font-extrabold">{st.value}</span>

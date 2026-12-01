@@ -15,13 +15,13 @@ import { accessDiff, permissionLabel } from '@/lib/access'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { dateTime } from '@/lib/format'
 import { act, fire } from '@/lib/task'
-import { getAdminAccess, getAdminUser, getPermissionCatalog, listRoles, resendInvite, resetAdminAccess, setAdminAccess, setAdminStatus, updateAdminUser } from '@/services/adminUsers.service'
+import { getAdminAccess, getAdminUser, getPermissionCatalog, listRoles, resetAdminAccess, setAdminAccess, setAdminStatus, updateAdminUser } from '@/services/adminUsers.service'
 import { can } from '@/store/session.store'
 import { confirmAction } from '@/store/overlay.store'
 import type { AdminAccess, AdminUser, PermissionModuleDef, Role } from '@/types'
 import { usePatientUrl } from '../patients/shared'
 import { AccessMatrix } from './AccessMatrix'
-import { AccessBadge, invitationText } from './shared'
+import { AccessBadge, disableAdmin, resendInvitation } from './shared'
 
 type Tab = 'profile' | 'access'
 const DISCARD = 'Discard your unsaved changes?'
@@ -78,7 +78,7 @@ export function AdminUserScreen({ id }: { id: string }) {
           <>
             <StatusBadge status={user.status} />
             <AccessBadge source={access.source} superAdmin={access.superAdmin} />
-            {canEdit && user.status === 'invited' ? <Button variant="secondary" size="sm" onClick={() => fire(() => resendInvite(user.id), (r) => invitationText(r, user.email))}><Send />Resend invite</Button> : null}
+            {canEdit && user.status === 'invited' ? <Button variant="secondary" size="sm" onClick={() => resendInvitation(user, res.reload)}><Send />Resend invite</Button> : null}
             {canEdit ? <StatusAction user={user} onChanged={res.reload} /> : null}
           </>
         }
@@ -105,7 +105,7 @@ function StatusAction({ user, onChanged }: { user: AdminUser; onChanged: () => v
     <Button
       variant="destructive-soft"
       size="sm"
-      onClick={() => confirmAction({ title: `Disable ${user.name}?`, description: 'They are signed out and lose access immediately.', confirmLabel: 'Disable', destructive: true, onConfirm: async () => { await act(() => setAdminStatus(user.id, 'disabled'), 'Admin disabled'); onChanged() } })}
+      onClick={() => disableAdmin(user, onChanged)}
     >
       <Power />Disable
     </Button>
@@ -191,6 +191,11 @@ function ProfileSection({ user, roles, readOnly, onDirty, onSaved }: { user: Adm
       <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
         <Panel title="Account">
           <KV items={[['Status', <StatusBadge key="s" status={user.status} />], ['Last login', dateTime(user.lastLoginAt)], ['Two-step sign-in', user.twoFactor ? 'On' : 'Off']]} />
+          {user.status === 'invited' ? (
+            <p className="mt-3 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">
+              Invitation pending: they haven’t set a password yet. They activate the account on the sign-in page with “Forgot password, or new here?” and {user.email}, which emails them a code.
+            </p>
+          ) : null}
         </Panel>
         <p className="flex gap-2 rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-500"><Info className="mt-0.5 size-3.5 shrink-0" />Every change is recorded in the audit log with your name.</p>
       </aside>

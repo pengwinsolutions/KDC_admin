@@ -16,7 +16,7 @@ import { ApiError, errorText } from '@/lib/api/errors'
 import { canCustomiseAccess, getPermissionCatalog, inviteAdminUser, listRoles } from '@/services/adminUsers.service'
 import type { PermissionModuleDef, Role } from '@/types'
 import { AccessMatrix } from './AccessMatrix'
-import { invitationText } from './shared'
+import { showInvitation } from './shared'
 
 const loadAll = () => Promise.all([listRoles(), canCustomiseAccess(), getPermissionCatalog().catch(() => [] as PermissionModuleDef[])])
 
@@ -88,7 +88,7 @@ function InviteForm({ roles, mayCustomise, catalog }: { roles: Role[]; mayCustom
     try {
       const created = await inviteAdminUser({ name: name.trim(), email: email.trim().toLowerCase(), mobile: mobile.trim(), roleId, twoFactor, ...(custom ? { permissions: [...access].sort() } : {}) })
       setDone(true)
-      toast.success(`Admin invited${custom ? ' with custom access' : ''}. ${invitationText(created.invitation, created.email)}`)
+      showInvitation(created.invitation, created.email, `Admin invited${custom ? ' with custom access' : ''}. `)
       router.push(`/admin-users/${encodeURIComponent(created.id)}${custom ? '?tab=access' : ''}`)
     } catch (e) {
       const fields: Errors = {}

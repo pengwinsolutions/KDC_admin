@@ -1,5 +1,5 @@
 import { can } from '@/store/session.store'
-import { Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Pill, Settings, ShieldAlert, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
+import { Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Pill, Settings, ShieldAlert, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
 import type { ComponentType } from 'react'
 
 export interface NavItem {
@@ -57,9 +57,11 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Finance', items: [
     { href: '/finance/transactions', label: 'Transactions', icon: CreditCard, perm: 'payments.view' },
+    { href: '/finance/refunds', label: 'Refunds', icon: RotateCcw, perm: 'payments.view' },
     { href: '/finance/commissions', label: 'Commissions', icon: Percent, perm: 'commissions.view' },
     { href: '/finance/earnings', label: 'Doctor earnings', icon: Wallet, perm: 'payouts.view' },
     { href: '/finance/payouts', label: 'Payouts', icon: HandCoins, perm: 'payouts.view' },
+    { href: '/finance/bank-accounts', label: 'Doctor bank accounts', icon: Banknote, perm: 'payouts.view' },
     // Wave 5: partner pharmacy settlements (maker-checker) and their GST registers.
     { href: '/pharmacy/settlements', label: 'Pharmacy settlements', icon: Landmark, perm: 'payouts.view' },
     { href: '/pharmacy/gst', label: 'Pharmacy GST', icon: FileSpreadsheet, perm: 'reports.view' },

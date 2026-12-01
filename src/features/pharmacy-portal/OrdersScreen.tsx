@@ -64,8 +64,9 @@ export function PharmacyOrdersScreen({ initialStatus = '', initialRx, initialSea
 
   const columns: Column<PortalOrder>[] = [
     { key: 'id', header: 'Order', cell: (o) => <span className="tnum font-medium whitespace-nowrap text-ink-700">{o.id}</span>, csv: (o) => o.id },
-    { key: 'patientName', header: 'Patient', cell: (o) => <PersonCell name={o.patientName} sub={o.address || undefined} />, csv: (o) => o.patientName },
-    { key: 'itemCount', header: 'Items', align: 'right', hideBelow: 'md', cell: (o) => count(o.itemCount), csv: (o) => o.itemCount },
+    // A table cell's max-width is ignored in auto layout: the wrapper caps it, so a long address truncates instead of pushing the actions off-screen.
+    { key: 'patientName', header: 'Patient', cell: (o) => <div className="max-w-[220px] @6xl:max-w-[280px]"><PersonCell name={o.patientName} sub={o.address || undefined} /></div>, csv: (o) => o.patientName },
+    { key: 'itemCount', header: 'Items', align: 'right', hideBelow: 'lg', cell: (o) => count(o.itemCount), csv: (o) => o.itemCount },
     { key: 'total', header: 'Total', align: 'right', sortable: true, cell: (o) => rupee(o.total), csv: (o) => o.total },
     { key: 'placedAt', header: 'Placed', sortable: true, hideBelow: 'md', cell: (o) => <span className="tnum whitespace-nowrap">{dateTime(o.placedAt)}</span>, csv: (o) => o.placedAt ?? '' },
     { key: 'rx', header: 'Rx', hideBelow: 'lg', cell: (o) => (!o.rxRequired ? <span className="text-ink-300">—</span> : <StatusBadge label={o.rxVerified ? 'Verified' : 'Verify'} tone={o.rxVerified ? 'success' : 'pending'} />), csv: (o) => (o.rxRequired ? (o.rxVerified ? 'verified' : 'to verify') : '') },

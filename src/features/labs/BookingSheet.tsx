@@ -18,6 +18,9 @@ import { RejectSampleDialog, RescheduleDialog } from './ops-dialogs'
 import { ReportDialog } from './ReportDialog'
 import { BookingStatusBadge, FieldMsg } from './shared'
 
+/** Statuses in which a recollection is still waiting for the new sample (as the patient view shows it). */
+const RECOLLECTING: string[] = ['scheduled', 'agent_assigned', 'agent_on_the_way', 'collecting']
+
 /** Which permission each server action needs (the button is hidden without it). */
 const NEEDS: Record<string, string> = { assign: 'agents.edit', reassign: 'agents.edit', reschedule: 'labs.edit', reject_sample: 'labs.edit', cancel: 'labs.edit', advance: 'labs.edit', reset_code: 'labs.edit', add_note: 'labs.edit', publish_report: 'labs.report', amend_report: 'labs.report' }
 
@@ -104,7 +107,8 @@ function Content({ code, onChanged }: { code: string; onChanged: () => void }) {
   return (
     <SheetContent title={b.code} description={`${b.patient.name} · ${b.testNames.join(', ')}`} badge={<BookingStatusBadge status={b.status} />} footer={footer} className="max-w-[640px]">
       {b.codeLocked ? <p className="mb-3 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700" role="status">The collection code is locked after too many wrong attempts. Reset it so the agent can start.</p> : null}
-      {b.recollection ? <p className="mb-3 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">Recollection: a sample was rejected and is being collected again.</p> : null}
+      {/* The flag stays on the booking after the new sample is in: the notice is only for the wait for it. */}
+      {b.recollection && RECOLLECTING.includes(b.status) ? <p className="mb-3 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">Recollection: a sample was rejected and is being collected again.</p> : null}
       <KV
         items={[
           ['Patient', `${b.patient.name}${b.patient.code ? ` (${b.patient.code})` : ''}`],

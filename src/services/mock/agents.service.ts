@@ -3,6 +3,7 @@ import { ApiError } from '@/lib/api/errors'
 import type { ListParams, Paged } from '@/types'
 import type { AgentBulkResult, AgentContact, AgentDelivery, AgentInput, AgentJob, AgentJobOutcome, AgentLiveState, AgentNote, AgentStats, AgentTimelineEntry, AgentWeek, CashEntry, CashSummary, DeliveryOutcome, FieldAgentDetail, FieldAgentRow } from '../agents.types'
 import { respond } from './core'
+import type { ServiceArea } from '../agents.types'
 
 /**
  * Demo field agents: a fictional pool, generated deterministically and kept in memory
@@ -558,3 +559,12 @@ export const setAgentNotePinned = (c: string, id: string, pinned: boolean) =>
     n.pinned = pinned
     return n
   })
+
+const DEMO_AREAS: ServiceArea[] = [
+  { pincode: '500034', areas: ['Banjara Hills'], bookings30d: 18, agentsCovering: 1 },
+  { pincode: '500033', areas: ['Jubilee Hills'], bookings30d: 12, agentsCovering: 0 },
+  { pincode: '500049', areas: ['Miyapur'], bookings30d: 9, agentsCovering: 0 },
+  { pincode: '500081', areas: ['Madhapur', 'HITEC City'], bookings30d: 6, agentsCovering: 2 },
+]
+export const listServiceAreas = (_city: string, q = '') =>
+  respond(() => DEMO_AREAS.filter((a) => !q.trim() || a.pincode.includes(q.trim()) || a.areas.some((n) => n.toLowerCase().includes(q.trim().toLowerCase()))))

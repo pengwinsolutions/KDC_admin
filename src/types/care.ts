@@ -19,6 +19,10 @@ export interface Appointment {
   memberDiscount: number
   isFollowUp: boolean
   paidVia: string
+  /** Live: what the patient owes or paid (fee + platform fee − discount), its payment state and the prescription issued. */
+  total?: number
+  paymentStatus?: string
+  prescriptionCode?: string
   location?: string
   cancelReason?: string
 }

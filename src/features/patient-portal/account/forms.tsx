@@ -5,6 +5,7 @@
  * attempt to save; the server's own field errors are shown the same way.
  */
 import { useState } from 'react'
+import { phoneInput } from '@/lib/phone'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -193,7 +194,7 @@ function MemberDialogBody({ member, onClose, onSaved }: { member: MemberView | n
             <Field id="mb-mobile" label="Mobile number" error={errors.mobile} hint="Optional — used for appointment reminders.">
               <div className="flex items-center rounded-chip ring-1 ring-inset ring-ink-100 focus-within:ring-2 focus-within:ring-brand-500">
                 <span className="border-r border-ink-100 px-3 text-body-sm font-semibold text-ink-700">+91</span>
-                <Input id="mb-mobile" inputMode="numeric" className="h-10 ring-0 focus:ring-0" value={v.mobile} onChange={(e) => set('mobile', e.target.value.replace(/[^\d ]/g, '').slice(0, 11))} placeholder="98490 42187" aria-invalid={Boolean(errors.mobile)} />
+                <Input id="mb-mobile" inputMode="numeric" className="h-10 ring-0 focus:ring-0" value={v.mobile} onChange={(e) => set('mobile', phoneInput(e.target.value))} placeholder="98490 42187" aria-invalid={Boolean(errors.mobile)} />
               </div>
             </Field>
           ) : null}

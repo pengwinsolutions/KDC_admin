@@ -1,5 +1,5 @@
 import { CreditCard, HardDrive, Mail, MapPin, MessageSquare, Smartphone, Video, type LucideIcon } from 'lucide-react'
-import type { Integration } from '@/types'
+import type { Integration, Option } from '@/types'
 
 /**
  * How the panel presents each provider the server supports (src/modules/configuration/
@@ -10,7 +10,9 @@ import type { Integration } from '@/types'
 export interface ConfigField {
   name: string
   label: string
-  kind?: 'text' | 'url' | 'number' | 'switch' | 'email'
+  kind?: 'text' | 'url' | 'number' | 'switch' | 'email' | 'select'
+  /** For kind 'select': the values offered. */
+  options?: Option[]
   placeholder?: string
   hint?: string
   /** Blank saves null (an optional value). */
@@ -49,39 +51,37 @@ export const CATEGORIES: { id: Integration['category']; title: string; descripti
 ]
 
 export const PROVIDERS: Record<string, ProviderMeta> = {
-  'payments.razorpay': {
-    title: 'Razorpay',
-    purpose: 'UPI, cards, net banking and wallets through Razorpay Checkout.',
-    docs: 'https://dashboard.razorpay.com/app/website-app-settings/api-keys',
-    config: [
-      { name: 'keyId', label: 'Key ID', placeholder: 'rzp_test_XXXXXXXXXXXXXX', hint: 'Use a rzp_test_ key until you go live. Test keys never move real money.' },
-      { name: 'baseUrl', label: 'API address', kind: 'url', placeholder: 'https://api.razorpay.com', advanced: true },
-    ],
-    secrets: [
-      { name: 'keySecret', label: 'Key secret', hint: 'Shown once by Razorpay when you generate the key.' },
-      { name: 'webhookSecret', label: 'Webhook secret', hint: 'The secret you typed when adding the webhook in Razorpay (at least 12 characters).' },
-    ],
-  },
   'payments.cashfree': {
     title: 'Cashfree Payments',
-    purpose: 'UPI, cards, net banking and wallets through Cashfree. Checkout still uses Razorpay until the Cashfree integration is built.',
+    purpose: 'UPI, cards, net banking and wallets through Cashfree Payments.',
     docs: 'https://merchant.cashfree.com/merchants/pg/developers/api-keys',
     config: [
-      { name: 'appId', label: 'App ID (client id)', placeholder: 'TEST1234567890abcdef', hint: 'From Cashfree → Developers → API keys. Use the Test App ID until you go live.' },
-      { name: 'environment', label: 'Environment', placeholder: 'sandbox', hint: 'sandbox (test money) or production (real money).' },
+      { name: 'appId', label: 'App ID (Client ID)', placeholder: 'TEST1234567890abcdef', hint: 'Cashfree dashboard → Developers → API Keys. Use the Test App ID until you go live.' },
+      {
+        name: 'environment',
+        label: 'Environment',
+        kind: 'select',
+        options: [
+          { value: 'sandbox', label: 'Sandbox (test money)' },
+          { value: 'production', label: 'Production (real money)' },
+        ],
+        placeholder: 'Choose an environment',
+        hint: 'Sandbox with the Test App ID; production with the live one.',
+      },
       { name: 'apiVersion', label: 'API version', placeholder: '2023-08-01', advanced: true },
+      { name: 'baseUrl', label: 'API address', kind: 'url', placeholder: 'Blank: chosen from the environment', advanced: true },
     ],
-    secrets: [{ name: 'secretKey', label: 'Secret key', hint: 'Shown once by Cashfree when you generate the key (cfsk_ma_…).' }],
+    secrets: [{ name: 'secretKey', label: 'Secret Key', hint: 'Cashfree → Developers → API Keys. Also used to verify webhooks; never leaves the server.' }],
   },
   'video.videosdk': {
     title: 'VideoSDK.live',
-    purpose: 'Video and audio consultations on VideoSDK.live. Consultations still run on LiveKit until the VideoSDK.live integration is built.',
+    purpose: 'Video and audio consultations on VideoSDK.live. When enabled and tested, calls use VideoSDK instead of LiveKit.',
     docs: 'https://app.videosdk.live/api-keys',
-    config: [
-      { name: 'apiKey', label: 'API key', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', hint: 'From VideoSDK.live → API keys.' },
-      { name: 'apiEndpoint', label: 'API address', kind: 'url', placeholder: 'https://api.videosdk.live', advanced: true },
+    config: [{ name: 'apiBaseUrl', label: 'API address', kind: 'url', placeholder: 'https://api.videosdk.live', advanced: true }],
+    secrets: [
+      { name: 'apiKey', label: 'API Key', hint: 'app.videosdk.live → API Keys: copy the API key.' },
+      { name: 'secretKey', label: 'Secret Key or generated token', hint: 'Recommended: app.videosdk.live → API Keys → the Secret of the same key; each call then gets its own short-lived token and the secret never leaves the server. Also accepted: a token generated in the dashboard (allow_join) — every call then shares that token until it expires.' },
     ],
-    secrets: [{ name: 'secret', label: 'Secret', hint: 'Signs the short-lived tokens the apps join calls with. Never leaves the server.' }],
   },
   'video.livekit': {
     title: 'LiveKit',

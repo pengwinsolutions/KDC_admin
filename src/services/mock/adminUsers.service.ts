@@ -70,12 +70,12 @@ export const updateAdminUser = (id: string, input: Partial<AdminUserInput>) =>
   })
 
 /** POST /v1/admin-users/:id/status */
-export const setAdminStatus = (id: string, status: AdminStatus) =>
+export const setAdminStatus = (id: string, status: AdminStatus, reason?: string) =>
   respond(() => {
     const row = byId(db().adminUsers, id)
     row.status = status
     commit('adminUsers')
-    audit(`Set admin status to ${status}`, id)
+    audit(`Set admin status to ${status}${reason ? `: ${reason}` : ''}`, id)
     return withSource(row)
   })
 

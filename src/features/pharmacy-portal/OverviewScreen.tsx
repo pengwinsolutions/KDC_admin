@@ -74,7 +74,7 @@ export function PharmacyOverviewScreen({ store: given, actions, children }: { st
           <div className="min-w-0">
             <p className="text-caption font-medium text-white/75">{[[store?.locality, store?.city].filter(Boolean).join(', ') || null, store?.status && store.status !== 'active' ? `Status: ${store.status}` : null].filter(Boolean).join(' · ') || 'Your store today'}</p>
             <h1 className="mt-1 font-display text-[30px] leading-9 font-extrabold tracking-tight">{store?.name ?? 'Overview'}</h1>
-            <p className="mt-1 max-w-xl text-body-sm text-white/80">{session?.name ? `Welcome, ${session.name.split(' ')[0]}. ` : ''}Orders, stock and money for your store, at a glance.</p>
+            <p className="mt-1 max-w-xl text-body-sm text-white/80">{session?.name ? `Welcome, ${session.name.split(' ')[0].replace(/\.+$/, '')}. ` : ''}Orders, stock and money for your store, at a glance.</p>
             <div className="mt-4 flex flex-wrap gap-2 [&_a]:shadow-none [&_button]:shadow-none">
               {caps.viewOrders ? <Button asChild className="bg-white text-brand-700 hover:bg-white/90"><Link href={href('/orders')}><ClipboardList />All orders</Link></Button> : null}
               {actions}

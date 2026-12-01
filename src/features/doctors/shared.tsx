@@ -35,7 +35,7 @@ export function Duty({ duty, className }: { duty: DoctorDuty; className?: string
 
 /** Practising status, or the verification stage for applicants. */
 export function DoctorStatusBadge({ d }: { d: Pick<DoctorRow, 'status' | 'verificationStatus' | 'statusReason'> }) {
-  if (d.status === 'applicant') return <StatusBadge status={d.verificationStatus} label={d.verificationStatus === 'draft' ? 'Invited' : undefined} />
+  if (d.status === 'applicant') return <StatusBadge status={d.verificationStatus} label={d.verificationStatus === 'draft' ? 'Not submitted' : undefined} />
   return (
     <span title={d.statusReason ? `${d.status === 'suspended' ? 'Suspended' : 'Reason'}: ${d.statusReason}` : undefined}>
       <StatusBadge status={d.status} />

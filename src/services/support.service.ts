@@ -4,4 +4,4 @@ import * as live from './live/support.service'
 import * as mock from './mock/support.service'
 
 const impl: typeof mock = LIVE ? live : mock
-export const { listTickets, getSupportStats, getTicket, replyTicket, setTicketStatus, setTicketPriority, assignTicket } = impl
+export const { listTickets, getSupportStats, getTicket, replyTicket, setTicketStatus, setTicketPriority, assignTicket, uploadTicketFile, ticketAttachment } = impl

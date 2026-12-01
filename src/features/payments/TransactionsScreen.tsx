@@ -1,5 +1,6 @@
 'use client'
 import { useState } from 'react'
+import Link from 'next/link'
 import { CheckCheck, CircleAlert, CreditCard, Eye, Percent, RotateCcw, Undo2 } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { KV, PageHeader, PersonCell, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
@@ -12,6 +13,7 @@ import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { getPaymentStats, listTransactions, reconcileTransaction, refundTransaction } from '@/services/payments.service'
 import { confirmAction } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { Transaction } from '@/types'
 
 const filters: FilterDef[] = [
@@ -23,6 +25,8 @@ const filters: FilterDef[] = [
 export function TransactionsScreen() {
   const [selected, setSelected] = useState<Transaction | null>(null)
   const [signal, reload] = useReloader()
+  const canRefund = can('payments.approve')
+  const canReconcile = can('payments.edit')
   const stats = useResource(getPaymentStats, String(signal))
   const refresh = () => {
     reload()
@@ -45,14 +49,14 @@ export function TransactionsScreen() {
 
   const actions = (t: Transaction): RowAction[] => [
     { label: 'View transaction', icon: Eye, onSelect: () => setSelected(t) },
-    ...(t.status === 'paid' ? [{ label: 'Issue refund', icon: Undo2, destructive: true, onSelect: () => refund(t) }] : []),
-    ...(t.status === 'failed' || t.status === 'pending' ? [{ label: 'Mark paid after reconciliation', icon: CheckCheck, onSelect: () => reconcile(t) }] : []),
+    ...(canRefund && t.status === 'paid' ? [{ label: 'Issue refund', icon: Undo2, destructive: true, onSelect: () => refund(t) }] : []),
+    ...(canReconcile && (t.status === 'failed' || t.status === 'pending') ? [{ label: 'Mark paid after reconciliation', icon: CheckCheck, onSelect: () => reconcile(t) }] : []),
   ]
 
   const s = stats.data
   return (
     <>
-      <PageHeader title="Transactions" description="Payments across consultations, pharmacy, diagnostics and subscriptions." />
+      <PageHeader title="Transactions" description="Payments across consultations, pharmacy, diagnostics and subscriptions." actions={<Button variant="secondary" asChild><Link href="/finance/refunds"><RotateCcw />Refunds</Link></Button>} />
       <StatRow loading={!s}>
         {s ? (
           <>
@@ -66,7 +70,7 @@ export function TransactionsScreen() {
       <DataTable fetcher={listTransactions} columns={columns} rowKey={(t) => t.id} filters={filters} searchPlaceholder="Search ID, patient, reference" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'at', dir: 'desc' }} exportName="kdc-transactions" emptyTitle="No transactions" />
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
         {selected ? (
-          <SheetContent title={rupee(selected.amount)} description={selected.id} badge={<StatusBadge status={selected.status} />} footer={selected.status === 'paid' ? <Button variant="destructive-soft" onClick={() => refund(selected)}><Undo2 />Issue refund</Button> : selected.status === 'failed' || selected.status === 'pending' ? <Button onClick={() => reconcile(selected)}><CheckCheck />Mark paid after reconciliation</Button> : undefined}>
+          <SheetContent title={rupee(selected.amount)} description={selected.id} badge={<StatusBadge status={selected.status} />} footer={canRefund && selected.status === 'paid' ? <Button variant="destructive-soft" onClick={() => refund(selected)}><Undo2 />Issue refund</Button> : canReconcile && (selected.status === 'failed' || selected.status === 'pending') ? <Button onClick={() => reconcile(selected)}><CheckCheck />Mark paid after reconciliation</Button> : undefined}>
             <KV items={[['Patient', selected.patientName], ['For', selected.title], ['Type', selected.type], ['Reference', selected.ref], ['Method', selected.method], ['Gateway reference', selected.gatewayRef], ['Date', dateTime(selected.at)], ['Refunded on', dateTime(selected.refundedAt)]]} />
             {selected.failureReason ? <p className="mt-3 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">Failed: {selected.failureReason}</p> : null}
             {selected.refundReason ? <p className="mt-3 rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-600">Refund reason: {selected.refundReason}</p> : null}

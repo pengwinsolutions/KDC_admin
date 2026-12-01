@@ -24,5 +24,6 @@ export const {
   listAgentNotes,
   addAgentNote,
   setAgentNotePinned,
+  listServiceAreas,
 } = impl
 export * from './agents.types'

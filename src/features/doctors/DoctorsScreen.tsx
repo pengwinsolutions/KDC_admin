@@ -29,6 +29,7 @@ const VIEWS: { key: string; label: string; hint: string; filters: () => Record<s
   { key: 'all', label: 'All', hint: 'Every doctor, at every stage', filters: () => ({}) },
   { key: 'on_duty', label: 'On duty now', hint: 'Switched on and practising', filters: () => ({ duty: 'on_duty' }) },
   { key: 'awaiting', label: 'Awaiting verification', hint: 'Submitted, in review or documents requested', filters: () => ({ verificationStatus: 'awaiting' }) },
+  { key: 'registering', label: 'Registering', hint: 'Signed up, application not submitted yet', filters: () => ({ verificationStatus: 'draft' }) },
   { key: 'on_leave', label: 'On leave', hint: 'On leave, or blocked for the whole of today', filters: () => ({ duty: 'on_leave' }) },
   { key: 'top', label: 'Top rated', hint: 'Rated 4.5 or more', filters: () => ({ ratingMin: '4.5' }) },
   { key: 'attention', label: 'Low rating', hint: 'Rated below 3.5, or no-shows rising (30 days ≥ 10% and above the 90-day rate)', filters: () => ({ attention: 'true' }) },

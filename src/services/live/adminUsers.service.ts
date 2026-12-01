@@ -123,9 +123,9 @@ export async function updateAdminUser(id: string, input: Partial<AdminUserInput>
   )
 }
 
-/** Disable = POST /admin/users/:id/block (signs them out); active = /activate (an admin who never set a password goes back to invited). */
-export async function setAdminStatus(id: string, status: AdminStatus): Promise<AdminUser> {
-  if (status === 'disabled') await api.post(`/admin/users/${encodeURIComponent(id)}/block`, { reason: 'Disabled from the admin panel' })
+/** Disable = POST /admin/users/:id/block {reason} (signs them out; audited); active = /activate (an admin who never set a password goes back to invited). */
+export async function setAdminStatus(id: string, status: AdminStatus, reason?: string): Promise<AdminUser> {
+  if (status === 'disabled') await api.post(`/admin/users/${encodeURIComponent(id)}/block`, { reason: reason?.trim() || 'Disabled from the admin panel' })
   else if (status === 'active') await api.post(`/admin/users/${encodeURIComponent(id)}/activate`)
   else throw new ApiError('An admin becomes invited only when first added.', 422)
   return toAdmin(await api.get<AdminRow>(`/admin/admin-users/${encodeURIComponent(id)}`))

@@ -163,11 +163,12 @@ export function PatientDetailScreen({ id }: { id: string }) {
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
             <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="appointments">Appointments{a ? ` (${a.appointments.length})` : ''}</TabsTrigger>
-            <TabsTrigger value="orders">Pharmacy{a ? ` (${a.orders.length})` : ''}</TabsTrigger>
-            <TabsTrigger value="labs">Lab tests{a ? ` (${a.bookings.length})` : ''}</TabsTrigger>
-            <TabsTrigger value="payments">Payments{a ? ` (${a.transactions.length})` : ''}</TabsTrigger>
-            <TabsTrigger value="membership">Subscription</TabsTrigger>
+            {/* A tab whose list this role can't read is left out (it would only ever say 0). */}
+            {can('appointments.view') ? <TabsTrigger value="appointments">Appointments{a ? ` (${a.appointments.length})` : ''}</TabsTrigger> : null}
+            {can('pharmacy.view') ? <TabsTrigger value="orders">Pharmacy{a ? ` (${a.orders.length})` : ''}</TabsTrigger> : null}
+            {can('labs.view') ? <TabsTrigger value="labs">Lab tests{a ? ` (${a.bookings.length})` : ''}</TabsTrigger> : null}
+            {can('payments.view') ? <TabsTrigger value="payments">Payments{a ? ` (${a.transactions.length})` : ''}</TabsTrigger> : null}
+            {can('membership.view') ? <TabsTrigger value="membership">Subscription</TabsTrigger> : null}
             <TabsTrigger value="addresses">Addresses ({p.addresses.length})</TabsTrigger>
             <TabsTrigger value="documents">Documents ({p.documentCount})</TabsTrigger>
             <TabsTrigger value="notes">Notes ({p.noteCount})</TabsTrigger>

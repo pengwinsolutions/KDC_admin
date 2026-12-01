@@ -265,7 +265,8 @@ export function PortalShell({ config, children }: { config: PortalConfig; childr
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <PortalTopbar config={config} />
-        <main className="mx-auto w-full max-w-[1400px] flex-1 p-3 sm:p-4 lg:p-6 print:p-0">
+        {/* The Partner portal is a work tool and uses the full width, like the Admin console; the patient portal keeps a reading width. */}
+        <main className={cn('w-full min-w-0 flex-1 p-3 sm:p-4 lg:p-6 print:p-0', config.kind === 'patient' && 'mx-auto max-w-[1400px]')}>
           {waiting ? (
             <div className="space-y-3" aria-busy>
               <Skeleton className="h-8 w-48" />

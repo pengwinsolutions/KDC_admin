@@ -14,7 +14,8 @@ export interface SimpleColumn<T> {
   className?: string
 }
 
-const HIDE = { sm: 'hidden sm:table-cell', md: 'hidden md:table-cell', lg: 'hidden lg:table-cell' }
+/** hideBelow follows the table's own width (container queries), so it also works inside narrow panels and beside the sidebar. */
+const HIDE = { sm: 'hidden @xl:table-cell', md: 'hidden @2xl:table-cell', lg: 'hidden @4xl:table-cell' }
 
 /**
  * A plain table for short lists already in memory (no paging or server search).
@@ -44,7 +45,7 @@ export function SimpleTable<T>({ rows, columns, rowKey, loading, error, onRetry,
   }
   if (!rows?.length) return <EmptyState title={emptyTitle} body={emptyBody} />
   return (
-    <div className={cn('scrollbar-thin relative overflow-x-auto', className)}>
+    <div className={cn('@container scrollbar-thin relative min-w-0 overflow-x-auto', className)}>
       <table className="w-full text-body-sm">
         {caption ? <caption className="sr-only">{caption}</caption> : null}
         <thead>

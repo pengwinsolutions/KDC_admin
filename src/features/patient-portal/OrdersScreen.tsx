@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { Check, ChevronRight, Clock, Loader2, Package, Pill, Plus, RefreshCw, RotateCcw, WifiOff } from 'lucide-react'
+import { Check, ChevronRight, Clock, Loader2, Package, Pill, RefreshCw, RotateCcw, WifiOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useResource } from '@/hooks/useResource'
@@ -15,6 +15,7 @@ import { Badge, CardSkeleton, EmptyState, PageHeader, rupees } from './ui/premiu
 import { useVisibleInterval } from './pharmacy/parts'
 import { orderAgain } from './pharmacy/reorder'
 import { MyReturns } from './pharmacy/returns'
+import { NewOrderButton } from './orders-new'
 
 const ACTIVE = ['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivery_failed']
 type BadgeOrder = Pick<OrderView, 'status' | 'stage' | 'paymentRequired' | 'deliverySlot'> & { placedAt: string | null; createdAt?: string }
@@ -90,14 +91,7 @@ export function PatientOrdersScreen() {
       <PageHeader
         title="Medicine orders"
         subtitle="Medicines ordered through KDC+ and where they are."
-        actions={
-          <Button asChild size="lg" className="shadow-cta">
-            <Link href="/my/pharmacy">
-              <Plus />
-              Order medicines
-            </Link>
-          </Button>
-        }
+        actions={<NewOrderButton />}
       />
       {list.error && !list.data ? (
         <EmptyState icon={<Package />} title="We couldn’t load your orders" body={list.error} action={<Button variant="secondary" onClick={list.reload}>Try again</Button>} />
@@ -111,12 +105,7 @@ export function PatientOrdersScreen() {
         <EmptyState
           icon={<Pill />}
           title="No orders yet"
-          body="When you order medicines, you can follow them here from the pharmacy to your door."
-          action={
-            <Button asChild size="lg" className="shadow-cta">
-              <Link href="/my/pharmacy">Order medicines</Link>
-            </Button>
-          }
+          body="When you order medicines, you can follow them here from the pharmacy to your door. Use New order to start one."
         />
       ) : (
         <div className="min-w-0 space-y-6">

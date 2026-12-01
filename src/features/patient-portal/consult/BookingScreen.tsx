@@ -7,7 +7,7 @@
  * grid, taken) sends the patient back to the Date or Slot step with the reason.
  *
  * Paying: the server holds the slot and prices it (POST /patient/appointments), then checkout.ts
- * pays that hold through Razorpay. While a hold exists its bill (the server's) is what's shown.
+ * pays that hold through Cashfree. While a hold exists its bill (the server's) is what's shown.
  * The hold is kept with its idempotency key while the same choice is retried, so a retry pays the
  * same booking instead of holding twice; it's cancelled when payment can't start or the patient
  * gives up on it (changes the choice or leaves), so it doesn't count against the hold limit.
@@ -399,7 +399,7 @@ export function BookingScreen({ code }: { code: string }) {
             note={
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="size-3.5" aria-hidden />
-                {free ? 'Nothing to pay for this booking' : 'Inclusive of all taxes · Secure payment by Razorpay'}
+                {free ? 'Nothing to pay for this booking' : 'Inclusive of all taxes · Secure payment by Cashfree'}
               </span>
             }
           />

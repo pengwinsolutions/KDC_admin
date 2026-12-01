@@ -17,6 +17,7 @@ interface ApiTicket {
   assigneeId: number | null
   createdAt: string
   updatedAt: string
+  bookingRef?: string | null
   thread?: { id: number; from: TicketMessage['from']; name: string; text: string; at: string; attachments?: number[] }[]
 }
 
@@ -32,7 +33,8 @@ const toRow = (t: ApiTicket): SupportTicket => ({
   assignee: t.assignee ?? undefined,
   createdAt: t.createdAt,
   updatedAt: t.updatedAt,
-  thread: (t.thread ?? []).map((m) => ({ id: String(m.id), from: m.from, name: m.name, at: m.at, text: m.text })),
+  bookingRef: t.bookingRef ?? undefined,
+  thread: (t.thread ?? []).map((m) => ({ id: String(m.id), from: m.from, name: m.name, at: m.at, text: m.text, attachments: m.attachments ?? [] })),
 })
 
 const path = (id: string) => `/admin/support-tickets/${encodeURIComponent(id)}`
@@ -70,10 +72,19 @@ export async function getTicket(id: string): Promise<SupportTicket> {
   return toRow(await api.get<ApiTicket>(path(id)))
 }
 
-/** POST /admin/support-tickets/:code/messages {text, internal}. A reply notifies the requester; 409 once closed. */
-export async function replyTicket(id: string, text: string, internal: boolean): Promise<SupportTicket> {
-  return toRow(await api.post<ApiTicket>(`${path(id)}/messages`, { text, internal }))
+/**
+ * POST /admin/support-tickets/:code/messages {text, internal, attachments}. A reply notifies the
+ * requester; 409 once closed. Attachments are file ids from `uploadTicketFile`.
+ */
+export async function replyTicket(id: string, text: string, internal: boolean, attachments: number[] = []): Promise<SupportTicket> {
+  return toRow(await api.post<ApiTicket>(`${path(id)}/messages`, { text, internal, ...(attachments.length ? { attachments } : {}) }))
 }
+
+/** POST /files (purpose ticket_attachment), to attach to the next reply or note. */
+export const uploadTicketFile = (file: File) => api.upload(file, 'ticket_attachment')
+
+/** GET /admin/support-tickets/:code/attachments/:fileId: a file from the thread (support.view). */
+export const ticketAttachment = (id: string, fileId: number) => api.file(`${path(id)}/attachments/${fileId}`)
 
 /** POST /admin/support-tickets/:code/status {status}. */
 export async function setTicketStatus(id: string, status: TicketStatus): Promise<SupportTicket> {

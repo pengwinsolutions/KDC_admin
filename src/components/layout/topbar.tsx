@@ -28,7 +28,8 @@ export function Topbar() {
   const version = useAppStore((s) => s.dataVersion)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [jump, setJump] = useState(false)
-  const fetchCounts = useCallback(() => getNavCounts(), [])
+  // Shared with the other bar and reused across page changes; refetched when data changes (version).
+  const fetchCounts = useCallback(() => getNavCounts(version), [version])
   const { data: counts } = useResource(fetchCounts, `${pathname}:${version}`)
   const current = ALL_NAV.find((n) => n.href === activeHref(pathname))
 

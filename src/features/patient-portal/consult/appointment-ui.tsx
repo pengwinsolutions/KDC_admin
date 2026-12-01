@@ -27,7 +27,12 @@ export function ApptBadge({ status }: { status: string }) {
   return <Badge tone={s.tone} dot>{s.label}</Badge>
 }
 
-export const isUpcoming = (a: Pick<ConsultAppointment, 'status'>) => ['requested', 'confirmed', 'waiting', 'in_progress'].includes(a.status)
+/** Still to come. A visit whose call ended while the doctor writes the notes is over for the patient (as the server's scopes say). */
+export const isUpcoming = (a: Pick<ConsultAppointment, 'status' | 'awaitingNotes'>) => !a.awaitingNotes && ['requested', 'confirmed', 'waiting', 'in_progress'].includes(a.status)
+/** The status the patient sees: a call that ended reads Completed while the prescription is prepared. */
+export const apptStatus = (a: Pick<ConsultAppointment, 'status' | 'awaitingNotes'>) => (a.awaitingNotes ? 'completed' : a.status)
+/** The doctor is running the call right now: the patient can rejoin it. */
+export const callLive = (a: Pick<ConsultAppointment, 'status' | 'awaitingNotes'>) => a.status === 'in_progress' && !a.awaitingNotes
 export const minutesUntil = (a: Pick<ConsultAppointment, 'startsAt'>) => Math.round((new Date(a.startsAt).getTime() - Date.now()) / 60_000)
 
 /** "Thu, 26 Nov · 10:45 AM" (or "Today, 10:45 AM"). */
@@ -64,7 +69,7 @@ export const canEnterRoom = (p: Phase) => p === 'open' || p === 'started' || p =
 export function statusHeadline(a: ConsultAppointment, rules?: Pick<CareRules, 'waitingRoomOpensMinutes' | 'doctorLateRefundMinutes'>): string {
   if (a.status === 'cancelled') return 'Appointment cancelled'
   if (a.status === 'no_show') return 'Missed consultation'
-  if (a.status === 'completed') return 'Consultation completed'
+  if (a.status === 'completed' || a.awaitingNotes) return 'Consultation completed'
   const p = phaseOf(a, rules ?? { waitingRoomOpensMinutes: 10, doctorLateRefundMinutes: 15 })
   const clinic = modeOf(a.mode) === 'clinic'
   if (p === 'live') return a.status === 'waiting' ? 'You’re in the waiting room' : 'In progress'
@@ -234,6 +239,8 @@ export function NotFound({ what, back }: { what: 'Doctor' | 'Appointment'; back:
 export function AppointmentCard({ a, className }: { a: ConsultAppointment; className?: string }) {
   const m = modeOf(a.mode)
   const I = MODE[m].Icon
+  const cancelled = a.status === 'cancelled'
+  const reason = cancelled ? (a.cancellation?.reason ?? null) : a.reason
   return (
     <Link
       href={`/my/appointments/${encodeURIComponent(a.code)}`}
@@ -243,7 +250,8 @@ export function AppointmentCard({ a, className }: { a: ConsultAppointment; class
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <p className="truncate font-display font-bold text-ink-900 group-hover:text-brand-700">{a.doctor?.name ?? 'Doctor'}</p>
-          <ApptBadge status={a.status} />
+          <ApptBadge status={apptStatus(a)} />
+          {a.awaitingNotes ? <Badge tone="brand">Prescription pending</Badge> : null}
         </div>
         <p className="truncate text-body-sm text-ink-500">{a.doctor?.specialty ?? ''}</p>
         <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-500">
@@ -251,6 +259,11 @@ export function AppointmentCard({ a, className }: { a: ConsultAppointment; class
           <span className="inline-flex items-center gap-1.5"><I className="size-3.5 text-ink-400" aria-hidden />{MODE[m].verb}</span>
           {a.member ? <span className="inline-flex items-center gap-1.5"><UserRound className="size-3.5 text-ink-400" aria-hidden />{forLabel(a.member)}</span> : null}
         </p>
+        {a.awaitingNotes ? <p className="mt-1.5 text-caption font-semibold text-brand-700">Your doctor is preparing the prescription</p> : null}
+        {reason ? (
+          // Red only for why it was cancelled; otherwise it is the patient's own reason for the visit.
+          <p className={cn('mt-1.5 line-clamp-2 text-caption', cancelled ? 'text-critical-600' : 'text-ink-500')}>{reason}</p>
+        ) : null}
       </div>
       <ChevronRight className="size-5 shrink-0 text-ink-300 group-hover:text-brand-600" aria-hidden />
     </Link>

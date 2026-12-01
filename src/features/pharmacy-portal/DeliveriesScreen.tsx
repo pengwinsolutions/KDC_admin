@@ -200,9 +200,14 @@ function Actions({ o, rider, size, w2, caps }: { o: PortalOrder; rider: boolean;
   const fleet = isFleet(ops)
   if (s === 'out_for_delivery' && fleet) {
     return (
-      <div className="mt-auto flex items-start gap-2 border-t border-ink-50 px-4 py-3 text-caption text-ink-500">
-        <BadgeCheck className="mt-0.5 size-4 shrink-0 text-vital-600" aria-hidden />
-        <span>The KDC+ agent records the delivery in their app.{ops.delivery.codeLocked ? ' The delivery code is locked: KDC+ resets it.' : ''}</span>
+      <div className="mt-auto border-t border-ink-50 px-4 py-3">
+        <div className="flex items-start gap-2 text-caption text-ink-500">
+          <BadgeCheck className="mt-0.5 size-4 shrink-0 text-vital-600" aria-hidden />
+          <span>The KDC+ agent records the delivery in their app.{ops.delivery.codeLocked ? ' The delivery code is locked: KDC+ resets it.' : ' Or complete it here with the patient’s delivery code.'}</span>
+        </div>
+        {caps.deliveryEdit && !ops.delivery.codeLocked ? (
+          <Button size={size} variant="success" className="mt-2 w-full" onClick={() => w2.deliver(o)}><CheckCircle2 />Deliver with code</Button>
+        ) : null}
       </div>
     )
   }

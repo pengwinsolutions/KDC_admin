@@ -12,6 +12,7 @@ import { opts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { createRule, deleteRule, getCommissionStats, listLedger, listRules, updateRule, type RuleInput } from '@/services/commissions.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { CommissionLedgerRow, CommissionRule } from '@/types'
 
 const STREAMS = opts(['consultation', 'pharmacy', 'diagnostics'])
@@ -61,7 +62,9 @@ export function CommissionsScreen() {
     { key: 'status', header: 'Status', sortable: true, cell: (r) => <StatusBadge status={r.status} />, csv: (r) => r.status },
   ]
 
-  const ruleActions = (r: CommissionRule): RowAction[] => [
+  // Adding, editing, pausing and deleting rules are commissions.edit's.
+  const canEdit = can('commissions.edit')
+  const ruleActions = (r: CommissionRule): RowAction[] => !canEdit ? [] : [
     { label: 'Edit rule', icon: Pencil, onSelect: () => form(r) },
     r.status === 'paused' ? { label: 'Resume', icon: Play, onSelect: () => fire(() => updateRule(r.id, { status: 'active' }), 'Rule resumed', reload) } : { label: 'Pause', icon: Pause, onSelect: () => fire(() => updateRule(r.id, { status: 'paused' }), 'Rule paused', reload) },
     ...(!r.isDefault ? [{ label: 'Delete', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Delete ${r.name}?`, confirmLabel: 'Delete', destructive: true, onConfirm: async () => { await act(() => deleteRule(r.id), 'Rule deleted'); reload() } }) }] : []),
@@ -70,7 +73,7 @@ export function CommissionsScreen() {
   const s = stats.data
   return (
     <>
-      <PageHeader title="Commission management" description="What KDC+ earns on each stream." actions={<Button onClick={() => form()}><Plus />Add rule</Button>} />
+      <PageHeader title="Commission management" description="What KDC+ earns on each stream." actions={canEdit ? <Button onClick={() => form()}><Plus />Add rule</Button> : undefined} />
       <StatRow loading={!s}>
         {s ? (
           <>

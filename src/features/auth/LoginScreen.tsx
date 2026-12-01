@@ -5,10 +5,11 @@ import { useEffect, useState } from 'react'
 import { Eye, EyeOff, MessageSquareText, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
+import { emailOrPhoneInput } from '@/lib/phone'
 import { useSessionHydrated } from '@/hooks/useHydrated'
 import { LIVE } from '@/lib/api/config'
 import { errorText } from '@/lib/api/errors'
-import { requestPatientOtp, signInLive, verifyCodeLive, verifyPatientOtp } from '@/lib/api/session'
+import { requestPatientOtp, signInLive, takeSignedOutReason, verifyCodeLive, verifyPatientOtp } from '@/lib/api/session'
 import { FORGOT, LOGIN, PORTAL_HOME, safeNext, type PortalKind } from '@/lib/portal'
 import { login } from '@/services/auth.service'
 import { kindOf, useSessionStore } from '@/store/session.store'
@@ -94,7 +95,8 @@ function SignInForm({ onDemoSignIn }: { onDemoSignIn?: (email: string, password:
   const [errors, setErrors] = useState<{ identifier?: string; password?: string; form?: string }>({})
   const [busy, setBusy] = useState<false | 'password' | 'patient'>(false)
   const [step, setStep] = useState<Step>({ kind: 'credentials' })
-  const [notice, setNotice] = useState<string | null>(params.get('reset') === '1' ? 'Password saved. Sign in with your new password.' : null)
+  // The server's reason when a session was just ended on a 401/403 (e.g. a deactivated pharmacy account), shown once.
+  const [notice, setNotice] = useState<string | null>(() => takeSignedOutReason() ?? (params.get('reset') === '1' ? 'Password saved. Sign in with your new password.' : null))
 
   /** Signed in: the page that was asked for when it belongs to this account's portal, else that portal's home. */
   const onwards = (kind: PortalKind) => router.replace(targetFor(kind, params.get('next')))
@@ -170,7 +172,7 @@ function SignInForm({ onDemoSignIn }: { onDemoSignIn?: (email: string, password:
             autoCapitalize="none"
             spellCheck={false}
             value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
+            onChange={(e) => setIdentifier(emailOrPhoneInput(e.target.value))}
             placeholder="you@kdcplus.in or 98765 43210"
             aria-invalid={Boolean(errors.identifier)}
             aria-describedby={errors.identifier ? 'identifier-error' : undefined}
@@ -184,7 +186,7 @@ function SignInForm({ onDemoSignIn }: { onDemoSignIn?: (email: string, password:
             <Label htmlFor="password">Password</Label>
             {LIVE ? (
               <Link href={FORGOT.admin!} className="text-caption font-medium text-brand-700 hover:underline">
-                Forgot password?
+                Forgot password, or new here?
               </Link>
             ) : null}
           </div>

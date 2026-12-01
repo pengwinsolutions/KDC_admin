@@ -11,12 +11,14 @@ import { count } from '@/lib/format'
 import { useAppStore } from '@/store/app.store'
 import { DOC_TYPE_LABEL, getReviewCounts, listChangeRequests, listDocuments, type ChangeStatus, type DocType } from '@/services/pharmacy-partner.service'
 import { can } from '@/store/session.store'
-import { CountTabs, useUrlSync } from '../kdc-store/ui'
+import { useUrlSync } from '../kdc-store/ui'
+import { DocumentReviewCard, QUEUE_ICONS, QueueTiles } from './ApprovalsReview'
 import { NeedsServer } from '../inventory/shared'
-import { ChangeItem, DocumentRow } from './partner/ComplianceTab'
+import { ChangeItem } from './partner/ComplianceTab'
 
 export type ApprovalsTab = 'changes' | 'documents' | 'expiring'
 const TAB_LABEL: Record<ApprovalsTab, string> = { changes: 'Change requests', documents: 'Documents to verify', expiring: 'Expiring in 30 days' }
+const TAB_HINT: Record<ApprovalsTab, string> = { changes: 'Legal details partners asked to change', documents: 'Uploaded and waiting for KDC+', expiring: 'Verified, running out soon' }
 const PAGE = 20
 
 /**
@@ -51,11 +53,17 @@ export function PharmacyApprovalsScreen({ initialTab = 'changes' }: { initialTab
     <>
       <PageHeader title="Pharmacy approvals" description="Partners’ legal detail changes and compliance documents waiting for KDC+. Approving applies the change at once; verifying a drug licence moves the pharmacy’s licence validity." />
       {!can('pharmacy.approve') ? <p className="mb-3 rounded-chip bg-ink-50 px-3 py-2 text-body-sm text-ink-600">You can see the queues. Deciding needs the Pharmacy approve permission.</p> : null}
-      <CountTabs<ApprovalsTab>
-        label="Approval queue"
+      <QueueTiles<ApprovalsTab>
         value={tab}
         onChange={setTab}
-        tabs={(['changes', 'documents', 'expiring'] as ApprovalsTab[]).map((t) => ({ key: t, label: TAB_LABEL[t], count: c ? (t === 'changes' ? c.changes : t === 'documents' ? c.documents : c.expiring) : null, tone: t === 'expiring' ? ('warn' as const) : ('alert' as const) }))}
+        tiles={(['changes', 'documents', 'expiring'] as ApprovalsTab[]).map((t) => ({
+          key: t,
+          label: TAB_LABEL[t],
+          hint: TAB_HINT[t],
+          count: c ? (t === 'changes' ? c.changes : t === 'documents' ? c.documents : c.expiring) : null,
+          Icon: QUEUE_ICONS[t],
+          tone: t === 'expiring' ? 'caution' : t === 'documents' ? 'brand' : 'critical',
+        }))}
       />
       {tab === 'changes' ? <ChangesQueue signal={signal} done={done} /> : <DocumentsQueue key={tab} expiring={tab === 'expiring'} signal={signal} done={done} />}
     </>
@@ -103,23 +111,29 @@ function DocumentsQueue({ expiring, signal, done }: { expiring: boolean; signal:
   const approve = can('pharmacy.approve')
   const rows = res.data?.rows ?? []
   return (
-    <section className="rounded-card bg-white p-4 shadow-tile sm:p-5">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-caption text-ink-500">{expiring ? 'Verified documents that expire within 30 days (or have expired). The pharmacy is reminded at 30, 7 and 1 days; an expired drug licence puts it on hold.' : 'Uploaded or replaced by the pharmacy. Open the file, check the number and dates, then verify or reject with a reason.'}</p>
-        <div className="w-52">
+    <section>
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0 max-w-[720px]">
+          <h2 className="flex items-center gap-2 font-display text-title-sm font-bold text-ink-900">
+            {expiring ? 'Expiring in 30 days' : 'Documents to verify'}
+            {res.data ? <span className="tnum rounded-chip bg-brand-50 px-2 py-0.5 text-caption font-bold text-brand-700">{count(res.data.total)}</span> : null}
+          </h2>
+          <p className="mt-0.5 text-caption text-ink-500">{expiring ? 'Verified documents that expire within 30 days (or have expired). The pharmacy is reminded at 30, 7 and 1 days; an expired drug licence puts it on hold.' : 'Uploaded or replaced by the pharmacy. Open the file, check the number and dates, then verify or reject with a reason.'}</p>
+        </div>
+        <div className="w-56">
           <Select value={type || 'all'} onValueChange={(v) => { setType(v === 'all' ? '' : (v as DocType)); setLimit(PAGE) }} ariaLabel="Document type" options={[{ value: 'all', label: 'All document types' }, ...Object.entries(DOC_TYPE_LABEL).map(([value, label]) => ({ value, label }))]} />
         </div>
       </div>
       {res.error ? (
         <ErrorState message={res.error} onRetry={res.reload} />
       ) : !res.data ? (
-        <div className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full" />)}</div>
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">{[0, 1].map((i) => <Skeleton key={i} className="h-56 w-full rounded-card" />)}</div>
       ) : !rows.length ? (
         <EmptyState title={expiring ? 'Nothing expiring soon' : 'No documents waiting'} body={expiring ? 'Verified documents running out in the next 30 days appear here.' : 'Documents partners upload in their portal’s Compliance page appear here.'} />
       ) : (
         <>
-          <ul className="divide-y divide-ink-50">
-            {rows.map((d) => <DocumentRow key={d.id} doc={d} approve={approve && !expiring} done={done} showPharmacy />)}
+          <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+            {rows.map((d) => <DocumentReviewCard key={d.id} doc={d} approve={approve && !expiring} done={done} />)}
           </ul>
           {res.data.total > rows.length ? <div className="mt-4 flex justify-center"><Button variant="secondary" onClick={() => setLimit((l) => Math.min(100, l + PAGE))} disabled={limit >= 100}>Show more ({res.data.total - rows.length} more)</Button></div> : null}
         </>

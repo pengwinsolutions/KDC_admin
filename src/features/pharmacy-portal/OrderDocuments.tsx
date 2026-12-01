@@ -2,12 +2,12 @@
 import { useState } from 'react'
 import { Download, FileText, Printer, ReceiptText, Tags } from 'lucide-react'
 import { toast } from 'sonner'
-import { Panel } from '@/components/data/primitives'
 import type { RowAction } from '@/components/data/data-table'
 import { Button } from '@/components/ui/button'
 import { errorText } from '@/lib/api/errors'
 import { DOCUMENT_LABEL, downloadDocument, printDocument, type DocumentsBase, type OrderDocument } from '@/services/portal/documents'
 import type { PharmacyOrder } from '@/types'
+import { Section } from './order-detail-parts'
 import { useStoreScope, type StoreKind } from './store-scope'
 
 /** Partner portal: its own routes; the KDC+ Store screens (admin): the admin documents routes. */
@@ -46,7 +46,7 @@ export function OrderDocuments({ order }: { order: Pick<PharmacyOrder, 'id' | 's
     void run(task).finally(() => setBusy(null))
   }
   return (
-    <Panel title="Documents">
+    <Section icon={FileText} title="Documents" description="Packing slip and tax invoice">
       <ul className="divide-y divide-ink-50">
         {documentsFor(order).map(({ doc, ready, hint }) => {
           const Icon = ICON[doc]
@@ -75,6 +75,6 @@ export function OrderDocuments({ order }: { order: Pick<PharmacyOrder, 'id' | 's
           )
         })}
       </ul>
-    </Panel>
+    </Section>
   )
 }

@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
-import { useCallback, useState } from 'react'
-import { ArrowLeft, Check, CheckCircle2, FileText, GraduationCap, Landmark, MessageSquareWarning, ShieldCheck, X, XCircle } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { ArrowLeft, Check, CheckCircle2, Download, ExternalLink, FileText, GraduationCap, Landmark, MessageSquareWarning, ShieldCheck, X, XCircle } from 'lucide-react'
 import { EmptyState, ErrorState, KV, Panel, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -11,16 +11,66 @@ import { fire, act } from '@/lib/task'
 import { cn } from '@/lib/utils'
 import { getApplication, outstandingChecks, requestDocuments, reviewDocument, reviewQualification, runCouncilCheck } from '@/services/verification.service'
 import { LIVE } from '@/lib/api/config'
-import { recordCouncilCheck } from '@/services/live/verification.service'
+import { saveBlob } from '@/lib/api/http'
+import { errorText } from '@/lib/api/errors'
+import { documentFile, recordCouncilCheck } from '@/services/live/verification.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
+import { can } from '@/store/session.store'
 import type { ApplicationDocument, DoctorApplication } from '@/types'
 import { DecisionDialog } from './DecisionDialog'
 
 const REJECT_REASONS = ['Document is blurred', 'Expired — upload current copy', 'Name does not match registration', 'Wrong document uploaded'].map((value) => ({ value, label: value }))
 
-/** Stand-in for the uploaded file: a clearly marked specimen built from the application fields. */
+/** The uploaded file, fetched with the session (the content route needs the bearer token): images and PDFs inline, anything else to download. */
+function UploadedDocument({ doc }: { doc: ApplicationDocument & { fileId: number } }) {
+  const [file, setFile] = useState<{ url: string; blob: Blob; name: string | null } | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  useEffect(() => {
+    let alive = true
+    let made: string | null = null
+    documentFile(doc.fileId).then(
+      (f) => {
+        made = URL.createObjectURL(f.blob)
+        if (alive) setFile({ url: made, blob: f.blob, name: f.name })
+      },
+      (e) => alive && setFailed(errorText(e)),
+    )
+    return () => {
+      alive = false
+      if (made) URL.revokeObjectURL(made)
+    }
+  }, [doc.fileId])
+  if (failed) return <EmptyState title="Couldn’t open this document" body={failed} />
+  if (!file) return <Skeleton className="h-96 w-full rounded-tile" />
+  const mime = file.blob.type || doc.mime || ''
+  const name = file.name ?? doc.file
+  return (
+    <div>
+      <div className="overflow-hidden rounded-tile bg-ink-50 ring-1 ring-ink-100">
+        {mime.startsWith('image/') ? (
+          // eslint-disable-next-line @next/next/no-img-element -- a blob URL from an authenticated download
+          <img src={file.url} alt={doc.label} className="mx-auto max-h-[560px] w-auto object-contain" />
+        ) : mime === 'application/pdf' ? (
+          <iframe src={file.url} title={doc.label} className="h-[560px] w-full bg-white" />
+        ) : (
+          <EmptyState title="No preview for this file type" body="Download it to check the document." />
+        )}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-caption text-ink-400">
+        <span className="truncate">{name} · {doc.size}</span>
+        <span className="flex gap-1">
+          <Button variant="ghost" size="sm" asChild><a href={file.url} target="_blank" rel="noopener noreferrer"><ExternalLink />Open</a></Button>
+          <Button variant="ghost" size="sm" onClick={() => saveBlob(file.blob, name)}><Download />Download</Button>
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/** Live: the uploaded file. Demo: a clearly marked specimen built from the application fields. */
 function DocumentPreview({ app, doc }: { app: DoctorApplication; doc: ApplicationDocument }) {
   if (doc.state === 'missing' || !doc.file) return <EmptyState title="Nothing uploaded" body="This document has not been submitted yet." />
+  if (LIVE) return doc.fileId ? <UploadedDocument key={doc.fileId} doc={{ ...doc, fileId: doc.fileId }} /> : <EmptyState title="File unavailable" body="The upload could not be found. Request the document again." />
   return (
     <div className="relative overflow-hidden rounded-tile bg-ink-50 p-4">
       <div className="relative mx-auto max-w-md rounded-chip bg-white p-6 shadow-tile">
@@ -38,13 +88,16 @@ function DocumentPreview({ app, doc }: { app: DoctorApplication; doc: Applicatio
 export function ApplicationReviewScreen({ id }: { id: string }) {
   const fetcher = useCallback(() => getApplication(id), [id])
   const { data: app, error, reload } = useResource(fetcher, id)
-  const [activeDoc, setActiveDoc] = useState('doc1')
+  const [activeDoc, setActiveDoc] = useState('')
   const [decision, setDecision] = useState<'approved' | 'rejected' | null>(null)
 
   if (error) return <Panel><ErrorState message={error} onRetry={reload} /></Panel>
   if (!app) return <Skeleton className="h-96 rounded-card" />
 
   const decided = app.status === 'approved' || app.status === 'rejected'
+  // Reviewing documents, qualifications and the register is verification.edit's; the decision is verification.approve's.
+  const canReview = !decided && can('verification.edit')
+  const canDecide = !decided && can('verification.approve')
   const doc = app.documents.find((d) => d.id === activeDoc) ?? app.documents[0]
   const blockers = outstandingChecks(app)
   // Live: there's no council API; the reviewer looks the registration up and records what they found.
@@ -81,9 +134,9 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={app.status} />
-          {!decided ? (
+          {canReview ? <Button variant="secondary" onClick={() => openForm<{ message: string }>({ title: 'Request documents', description: 'The applicant gets this message and the application moves to Docs requested.', fields: [{ name: 'message', label: 'What needs to change?', type: 'textarea', required: true, full: true }], submitLabel: 'Send request', onSubmit: async ({ message }) => { await act(() => requestDocuments(app.id, message), 'Documents requested'); reload() } })}><MessageSquareWarning />Request documents</Button> : null}
+          {canDecide ? (
             <>
-              <Button variant="secondary" onClick={() => openForm<{ message: string }>({ title: 'Request documents', description: 'The applicant gets this message and the application moves to Docs requested.', fields: [{ name: 'message', label: 'What needs to change?', type: 'textarea', required: true, full: true }], submitLabel: 'Send request', onSubmit: async ({ message }) => { await act(() => requestDocuments(app.id, message), 'Documents requested'); reload() } })}><MessageSquareWarning />Request documents</Button>
               <Button variant="destructive-soft" onClick={() => setDecision('rejected')}><XCircle />Reject</Button>
               <Button onClick={() => setDecision('approved')}><CheckCircle2 />Approve</Button>
             </>
@@ -105,7 +158,7 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
               <ul className="p-2">
                 {app.documents.map((d) => (
                   <li key={d.id}>
-                    <button type="button" onClick={() => setActiveDoc(d.id)} aria-current={d.id === doc.id} className={cn('flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left', d.id === doc.id ? 'bg-brand-50' : 'hover:bg-ink-50')}>
+                    <button type="button" onClick={() => setActiveDoc(d.id)} aria-current={d.id === doc?.id} className={cn('flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left', d.id === doc?.id ? 'bg-brand-50' : 'hover:bg-ink-50')}>
                       <FileText className="size-4 shrink-0 text-ink-300" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-body-sm font-medium text-ink-800">{d.label}{d.required ? '' : ' (optional)'}</span>
@@ -119,18 +172,21 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
                 ))}
               </ul>
               <div className="border-t border-ink-50 p-4 md:border-t-0 md:border-l">
+                {!doc ? <EmptyState title="No documents" body="The applicant hasn’t uploaded any documents." /> : <>
                 <DocumentPreview app={app} doc={doc} />
                 {doc.note ? <p className="mt-3 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">Rejected: {doc.note}</p> : null}
-                {!decided && doc.file ? (
+                {canReview && doc.file ? (
                   <div className="mt-3 flex flex-wrap justify-end gap-2">
                     <Button variant="destructive-soft" size="sm" onClick={() => rejectDoc(doc)}><X />Reject document</Button>
                     <Button variant="success" size="sm" onClick={() => verifyDoc(doc)} disabled={doc.state === 'verified'}><Check />{doc.state === 'verified' ? 'Verified' : 'Verify document'}</Button>
                   </div>
                 ) : null}
+                </>}
               </div>
             </div>
           </Panel>
           <Panel title="Qualifications">
+            {app.qualifications.length ? null : <EmptyState title="No qualifications listed" body="The applicant hasn’t added any qualifications." />}
             <ul className="divide-y divide-ink-50">
               {app.qualifications.map((q) => (
                 <li key={q.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
@@ -144,7 +200,7 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
                   </span>
                   <span className="flex items-center gap-1.5">
                     <StatusBadge status={q.state} />
-                    {!decided ? (
+                    {canReview ? (
                       <>
                         <Button variant="ghost" size="icon-sm" aria-label={`Verify ${q.degree}`} disabled={q.state === 'verified'} onClick={() => fire(() => reviewQualification(app.id, q.id, 'verified'), `${q.degree} verified`, reload)}><Check /></Button>
                         <Button variant="ghost" size="icon-sm" aria-label={`Reject ${q.degree}`} onClick={() => confirmAction({ title: `Reject ${q.degree}?`, confirmLabel: 'Reject', destructive: true, reason: { label: 'Reason', placeholder: 'What is wrong with this qualification?' }, onConfirm: async (reason) => { await act(() => reviewQualification(app.id, q.id, 'rejected', reason), `${q.degree} rejected`); reload() } })}><X /></Button>
@@ -160,7 +216,7 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
           <Panel title="State medical council check">
             <div className="flex items-center gap-2"><Landmark className="size-4 text-ink-300" /><span className="text-body-sm text-ink-700">{app.council}</span></div>
             <KV className="mt-3" items={[['Registration number', app.regNo], ['Register result', <StatusBadge key="c" status={app.councilCheck} />]]} />
-            {!decided ? <Button variant="secondary" size="sm" className="mt-3" onClick={() => (LIVE ? recordCheck() : fire(() => runCouncilCheck(app.id), 'Council register checked', reload))}><ShieldCheck />{app.councilCheck === 'not_run' ? 'Run register check' : 'Re-run check'}</Button> : null}
+            {canReview ? <Button variant="secondary" size="sm" className="mt-3" onClick={() => (LIVE ? recordCheck() : fire(() => runCouncilCheck(app.id), 'Council register checked', reload))}><ShieldCheck />{app.councilCheck === 'not_run' ? 'Run register check' : 'Re-run check'}</Button> : null}
           </Panel>
           <Panel title="Ready to approve?">
             {blockers.length ? (

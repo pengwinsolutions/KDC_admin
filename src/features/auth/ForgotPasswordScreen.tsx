@@ -64,12 +64,12 @@ export function ForgotPasswordScreen({ portal: initial }: { portal: 'admin' | 'p
 
   return (
     <AuthFrame portal={portal}>
-      <h1 className="mt-2 font-display text-title-lg text-ink-900">Reset your password</h1>
+      <h1 className="mt-2 font-display text-title-lg text-ink-900">Set or reset your password</h1>
       {!LIVE ? (
         <DemoOnlyNotice what="password reset" />
       ) : step === 'email' ? (
         <form onSubmit={send} noValidate>
-          <p className="mt-1 text-body-sm text-ink-500">We’ll email you a code to choose a new password.</p>
+          <p className="mt-1 text-body-sm text-ink-500">We’ll email you a code to choose a new password. Invited to KDC+? Use the email you were invited with to set your first password and activate your account.</p>
           <fieldset className="mt-6">
             <legend className="text-body-sm font-medium text-ink-700">Your account</legend>
             <div role="radiogroup" className="mt-2 grid grid-cols-2 gap-1 rounded-ctl bg-ink-50 p-1">

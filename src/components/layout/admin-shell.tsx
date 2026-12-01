@@ -92,7 +92,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar />
-        <main className="mx-auto w-full max-w-[1600px] flex-1 p-3 sm:p-4 lg:p-6">
+        <main className="w-full min-w-0 flex-1 p-3 sm:p-4 lg:p-6">
           {blocked ? (
             <NoAccess what={page?.label ?? 'this page'} home={home} />
           ) : (

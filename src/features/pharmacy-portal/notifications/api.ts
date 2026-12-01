@@ -39,7 +39,7 @@ export interface InboxQuery {
 
 /** The categories the backend files pharmacy notices under (events.registry.ts), in the order the filters show them. */
 export const NEW_ORDERS = 'New orders'
-export const CATEGORIES = [NEW_ORDERS, 'Order updates', 'Inventory', 'System'] as const
+export const CATEGORIES = [NEW_ORDERS, 'Order updates', 'Returns', 'Inventory', 'Purchasing', 'Finance', 'Compliance', 'Store settings', 'System'] as const
 
 const N = '/me/notifications'
 
@@ -73,11 +73,32 @@ export function hrefOf(n: Pick<PortalNotification, 'data'>): string | null {
       return '/pharmacy-portal/compliance'
     case 'pharmacy_settings':
       return '/pharmacy-portal/settings'
+    case 'purchase_order':
+      return code ? `/pharmacy-portal/purchase-orders/${encodeURIComponent(code)}` : '/pharmacy-portal/purchase-orders'
+    case 'supplier_return':
+      return code ? `/pharmacy-portal/supplier-returns/${encodeURIComponent(code)}` : '/pharmacy-portal/supplier-returns'
+    case 'stock_count':
+      return code ? `/pharmacy-portal/stock-counts/${encodeURIComponent(code)}` : '/pharmacy-portal/stock-counts'
+    case 'recall':
+      return code ? `/pharmacy-portal/recalls/${encodeURIComponent(code)}` : '/pharmacy-portal/recalls'
+    // Settlements (ready, paid).
+    case 'payout':
+      return code ? `/pharmacy-portal/finance/${encodeURIComponent(code)}` : '/pharmacy-portal/finance'
     default:
       return null
   }
 }
 
 /** The button a notification offers, by what it opens. */
+const ACTION_LABEL: Record<string, string> = {
+  inventory: 'Review stock',
+  pharmacy_compliance: 'Open compliance',
+  pharmacy_settings: 'Open settings',
+  purchase_order: 'View purchase order',
+  supplier_return: 'View supplier return',
+  stock_count: 'Review stock count',
+  recall: 'View recall',
+  payout: 'View settlement',
+}
 export const actionLabel = (n: Pick<PortalNotification, 'data' | 'event'>) =>
-  n.data?.type === 'inventory' ? 'Review stock' : n.data?.type === 'pharmacy_compliance' ? 'Open compliance' : n.data?.type === 'pharmacy_settings' ? 'Open settings' : n.event === 'pharmacy.order_assigned' ? 'Open order' : hrefOf(n) ? 'View order' : null
+  ACTION_LABEL[n.data?.type ?? ''] ?? (n.event === 'pharmacy.order_assigned' ? 'Open order' : hrefOf(n) ? 'View order' : null)

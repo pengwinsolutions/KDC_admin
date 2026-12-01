@@ -200,11 +200,11 @@ export interface PatientRules {
  * are on (cash, home collection) and whether online payment is set up (`payments` is null when not).
  */
 export async function getPatientConfig(): Promise<{ rules: PatientRules; features: Record<string, boolean>; onlinePayments: boolean }> {
-  const c = await api.get<{ rules: Partial<PatientRules>; features: Record<string, boolean>; payments?: { razorpayKeyId?: string | null } | null }>('/config/public', { app: 'patient' })
+  const c = await api.get<{ rules: Partial<PatientRules>; features: Record<string, boolean>; payments?: { provider: 'cashfree'; environment: 'sandbox' | 'production' } | null }>('/config/public', { app: 'patient' })
   return {
     rules: { labVisitDiscount: c.rules?.labVisitDiscount ?? 0, homeCollectionFee: num(c.rules?.homeCollectionFee ?? 0), bookingHorizonDays: c.rules?.bookingHorizonDays ?? 7, slotHoldMinutes: c.rules?.slotHoldMinutes ?? 10 },
     features: c.features ?? {},
-    onlinePayments: Boolean(c.payments?.razorpayKeyId),
+    onlinePayments: Boolean(c.payments?.provider),
   }
 }
 

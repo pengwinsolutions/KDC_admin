@@ -73,6 +73,8 @@ export interface TicketMessage {
   name: string
   at: string
   text: string
+  /** File ids (purpose ticket_attachment), opened through the ticket's attachment route. */
+  attachments?: number[]
 }
 
 export interface SupportTicket {
@@ -86,6 +88,8 @@ export interface SupportTicket {
   assignee?: string
   createdAt: string
   updatedAt: string
+  /** The KDC+ reference the requester quoted (appointment, order, membership…), if any. */
+  bookingRef?: string
   thread: TicketMessage[]
 }
 

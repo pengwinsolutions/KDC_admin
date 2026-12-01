@@ -78,7 +78,7 @@ export function ReturnDetailScreen({ code }: { code: string }) {
           submitLabel: 'Record refund',
           onSubmit: async (v) => done(await act(() => refundReturn(r.code, { reference: v.reference, paidBy: v.paidBy as 'kdc' | 'pharmacy' }), 'Cash refund recorded')),
         })
-      : confirmAction({ title: `Refund ${paise(cnTotal)}?`, description: `Credit note ${r.creditNote?.number ?? ''}: refunded to the patient’s original online payment (Razorpay).`, confirmLabel: 'Refund', onConfirm: async () => done(await act(() => refundReturn(r.code), 'Refund queued')) })
+      : confirmAction({ title: `Refund ${paise(cnTotal)}?`, description: `Credit note ${r.creditNote?.number ?? ''}: refunded to the patient’s original online payment (Cashfree).`, confirmLabel: 'Refund', onConfirm: async () => done(await act(() => refundReturn(r.code), 'Refund queued')) })
 
   const stepIndex = STEPS.indexOf(r.status as (typeof STEPS)[number])
   const off = r.status === 'rejected' || r.status === 'cancelled'

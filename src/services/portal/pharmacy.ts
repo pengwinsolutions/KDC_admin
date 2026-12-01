@@ -115,10 +115,11 @@ async function rejectPrescription(b: StoreApiBase, code: string, note: string): 
 }
 
 /**
- * One step along placed → confirmed → packed → out_for_delivery → delivered; going out needs the rider. Never sends pharmacyCode (the server refuses it here).
+ * One step along placed → confirmed → packed → out_for_delivery → delivered; going out needs the rider, delivering the
+ * patient's 4-digit delivery code (`otp`: wrong 422 errors.otp; the 5th wrong code locks it, 409). Never sends pharmacyCode (the server refuses it here).
  * Packing may override the FEFO allocation with `batches` (per order item, quantities summing to the line's).
  */
-async function advanceOrder(b: StoreApiBase, code: string, details: { riderName?: string; riderMobile?: string; batches?: BatchPick[] } = {}): Promise<PortalOrder> {
+async function advanceOrder(b: StoreApiBase, code: string, details: { riderName?: string; riderMobile?: string; batches?: BatchPick[]; otp?: string } = {}): Promise<PortalOrder> {
   const { batches, ...rest } = details
   const id = (v: string) => (/^\d+$/.test(v) ? Number(v) : v)
   const body = batches?.length ? { ...rest, batches: batches.map((b) => ({ orderItemId: id(b.orderItemId), batchId: id(b.batchId), qty: b.qty })) } : rest
@@ -205,7 +206,7 @@ export function storeOrdersApi(b: StoreApiBase) {
     prescriptionFile: (code: string, fileId: number | string) => prescriptionFile(b, code, fileId),
     verifyOrder: (code: string) => verifyOrder(b, code),
     rejectPrescription: (code: string, note: string) => rejectPrescription(b, code, note),
-    advanceOrder: (code: string, details?: { riderName?: string; riderMobile?: string; batches?: BatchPick[] }) => advanceOrder(b, code, details),
+    advanceOrder: (code: string, details?: { riderName?: string; riderMobile?: string; batches?: BatchPick[]; otp?: string }) => advanceOrder(b, code, details),
     cancelOrder: (code: string, reason: string) => cancelOrder(b, code, reason),
   }
 }

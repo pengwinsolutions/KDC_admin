@@ -17,7 +17,10 @@ interface ApiAppointment {
   fee: number
   platformFee: number
   memberDiscount: number
+  total: number
+  paymentStatus: string
   paidVia: string | null
+  prescriptionCode: string | null
   location: string | null
   cancellation: { reason: string | null } | null
 }
@@ -51,6 +54,9 @@ const toRow = (a: ApiAppointment): Appointment => ({
   memberDiscount: a.memberDiscount,
   isFollowUp: a.isFollowUp,
   paidVia: a.paidVia ?? '',
+  total: a.total,
+  paymentStatus: a.paymentStatus,
+  prescriptionCode: a.prescriptionCode ?? undefined,
   location: a.location ?? undefined,
   cancelReason: a.cancellation?.reason ?? undefined,
 })

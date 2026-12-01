@@ -242,3 +242,13 @@ export interface AgentInput {
 }
 
 export type AgentContact = { mobile: string; email: string | null; emergencyPhone: string | null }
+
+/** A PIN code an agent can be given: its area names, demand and current coverage. */
+export interface ServiceArea {
+  pincode: string
+  areas: string[]
+  /** Home collections booked there in the last 30 days. */
+  bookings30d: number
+  /** Active agents already covering it. */
+  agentsCovering: number
+}

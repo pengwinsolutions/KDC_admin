@@ -56,7 +56,8 @@ export const getOverview = () =>
   })
 
 /** GET /v1/badges: counts shown next to sidebar items */
-export const getNavCounts = () =>
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- same signature as the live one (data version)
+export const getNavCounts = (_version = 0) =>
   respond(() => {
     const d = db()
     return {

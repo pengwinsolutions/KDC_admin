@@ -419,12 +419,14 @@ export interface CatalogueItem {
   price: number
   gstRate: number | null
   hsnCode: string | null
+  /** Composition (generic substitution compares the set); empty when the server didn't send it. */
+  salts: string[]
 }
 
 /** GET {base}/catalogue?q= (active medicines only). */
 async function searchCatalogue(b: StoreApiBase, q: string): Promise<CatalogueItem[]> {
   const r = await api.get<Raw[] | { rows: Raw[] }>(`${b}/catalogue`, { q: q.trim().slice(0, 100) || undefined })
-  return rowsOf(r).map((m) => ({ code: str(m.code ?? m.medicineCode), name: str(m.name), pack: str(m.pack), strength: strOrNull(m.strength), manufacturer: strOrNull(m.manufacturer), mrp: num(m.mrp), price: num(m.price), gstRate: numOrNull(m.gstRate), hsnCode: strOrNull(m.hsnCode) }))
+  return rowsOf(r).map((m) => ({ code: str(m.code ?? m.medicineCode), name: str(m.name), pack: str(m.pack), strength: strOrNull(m.strength), manufacturer: strOrNull(m.manufacturer), mrp: num(m.mrp), price: num(m.price), gstRate: numOrNull(m.gstRate), hsnCode: strOrNull(m.hsnCode), salts: Array.isArray(m.salts) ? m.salts.map(String) : [] }))
 }
 
 /* ---------------------------------------------------------------- receipts (GRN) */

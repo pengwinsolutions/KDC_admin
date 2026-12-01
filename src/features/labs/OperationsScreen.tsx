@@ -19,7 +19,8 @@ import { BookingSheet } from './BookingSheet'
 import { BookingStatusBadge, useUrlState } from './shared'
 
 const FILTER_KEYS = ['status', 'method', 'lab', 'agent'] as const
-const allAgents = () => getRoster()
+// The agent filter needs agents.view (medical reviewers see labs without it): no request, no filter options.
+const allAgents = () => (can('agents.view') ? getRoster() : Promise.resolve([] as Awaited<ReturnType<typeof getRoster>>))
 
 const columns: Column<BookingRow>[] = [
   { key: 'code', header: 'Booking', cell: (b) => <span className="tnum font-medium whitespace-nowrap text-ink-700">{b.code}</span>, csv: (b) => b.code },
@@ -68,7 +69,7 @@ export function OperationsScreen() {
     { key: 'status', label: 'Statuses', options: BOOKING_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] })) },
     { key: 'method', label: 'Methods', options: [{ value: 'home_collection', label: 'Home collection' }, { value: 'lab_visit', label: 'Lab visit' }] },
     { key: 'lab', label: 'Labs', options: (labs.data ?? []).map((l) => ({ value: l.code, label: l.name })) },
-    { key: 'agent', label: 'Agents', options: (agents.data ?? []).map((a) => ({ value: a.code, label: a.name })) },
+    ...(can('agents.view') ? [{ key: 'agent', label: 'Agents', options: (agents.data ?? []).map((a) => ({ value: a.code, label: a.name })) }] : []),
   ]
   const initialFilters = Object.fromEntries(FILTER_KEYS.map((k) => [k, url.get(k)]).filter(([, v]) => v))
 

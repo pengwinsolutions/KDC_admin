@@ -11,6 +11,8 @@ import { nowIso } from '@/lib/clock'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { listPharmacies } from '@/services/pharmacy.service'
+import { pharmacyOptions } from '@/services/pharmacy-money.service'
+import { can } from '@/store/session.store'
 import { SETTLEMENT_STATUS_LABEL, type SettlementDirection, type SettlementStatus } from '@/services/pharmacy-money.service'
 
 /** Shared bits of the Wave 5 finance screens (settlements, GST registers, KPIs, finance profile). */
@@ -48,7 +50,12 @@ export function DirectionChip({ direction, className }: { direction: SettlementD
 
 /** Active partner pharmacies (code + name), for pickers and filters. */
 export function usePartners() {
-  const fetcher = useCallback(() => listPharmacies({ page: 1, pageSize: 500 }).then((p) => p.rows.filter((r) => r.status === 'active').map((r) => ({ value: r.id, label: r.name }))), [])
+  const fetcher = useCallback(async () => {
+    if (can('pharmacy.view')) return listPharmacies({ page: 1, pageSize: 500 }).then((p) => p.rows.filter((r) => r.status === 'active').map((r) => ({ value: r.id, label: r.name })))
+    // Finance roles have no pharmacy.view: the reports picker list instead.
+    if (can('reports.view')) return pharmacyOptions().then((rows) => rows.map((r) => ({ value: r.code, label: r.name })))
+    return []
+  }, [])
   return useResource(fetcher, 'partners').data ?? []
 }
 

@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { usePathname } from 'next/navigation'
 import { create } from 'zustand'
 import { LIVE } from '@/lib/api/config'
+import { onForbidden } from '@/lib/api/http'
 import { getMyPermissions } from '@/services/portal/pharmacy'
 import { kindOf, useSessionStore, type AdminSession } from '@/store/session.store'
 import { ALL_PERMISSIONS, EMPLOYEE_DEFAULTS, normalise, type PharmacyPermission } from './permissions'
@@ -11,7 +12,7 @@ import { ALL_PERMISSIONS, EMPLOYEE_DEFAULTS, normalise, type PharmacyPermission 
  * What the signed-in partner may do in the portal, from GET /pharmacy-portal/me.
  * Owners have everything (no request). An employee's list is fetched when the
  * portal opens and again on navigation and when the tab comes back (at most every
- * REFRESH_MS), so an owner's change shows up without signing in again; the server
+ * REFRESH_MS) and after any 403, so an owner's change shows up without signing in again; the server
  * applies it at once either way.
  */
 interface State {
@@ -59,6 +60,8 @@ export function useSyncPortalPermissions() {
   useEffect(() => {
     if (fetches && key) void refresh(key)
   }, [fetches, key, pathname])
+  // A 403 means the list we show may be stale (an owner just took something away): fetch it again.
+  useEffect(() => (fetches ? onForbidden(reloadPortalPermissions) : undefined), [fetches])
   useEffect(() => {
     if (!fetches || !key) return
     const again = () => document.visibilityState === 'visible' && void refresh(key)

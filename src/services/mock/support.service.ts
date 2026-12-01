@@ -32,7 +32,9 @@ function patch(id: string, action: string, fn: (t: SupportTicket) => void) {
 }
 
 /** POST /v1/support/tickets/:id/messages */
-export const replyTicket = (id: string, text: string, internal: boolean) =>
+// Demo data keeps no files, so attachments are dropped.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- same signature as the live service
+export const replyTicket = (id: string, text: string, internal: boolean, attachments: number[] = []) =>
   patch(id, internal ? 'Added internal note' : 'Replied to ticket', (t) => {
     t.thread.push({ id: `m${t.thread.length + 1}`, from: internal ? 'note' : 'support', name: `${actorName().split(' ')[0]} · KDC+ Support`, at: nowIso(), text })
     if (!internal && t.status === 'open') t.status = 'in_progress'
@@ -42,3 +44,8 @@ export const replyTicket = (id: string, text: string, internal: boolean) =>
 export const setTicketStatus = (id: string, status: TicketStatus) => patch(id, `Set ticket status to ${status}`, (t) => { t.status = status })
 export const setTicketPriority = (id: string, priority: TicketPriority) => patch(id, `Set ticket priority to ${priority}`, (t) => { t.priority = priority })
 export const assignTicket = (id: string, assignee: string) => patch(id, `Assigned ticket to ${assignee}`, (t) => { t.assignee = assignee })
+
+/** Demo data has no files: attaching and opening attachments need the live backend. */
+type Uploaded = { id: number; name: string; mime: string; sizeBytes: number }
+export const uploadTicketFile: (file: File) => Promise<Uploaded> = () => Promise.reject(new Error('Attachments need the live backend.'))
+export const ticketAttachment: (id: string, fileId: number) => Promise<{ blob: Blob; name: string | null }> = () => Promise.reject(new Error('Attachments need the live backend.'))

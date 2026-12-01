@@ -41,15 +41,17 @@ interface ApiNotification {
 /**
  * Where a notice about each kind of record leads: the record itself where the screen
  * opens one from the URL, else its list. (Doctor verification opens by application id,
- * which the notice doesn't carry, so it goes to the queue.)
+ * which the notice doesn't carry, so it goes to the queue searched for the doctor's code.)
  */
-export function noticeHref(type: string | undefined, code: string | null | undefined): string | undefined {
+export function noticeHref(type: string | undefined, code: string | null | undefined, event?: string): string | undefined {
   const c = code ? encodeURIComponent(code) : ''
   switch (type) {
     case 'support_ticket':
       return c ? `/support?open=${c}` : '/support'
+    // admin.doctor_registering: the doctor hasn't submitted yet (Doctors → Registering); the rest are in the queue. Both carry the doctor's code.
     case 'verification':
-      return '/doctors/verification'
+      if (event === 'admin.doctor_registering') return c ? `/doctors?view=registering&q=${c}` : '/doctors?view=registering'
+      return c ? `/doctors/verification?q=${c}` : '/doctors/verification'
     case 'order':
       return c ? `/pharmacy?order=${c}` : '/pharmacy'
     case 'lab_booking':
@@ -57,13 +59,20 @@ export function noticeHref(type: string | undefined, code: string | null | undef
       return c ? `/labs?open=${c}` : '/labs'
     case 'inventory':
       return '/pharmacy/store/inventory'
+    // A partner pharmacy (paused, resumed, deactivated; its documents and change requests, which its Compliance tab holds).
+    case 'pharmacy':
+      return c ? `/pharmacy/partners/${c}${event && /document|change_requested/.test(event) ? '?tab=compliance' : ''}` : '/pharmacy?tab=partners'
     // Wave 4: a pharmacy acknowledged a recall / a recall reached the KDC+ Store.
     case 'recall':
       return c ? `/pharmacy/recalls/${c}` : '/pharmacy/recalls'
     case 'payment':
-      return '/finance/transactions'
+      // admin.refund_failed carries the refund's code (KDC-RF…).
+      return code?.startsWith('KDC-RF') ? '/finance/refunds' : '/finance/transactions'
+    case 'bank_account':
+      return '/finance/bank-accounts'
     case 'payout':
-      return '/finance/payouts'
+      // admin.settlement_to_approve carries a pharmacy settlement's code (KDC-PST…); doctor payouts are on Finance.
+      return code?.startsWith('KDC-PST') ? '/pharmacy/settlements' : '/finance/payouts'
     case 'campaign':
       return c ? `/notifications/campaigns/${c}` : '/notifications/campaigns'
     default:
@@ -78,7 +87,7 @@ const toNotice = (n: ApiNotification): AdminNotification => ({
   body: n.body,
   at: n.createdAt,
   unread: n.unread,
-  href: noticeHref(n.data?.type, n.data?.code),
+  href: noticeHref(n.data?.type, n.data?.code, n.event),
   event: n.event,
   code: n.data?.code ?? null,
   priority: n.priority ?? 'normal',
