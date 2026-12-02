@@ -1,6 +1,7 @@
 'use client'
 import { useSessionStore, type AccountKind, type AdminSession } from '@/store/session.store'
 import { SEGMENT } from '@/lib/portal'
+import { useLabCart } from '@/features/patient-portal/labs/cart'
 import { API_URL } from './config'
 import { ApiError } from './errors'
 
@@ -273,7 +274,18 @@ export async function signOutLive(kind: AccountKind = current()): Promise<void> 
   const store = useSessionStore.getState()
   const token = store.portal === kind ? store.accessToken : (store.others[kind]?.accessToken ?? null)
   store.signOut(kind)
+  if (kind === 'patient') forgetPatientDrafts()
   await session(kind, 'logout', undefined, token ?? undefined).catch(() => undefined)
+}
+
+/** The lab-booking draft (tests, held slot, chosen member and address) is this tab's: the next person to sign in here mustn't see it. */
+function forgetPatientDrafts() {
+  useLabCart.setState({ tests: [] })
+  try {
+    for (const k of Object.keys(sessionStorage)) if (k.startsWith('kdc-portal-lab-')) sessionStorage.removeItem(k)
+  } catch {
+    // storage blocked: nothing was kept
+  }
 }
 
 /** Sends a code to set a first password (invited admins and pharmacy people) or reset a forgotten one. */

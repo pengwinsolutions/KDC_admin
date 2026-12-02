@@ -123,6 +123,18 @@ async function requestOnce<T>(method: string, path: string, opts: Options): Prom
   return json?.data as T
 }
 
+/**
+ * Types a downloaded file may keep. Files are opened from blob: URLs, which run with
+ * the panel's own origin, so a file served as HTML, SVG, XML (or with no type, which
+ * the browser would sniff) could run script as the signed-in person. Anything outside
+ * this list becomes application/octet-stream: it can still be saved, never rendered.
+ */
+const VIEWABLE = /^(application\/(pdf|zip|json|octet-stream|vnd\.(openxmlformats-[\w.-]+|ms-excel))|image\/(png|jpe?g|webp|gif|heic|heif|avif)|text\/(csv|plain))$/i
+
+function inert(blob: Blob): Blob {
+  return VIEWABLE.test(blob.type.split(';')[0].trim()) ? blob : new Blob([blob], { type: 'application/octet-stream' })
+}
+
 export const api = {
   get: <T>(path: string, query?: Query) => request<T>('GET', path, { query }),
   post: <T>(path: string, body?: unknown, headers?: Record<string, string>) => request<T>('POST', path, { body: body ?? {}, headers }),
@@ -133,7 +145,7 @@ export const api = {
   async file(path: string, query?: Query): Promise<{ blob: Blob; name: string | null }> {
     const res = await request<Response>('GET', path, { query, raw: true })
     const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? null
-    return { blob: await res.blob(), name }
+    return { blob: inert(await res.blob()), name }
   },
   /** POST /files (multipart: file + purpose). The file must then be attached to a record, or the server deletes it after a day. */
   upload(file: File, purpose: string) {
