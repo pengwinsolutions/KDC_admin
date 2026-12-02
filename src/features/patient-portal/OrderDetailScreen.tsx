@@ -12,13 +12,16 @@ import { useCallback, useState } from 'react'
 import { AlertTriangle, Check, Clock, Copy, CreditCard, Download, Headphones, KeyRound, Loader2, Lock, MapPin, Package, PackageOpen, PackageX, Phone, ShieldCheck, Truck, Undo2, Wallet, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { ApiError } from '@/lib/api/errors'
 import { useResource } from '@/hooks/useResource'
 import { errorText } from '@/lib/api/errors'
 import { dateTime, time } from '@/lib/format'
 import { addressLine, invoicePdf, num, pharmacyName } from '@/services/portal/patient'
-import { canRequestReturn, deliveryWindow, returnableQty, getPlacedOrder, isDelayed, lastFailure, MAX_DELIVERY_ATTEMPTS, orderedAt, orderInvoice, returnReason, type DeliveryAttempt, type PlacedOrder } from '@/services/portal/patient-pharmacy'
+import { CANCEL_REASONS, canPatientCancel, cancelPharmacyOrder, canRequestReturn, deliveryWindow, returnableQty, getPlacedOrder, isDelayed, lastFailure, MAX_DELIVERY_ATTEMPTS, orderedAt, orderInvoice, returnReason, type DeliveryAttempt, type PlacedOrder } from '@/services/portal/patient-pharmacy'
 import { payFor } from './checkout'
-import { download } from './common'
+import { ChoiceChips, download } from './common'
 import { Badge, EmptyState, PageHeader, Section, StatusTimeline, SummaryCard, rupees, type TimelineStep } from './ui/premium'
 import { payKeyFor } from './pharmacy/CheckoutScreen'
 import { MedicineThumb, usePharmacyRules, useVisibleInterval } from './pharmacy/parts'
@@ -408,7 +411,8 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
           </Section>
           {!delivered && !stopped && !lapsed ? (
             <div className="rounded-card bg-white p-5 text-body-sm text-ink-600 shadow-tile">
-              <p className="font-semibold text-ink-900">{out || failed ? 'Need help with this delivery?' : 'Need to change or cancel this order?'}</p>
+              {canPatientCancel(o) ? <CancelOrder o={o} onDone={res.reload} /> : null}
+              <p className="font-semibold text-ink-900">{out || failed ? 'Need help with this delivery?' : canPatientCancel(o) ? 'Need to change this order?' : 'Need to change or cancel this order?'}</p>
               <p className="mt-1">
                 {failed ? 'Our support team can help arrange the next delivery or correct the address.' : out ? 'It’s already with the delivery partner; our support team can still help.' : 'Our support team can help before it’s out for delivery.'}{' '}
                 {support ? (
@@ -544,5 +548,87 @@ function AttemptsHistory({ attempts }: { attempts: DeliveryAttempt[] }) {
           })}
       </ol>
     </Section>
+  )
+}
+
+/**
+ * "Cancel order" (the app's CancelOrderSheet): before the pharmacy packs it. An optional reason, what
+ * happens to the money, then the server cancels it; once packed it answers 409 with its message.
+ */
+function CancelOrder({ o, onDone }: { o: PlacedOrder; onDone: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [other, setOther] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  // Paid online already: refunded in full. Cash on delivery or not paid yet: nothing was charged.
+  const refund = o.paymentMethod === 'online' && !o.paymentRequired && o.status !== 'pending_payment' ? num(o.bill.total) : 0
+  const close = () => {
+    if (busy) return
+    setOpen(false)
+    setRefused(null)
+  }
+  const cancel = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const said = reason === 'Other' ? other.trim() : reason || undefined
+      const done = await cancelPharmacyOrder(o.code, said)
+      const back = num(done.cancellation?.refundAmount ?? 0)
+      toast.success('Order cancelled', { description: back > 0 ? `${rupees(back)} is being refunded to your original payment method.` : 'Nothing has been charged.' })
+      setOpen(false)
+      onDone()
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) setRefused(e.message)
+      else toast.error(errorText(e))
+      onDone()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <Button variant="secondary" className="mb-4 w-full text-critical-700" onClick={() => setOpen(true)}>
+        <XCircle />
+        Cancel order
+      </Button>
+      <Dialog open={open} onOpenChange={(v) => (v ? setOpen(true) : close())}>
+        <DialogContent title="Cancel this order?" description={refund > 0 ? `${rupees(refund)} will be refunded to your original payment method` : 'Nothing has been charged'}>
+          <DialogBody className="space-y-4 text-body-sm text-ink-600">
+            {refused ? (
+              <p className="rounded-tile bg-caution-50 p-3 text-caution-700" role="alert">
+                <span className="font-semibold">This order can’t be cancelled here. </span>
+                {refused}{' '}
+                <Link href="/my/help" className="font-semibold underline">Get help</Link>
+              </p>
+            ) : (
+              <>
+                <p>
+                  {refund > 0
+                    ? `The pharmacy is told to stop, and ${rupees(refund)} goes back to your original payment method in full (usually 5–7 working days).`
+                    : 'The pharmacy is told to stop. Nothing has been charged, so there’s nothing to refund.'}
+                </p>
+                <div>
+                  <p className="mb-2 text-caption font-semibold text-ink-500">Why are you cancelling? (optional)</p>
+                  <ChoiceChips label="Reason" options={CANCEL_REASONS.map((r) => ({ value: r, label: r }))} value={reason} onChange={setReason} allowClear />
+                </div>
+                {reason === 'Other' ? <Input aria-label="Your reason" value={other} onChange={(e) => setOther(e.target.value.slice(0, 255))} placeholder="Tell us why (optional)" className="h-11" /> : null}
+              </>
+            )}
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="secondary" onClick={close} disabled={busy}>
+              {refused ? 'Close' : 'Keep order'}
+            </Button>
+            {refused ? null : (
+              <Button variant="destructive" onClick={() => void cancel()} disabled={busy} aria-busy={busy}>
+                {busy ? <Loader2 className="animate-spin" /> : null}
+                Yes, cancel order
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

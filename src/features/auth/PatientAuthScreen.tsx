@@ -34,6 +34,32 @@ function mobileProblem(m: string): string | null {
 const spaced = (m: string) => (m.length > 5 ? `${m.slice(0, 5)} ${m.slice(5)}` : m)
 /** "+91 98XXX XX187": enough to recognise the number. */
 const masked = (m: string) => `+91 ${m.slice(0, 2)}XXX XX${m.slice(7)}`
+/** The server's per-number resend wait (a code was sent moments ago and still works), as opposed to the general rate limit. */
+const RESEND_WAIT = /wait (\d+) seconds? before requesting another code/i
+/** The code last sent from this tab and not used yet (number and length), so a reload can go straight back to entering it. */
+const SENT_KEY = 'kdc-my-otp-sent'
+function remember(mobile: string, codeLength: number) {
+  try {
+    window.sessionStorage.setItem(SENT_KEY, JSON.stringify({ mobile, codeLength }))
+  } catch {
+    // Storage blocked: the default length is used.
+  }
+}
+function forget() {
+  try {
+    window.sessionStorage.removeItem(SENT_KEY)
+  } catch {
+    // Nothing kept.
+  }
+}
+function recalled(mobile: string): number | null {
+  try {
+    const v = JSON.parse(window.sessionStorage.getItem(SENT_KEY) ?? 'null') as { mobile?: string; codeLength?: number } | null
+    return v?.mobile === mobile && v.codeLength ? v.codeLength : null
+  } catch {
+    return null
+  }
+}
 /** "01:05" for 65 seconds (the server's resend wait can be minutes). */
 const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 
@@ -104,10 +130,15 @@ function MobileStep({ mode, onMode, onSent }: { mode: Mode; onMode: (m: Mode) =>
     try {
       const r = await requestPatientOtp(mobile)
       lastSent.current = { mobile, codeLength: r.codeLength }
+      remember(mobile, r.codeLength)
       onSent(mobile, r.codeLength, r.resendAfterSeconds)
     } catch (err) {
-      // Back from the code step to the same number: the code already sent still works.
-      if (err instanceof ApiError && err.status === 429 && lastSent.current?.mobile === mobile) return onSent(mobile, lastSent.current.codeLength, 60)
+      // A code this tab sent moments ago (back from the code step, or a reload) still works: go on to
+      // enter it, with the server's wait before another can be sent.
+      // (Only a code this tab sent and hasn't used: after signing in, the code is spent and the wait message shows.)
+      const wait = err instanceof ApiError && err.status === 429 ? RESEND_WAIT.exec(err.message) : null
+      const unused = lastSent.current?.mobile === mobile ? lastSent.current.codeLength : recalled(mobile)
+      if (wait && unused) return onSent(mobile, unused, Number(wait[1]))
       setError(errorText(err))
       setBusy(false)
     }
@@ -233,6 +264,7 @@ function CodeStep({ mode, mobile, codeLength, resendAt, onBack, onResent }: { mo
     try {
       // The session is adopted; the screen above moves on to My KDC+ (profile setup first for a new account).
       await verifyPatientOtp(mobile, code)
+      forget()
     } catch (err) {
       setError(errorText(err))
       setBusy(false)
@@ -244,6 +276,7 @@ function CodeStep({ mode, mobile, codeLength, resendAt, onBack, onResent }: { mo
     setCode('')
     try {
       const r = await requestPatientOtp(mobile)
+      remember(mobile, r.codeLength)
       setNow(Date.now())
       onResent(Date.now() + r.resendAfterSeconds * 1000)
     } catch (err) {

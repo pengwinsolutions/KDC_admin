@@ -8,7 +8,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, BadgeIndianRupee, Check, Clock, CreditCard, FileText, Loader2, MapPinOff, Plus, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, BadgeIndianRupee, Check, Clock, CreditCard, FileText, Loader2, Lock, MapPinOff, Plus, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils'
 import { AddressPicker, type AddressView } from '@/features/patient-portal/shared/pickers'
 import { newIdempotencyKey, payFor, type PayResult } from '@/features/patient-portal/checkout'
 import { CardSkeleton, EmptyState, FlowLayout, PageHeader, Section, Stepper, SummaryCard, rupees } from '@/features/patient-portal/ui/premium'
-import { checkServiceable, forgetServiceable, isNotServiceable, memberPrice, notServiceableText, openDeliverySlots, placeOrder, priceOf, type DeliverySlot } from '@/services/portal/patient-pharmacy'
+import { cancelPharmacyOrder, checkServiceable, forgetServiceable, isNotServiceable, memberPrice, notServiceableText, openDeliverySlots, placeOrder, priceOf, type DeliverySlot } from '@/services/portal/patient-pharmacy'
 import { cart, isStaleUpload, rxCoverage, rxPayload } from './cart'
 import { MedicineThumb } from './parts'
 import { billRows, FLOW_STEPS, useCartBill } from './CartScreen'
@@ -76,7 +76,7 @@ const RESULT_TEXT: Record<Exclude<PayResult['status'], 'paid'>, string> = {
 
 export function CheckoutScreen() {
   const router = useRouter()
-  const { lines, rx, ready, rate, rules, bill } = useCartBill()
+  const { lines, rx, ready, rate, rules, bill, flagged } = useCartBill()
   const coverage = rxCoverage(lines, rx)
   const [address, setAddress] = useState<AddressView | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -180,6 +180,23 @@ export function CheckoutScreen() {
     }
   }
 
+  /** Lets go of the held order (unpaid, so nothing to refund) so the address, slot or payment can change. */
+  const startOver = async () => {
+    if (!held || submitting.current) return
+    submitting.current = true
+    setBusy('placing')
+    try {
+      await cancelPharmacyOrder(held.code, 'Changed the address, slot or payment before paying')
+    } catch {
+      // Already lapsed or cancelled: nothing is held either way.
+    } finally {
+      setHeld(null)
+      setOutcome(null)
+      setBusy(null)
+      submitting.current = false
+    }
+  }
+
   const place = async () => {
     if (submitting.current) return
     setError(null)
@@ -204,6 +221,7 @@ export function CheckoutScreen() {
     if (!chosen) return setError('No payment method is available right now. Please try again later.')
     const out = lines.filter((l) => !l.item.inStock)
     if (out.length) return setError(`Out of stock right now: ${out.map((l) => l.item.name).join(', ')}. Remove ${out.length === 1 ? 'it' : 'them'} from your cart.`)
+    if (flagged.length) return setError(`${flagged.map((f) => `${f.name}: ${f.problem}`).join('. ')}. Change it in your cart to continue.`)
     submitting.current = true
     setBusy('placing')
     try {
@@ -333,6 +351,18 @@ export function CheckoutScreen() {
             </Button>
           </div>
         ) : null}
+        {held && !busy ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-card bg-brand-50 p-4 ring-1 ring-inset ring-brand-100" role="status">
+            <Lock className="size-5 shrink-0 text-brand-600" />
+            <p className="min-w-0 flex-1 text-body-sm text-ink-700">
+              Order <span className="font-semibold">{held.code}</span> is held with this address, slot and payment until it’s paid. To change them, start again: nothing has been charged.
+            </p>
+            <Button size="sm" variant="secondary" onClick={() => void startOver()}>
+              Change address or slot
+            </Button>
+          </div>
+        ) : null}
+        <fieldset disabled={Boolean(held) || busy !== null} className="m-0 min-w-0 border-0 p-0">
         <div ref={addressRef} className="scroll-mt-24">
           <Section title="Delivery address">
             {blocked && pincode ? (
@@ -373,7 +403,9 @@ export function CheckoutScreen() {
             />
           </Section>
         </div>
+        </fieldset>
 
+        <fieldset disabled={Boolean(held) || busy !== null} className="m-0 min-w-0 border-0 p-0">
         <Section title="Delivery slot" description="Today’s windows close an hour before they end.">
           <div role="radiogroup" aria-label="Delivery slot" className="grid gap-3 sm:grid-cols-3">
             {slots.map((s) => {
@@ -397,6 +429,7 @@ export function CheckoutScreen() {
             })}
           </div>
         </Section>
+        </fieldset>
 
         <Section title="Payment method">
           <div role="radiogroup" aria-label="Payment method" className="grid gap-3">

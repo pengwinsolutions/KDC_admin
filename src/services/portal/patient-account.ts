@@ -205,8 +205,27 @@ export type TimelineFilter = 'all' | 'consultations' | 'prescriptions' | 'report
 export const getTimeline = (memberId: number, page = 1, type: TimelineFilter = 'all') =>
   api.get<{ rows: TimelineRow[]; total: number; page: number }>(`/patient/members/${memberId}/timeline`, { page, limit: TIMELINE_PAGE, type })
 
+/** A doctor who can see (or could see) a member's record: granted by a booking, ending on its own or revoked. */
+export interface RecordGrant {
+  id: number
+  doctor: { code: string; name: string; specialty: string | null }
+  grantedAt: string
+  expiresAt: string
+  revokedAt: string | null
+  active: boolean
+}
+export interface RecordAccess {
+  grants: RecordGrant[]
+  /** The latest reads of the record (who, what, when), newest first. */
+  recentAccess: { by: string; resource: string; at: string }[]
+}
+/** GET /patient/members/:id/record-access */
+export const getRecordAccess = (memberId: number) => api.get<RecordAccess>(`/patient/members/${memberId}/record-access`)
+/** DELETE /patient/record-access/:id: the doctor stops seeing the record (a new booking with them shares it again). */
+export const revokeRecordAccess = (grantId: number) => api.del(`/patient/record-access/${grantId}`)
+
 /** One statement about who sees health records, shown on Records and Profile alike. */
-export const RECORDS_PRIVACY = 'Only you can see your family’s records. When you book a consultation, that doctor can see the patient’s records for the visit and for a limited time after it; access then ends on its own.'
+export const RECORDS_PRIVACY = 'Only you can see your family’s records. When you book a consultation, that doctor can see the patient’s records for the visit and for a limited time after it; access then ends on its own, or you can end it sooner from Health records → Access.'
 
 export interface RecordCounts {
   prescriptions: number

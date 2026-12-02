@@ -7,7 +7,7 @@
  */
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { AlertCircle, CalendarClock, Check, ChevronRight, Clock, FlaskConical, Info, Loader2, Pill, RefreshCw, ShieldCheck, Sparkles, Stethoscope, TrendingUp } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -77,13 +77,18 @@ function usePay(onPaid: () => void) {
   const [busy, setBusy] = useState(false)
   const [outcome, setOutcome] = useState<Outcome>(null)
   const [hold, setHold] = useState<string | null>(null)
+  // A second click before the first has rendered "busy" must not start another payment.
+  const running = useRef(false)
   const pay = async (plan: PlanView) => {
+    if (running.current) return
+    running.current = true
     setBusy(true)
     setOutcome(null)
     try {
       const h = await holdMembership(plan.code)
       setHold(h.code)
-      const r = await payFor(h.code, `${key}:${plan.code}`)
+      // One key per hold: a lapsed hold replaced by a new one is a new payment, not a reused key.
+      const r = await payFor(h.code, `${key}:${h.code}`)
       if (r.status === 'paid') {
         toast.success('Your subscription is active')
         onPaid()
@@ -96,12 +101,13 @@ function usePay(onPaid: () => void) {
       setOutcome({ kind: /aren.t available|not available/i.test(text) ? 'unavailable' : 'failed', text })
     } finally {
       setBusy(false)
+      running.current = false
     }
   }
-  const checkAgain = async (plan: PlanView) => {
+  const checkAgain = async () => {
     if (!hold) return
     setBusy(true)
-    const r = await paidLater(hold, `${key}:${plan.code}`)
+    const r = await paidLater(hold, `${key}:${hold}`)
     setBusy(false)
     if (r === 'paid') onPaid()
     else if (r === 'refunded') setOutcome({ kind: 'refunded', text: 'The payment was refunded. Your money usually arrives in 5–7 working days.' })
@@ -273,7 +279,7 @@ function Offer({ m, plans, headline, onBack, onPaid }: { m: MembershipView; plan
                     {busy ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
                     Pay {rupees(plan.totalWithGst)}
                   </Button>
-                  <PayOutcome outcome={outcome} busy={busy} onRetry={() => void pay(plan)} onCheck={() => void checkAgain(plan)} />
+                  <PayOutcome outcome={outcome} busy={busy} onRetry={() => void pay(plan)} onCheck={() => void checkAgain()} />
                 </>
               )
             }
@@ -483,7 +489,7 @@ function Ended({ m, plans, onPlans, onPaid }: { m: MembershipView; plans: PlanVi
             </Button>
             <p className="text-caption text-ink-400">{plan.name} · {rupees(plan.price)} + GST</p>
             <Button variant="ghost" onClick={onPlans}>See other plans</Button>
-            <PayOutcome outcome={outcome} busy={busy} onRetry={() => void pay(plan)} onCheck={() => void checkAgain(plan)} />
+            <PayOutcome outcome={outcome} busy={busy} onRetry={() => void pay(plan)} onCheck={() => void checkAgain()} />
           </div>
         ) : null}
       </section>

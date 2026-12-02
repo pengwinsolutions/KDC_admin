@@ -7,7 +7,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useRef, useState } from 'react'
-import { CalendarClock, ChevronRight, Download, Eye, FileText, FileUp, FlaskConical, FolderOpen, Image as ImageIcon, Loader2, Lock, Pill, Trash2, Upload, Video } from 'lucide-react'
+import { CalendarClock, ChevronRight, ShieldCheck, Stethoscope, Download, Eye, FileText, FileUp, FlaskConical, FolderOpen, Image as ImageIcon, Loader2, Lock, Pill, Trash2, Upload, Video } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
@@ -26,14 +26,17 @@ import {
   addDocument,
   deleteDocument,
   documentFile,
+  getRecordAccess,
   getRecordCounts,
   getTimeline,
   getUploadRules,
   listDocuments,
+  revokeRecordAccess,
   typesLabel,
   uploadError,
   type DocumentKind,
   type DocumentRow,
+  type RecordGrant,
   type TimelineFilter,
   type TimelineRow,
   type TimelineType,
@@ -73,7 +76,7 @@ export function RecordsScreen() {
   const self = members.data?.find((m) => m.isSelf) ?? members.data?.[0]
   const memberId = Number(params.get('member')) || self?.id || null
   const member = members.data?.find((m) => m.id === memberId) ?? null
-  const tab = params.get('tab') === 'documents' ? 'documents' : 'timeline'
+  const tab = params.get('tab') === 'documents' ? 'documents' : params.get('tab') === 'access' ? 'access' : 'timeline'
   const [uploading, setUploading] = useState(params.get('upload') === '1')
   const [docsKey, setDocsKey] = useState(0)
 
@@ -117,11 +120,13 @@ export function RecordsScreen() {
             <TabsList>
               <TabsTrigger value="timeline">Health timeline</TabsTrigger>
               <TabsTrigger value="documents">Documents{counts.data ? ` (${counts.data.documents})` : ''}</TabsTrigger>
+              <TabsTrigger value="access">Access</TabsTrigger>
             </TabsList>
             <TabsContent value="timeline">{memberId ? <Timeline key={memberId} memberId={memberId} /> : <CardSkeleton rows={5} />}</TabsContent>
             <TabsContent value="documents">
               {member ? <Documents key={`${member.id}-${docsKey}`} member={member} onUpload={() => setUploading(true)} onChanged={() => setDocsKey((k) => k + 1)} /> : <CardSkeleton rows={4} />}
             </TabsContent>
+            <TabsContent value="access">{memberId ? <AccessPanel key={memberId} memberId={memberId} /> : <CardSkeleton rows={3} />}</TabsContent>
           </Tabs>
           <p className="flex items-start gap-2 rounded-tile bg-brand-50/60 p-4 text-body-sm text-brand-800">
             <Lock className="mt-0.5 size-4 shrink-0" />
@@ -148,6 +153,81 @@ export function RecordsScreen() {
         />
       ) : null}
     </>
+  )
+}
+
+/* ================================================================ access */
+
+const READ_LABEL: Record<string, string> = { patient_record: 'Health record', appointment: 'Appointment', prescription: 'Prescription', document: 'Document', timeline: 'Health timeline' }
+
+/** Who can see this member's records (doctors they booked, for a limited time) and the latest reads; ending a doctor's access early. */
+function AccessPanel({ memberId }: { memberId: number }) {
+  const fetchAccess = useCallback(() => getRecordAccess(memberId), [memberId])
+  const access = useResource(fetchAccess, String(memberId))
+  const [revoking, setRevoking] = useState<RecordGrant | null>(null)
+  if (access.error) return <EmptyState icon={<ShieldCheck />} title="Couldn’t load who can see these records" body={access.error} action={<Button variant="secondary" onClick={access.reload}>Try again</Button>} />
+  if (!access.data) return <CardSkeleton rows={4} />
+  const active = access.data.grants.filter((g) => g.active)
+  const reads = access.data.recentAccess.slice(0, 15)
+  return (
+    <div className="space-y-5">
+      <Section title="Doctors who can see these records" description="A doctor you book can see the records for the visit and for a limited time after it. You can end it sooner; booking them again shares the records again.">
+        {active.length ? (
+          <ul className="divide-y divide-ink-50">
+            {active.map((g) => (
+              <li key={g.id} className="flex flex-wrap items-center gap-3 py-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-tile bg-brand-50 text-brand-600">
+                  <Stethoscope className="size-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-body-sm font-semibold text-ink-900">{g.doctor.name}</p>
+                  <p className="text-caption text-ink-500">{g.doctor.specialty ? `${g.doctor.specialty} · ` : ''}Access until {date(g.expiresAt)}</p>
+                </div>
+                <Button size="sm" variant="secondary" className="text-critical-700" onClick={() => setRevoking(g)}>
+                  End access
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-body-sm text-ink-500">No doctor can see these records right now.</p>
+        )}
+      </Section>
+      <Section title="Recent views" description="Each time someone opened these records.">
+        {reads.length ? (
+          <ul className="divide-y divide-ink-50">
+            {reads.map((r, i) => (
+              <li key={`${r.at}-${i}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-body-sm">
+                <span className="text-ink-800">
+                  <span className="font-semibold">{r.by}</span> viewed {(READ_LABEL[r.resource] ?? r.resource.replace(/_/g, ' ')).toLowerCase()}
+                </span>
+                <span className="tnum text-caption text-ink-400">{date(r.at)}, {time(r.at)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-body-sm text-ink-500">Nobody has opened these records yet.</p>
+        )}
+      </Section>
+      <ConfirmDialog
+        open={revoking !== null}
+        onOpenChange={(o) => !o && setRevoking(null)}
+        title={revoking ? `End ${revoking.doctor.name}’s access?` : 'End access?'}
+        body="They’ll no longer see these records. If you book them again, the records are shared for that visit."
+        confirmLabel="End access"
+        onConfirm={async () => {
+          if (!revoking) return
+          try {
+            await revokeRecordAccess(revoking.id)
+            toast.success('Access ended', { description: `${revoking.doctor.name} can no longer see these records.` })
+            setRevoking(null)
+            access.reload()
+          } catch (e) {
+            toast.error(errorText(e))
+          }
+        }}
+      />
+    </div>
   )
 }
 

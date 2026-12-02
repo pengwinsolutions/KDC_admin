@@ -285,7 +285,7 @@ export function BookTestsScreen() {
   const pct = rate.data ?? 0
   const memberSaving = pct ? Math.round(((subtotal - visitDiscount) * pct) / 100) : 0
   const homeFee = home ? homeFeeRule : 0
-  const total = Math.max(0, subtotal - visitDiscount - memberSaving + homeFee)
+  const estimate = Math.max(0, subtotal - visitDiscount - memberSaving + homeFee)
   const cashAllowed = home && features['payments.cash'] !== false
   // Online payment off (no gateway): cash where it's allowed, else nothing to pay with.
   const pay: Pay = cashAllowed && (payPick === 'cash' || !onlinePayments) ? 'cash' : 'online'
@@ -319,6 +319,9 @@ export function BookTestsScreen() {
   }
 
   const choiceKey = JSON.stringify([codes, labCode, method, address?.id, date, win?.time, memberIds, pay])
+  /** The server's total for a held booking that differs from this page's estimate (shown, and paid only on the next tap). */
+  const [repriced, setRepriced] = useState<{ key: string; total: number } | null>(null)
+  const total = repriced?.key === choiceKey ? repriced.total : estimate
 
   /** Lets go of an unpaid hold (it takes a place in the window until it lapses). */
   const release = async (h: Held | null) => {
@@ -350,6 +353,13 @@ export function BookTestsScreen() {
         if (pay === 'online' && booking.paymentRequired) {
           held = { key: choiceKey, code: booking.code, idempotencyKey: newIdempotencyKey() }
           writeHeld(held)
+          // The server's bill is what's charged: if it differs from the estimate, show it and pay on the next tap.
+          const charged = num(booking.bill.total)
+          if (Math.abs(charged - estimate) >= 0.01) {
+            setRepriced({ key: choiceKey, total: charged })
+            setPayError(`The total for this booking is ${rupees(charged)} (today’s price from the lab). Your slot is held: tap Pay to confirm it.`)
+            return
+          }
         }
       }
       if (pay === 'online' && booking.paymentRequired && held) {

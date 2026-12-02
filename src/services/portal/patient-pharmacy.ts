@@ -153,6 +153,28 @@ export function pharmacyBill(subtotal: number, pct: number, rules: Pick<Pharmacy
   return { subtotal, memberSaving, deliveryFee, total: Math.round((after + deliveryFee) * 100) / 100, toFree: deliveryFee ? Math.ceil(rules.freeDeliveryAbove - after) : 0 }
 }
 
+/** The cart as the server prices it (POST /patient/pharmacy/orders/quote): exactly what placing it would charge. */
+export interface CartQuote {
+  bill: { subtotal: number; memberSaving: number; deliveryFee: number; total: number }
+  /** Lines the server can't sell as asked (left out of the bill), with why ("Only 2 left in stock"). */
+  flagged: { code: string; name: string; problem: string }[]
+  freeDeliveryAbove: number
+}
+interface ApiQuote {
+  lines: { medicineCode: string; name: string | null; available: boolean; problem: string | null }[]
+  bill: { subtotal: number | string; memberSaving: number | string; deliveryFee: number | string; total: number | string }
+  freeDeliveryAbove: number | string
+}
+export async function quoteCart(lines: { medicineCode: string; qty: number }[]): Promise<CartQuote> {
+  const q = await api.post<ApiQuote>('/patient/pharmacy/orders/quote', { lines })
+  const n = (v: number | string) => Number(v) || 0
+  return {
+    bill: { subtotal: n(q.bill.subtotal), memberSaving: n(q.bill.memberSaving), deliveryFee: n(q.bill.deliveryFee), total: n(q.bill.total) },
+    flagged: q.lines.filter((l) => !l.available).map((l) => ({ code: l.medicineCode, name: l.name ?? l.medicineCode, problem: l.problem ?? 'Not available' })),
+    freeDeliveryAbove: n(q.freeDeliveryAbove),
+  }
+}
+
 /* ---------------------------------------------------------------- prescriptions */
 
 /** What a prescription covers (orders.service.ts covers()): the same name, or a composition naming every salt. */
@@ -320,6 +342,21 @@ export const orderedAt = (o: { placedAt: string | null; createdAt?: string }) =>
 export const placeOrder = (input: PlaceOrderInput, idempotencyKey?: string) =>
   api.post<PlacedOrder>('/patient/pharmacy/orders', input, idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined)
 export const getPlacedOrder = (code: string) => api.get<PlacedOrder>(`/patient/pharmacy/orders/${enc(code)}`)
+
+/** Before the pharmacy packs it (waiting for payment, placed, confirmed) the patient can cancel; afterwards the server answers 409. */
+export const PATIENT_CANCELLABLE = ['pending_payment', 'placed', 'confirmed'] as const
+export const canPatientCancel = (o: { status: string }) => (PATIENT_CANCELLABLE as readonly string[]).includes(o.status)
+/** Why the patient is cancelling (the app's choices; "Other" lets them write it). */
+export const CANCEL_REASONS = ['Ordered by mistake', 'Found it elsewhere', 'Delivery too late', 'Other'] as const
+
+/**
+ * POST /patient/pharmacy/orders/:code/cancel {reason?}: the server releases the stock, refunds anything
+ * paid online in full (cancellation.refundAmount) and tells the pharmacy. 409 once packed.
+ */
+export function cancelPharmacyOrder(code: string, reason?: string) {
+  const why = reason?.trim()
+  return api.post<PlacedOrder>(`/patient/pharmacy/orders/${enc(code)}/cancel`, why && why.length >= 3 ? { reason: why.slice(0, 255) } : {})
+}
 
 /* ------------------------------------------------------------ serviceability */
 

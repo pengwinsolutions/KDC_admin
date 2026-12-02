@@ -340,6 +340,8 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
     try {
       const input = toInput(header, kept, attachment?.id ?? null, pickSupplier ? (supplier?.code ?? null) : undefined)
       const saved = code ? await updateReceipt(code, input) : await createReceipt(input)
+      // The server stores the lines afresh (new ids): edit those from now on, or a hidden rate sent back by its old id is lost.
+      if (saved.lines.length) setLines(fromReceipt(saved))
       setDirty(false)
       setGeneral(null)
       if (!quiet) toast.success(code ? 'Draft saved' : `Draft ${saved.code} saved`)
@@ -371,7 +373,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
   const onPost = () =>
     confirmAction({
       title: 'Post this receipt?',
-      description: `${count(lines.filter((l) => !isBlank(l)).length)} lines, ${rupee2(totals.total)}. The stock is added to your inventory and the receipt can’t be edited afterwards.`,
+      description: `${count(lines.filter((l) => !isBlank(l)).length)} lines${anyHidden ? '' : `, ${rupee2(totals.total)}`}. The stock is added to your inventory and the receipt can’t be edited afterwards.`,
       confirmLabel: 'Post receipt',
       onConfirm: async () => {
         setBusy('post')

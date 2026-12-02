@@ -2,12 +2,13 @@
 /** The cart (the app's CartScreen): quantities, prescription coverage, member savings, bill, on to checkout. */
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Crown, FileText, Plus, ShieldCheck, ShoppingCart, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge, CardSkeleton, EmptyState, FlowLayout, PageHeader, Section, Stepper, SummaryCard, rupees, type SummaryRow } from '@/features/patient-portal/ui/premium'
-import { getMedicines, memberPrice, pharmacyBill, priceOf, type MedicineView } from '@/services/portal/patient-pharmacy'
+import { LIVE } from '@/lib/api/config'
+import { getMedicines, memberPrice, pharmacyBill, priceOf, quoteCart, type CartQuote, type MedicineView } from '@/services/portal/patient-pharmacy'
 import { cart, rxCoverage, useCart, type CartLine } from './cart'
 import { medicineHref, MedicineThumb, PriceLine, QtyStepper, RxBadge, useMemberRate, usePharmacyRules } from './parts'
 
@@ -24,13 +25,39 @@ function useRefreshCart(lines: CartLine[], ready: boolean) {
   }, [ready, lines])
 }
 
+/**
+ * The cart's bill. The server's quote (as the app does) once it answers: today's prices, the KDC+ Plus
+ * saving and delivery fee exactly as placing the order would charge, and lines it can't sell as asked
+ * ("Only 2 left in stock"). Until then, or if it can't answer, the same arithmetic done here.
+ */
 export function useCartBill() {
   const { lines, rx, ready, count } = useCart()
   const rate = useMemberRate()
   const rules = usePharmacyRules()
   const subtotal = lines.reduce((t, l) => t + priceOf(l.item) * l.qty, 0)
-  const bill = rules ? pharmacyBill(subtotal, rate?.pct ?? 0, rules) : null
-  return { lines, rx, ready, count, rate, rules, subtotal, bill }
+  const local = rules ? pharmacyBill(subtotal, rate?.pct ?? 0, rules) : null
+  const key = JSON.stringify(lines.map((l) => [l.code, l.qty]))
+  const [quote, setQuote] = useState<{ key: string; q: CartQuote } | null>(null)
+  useEffect(() => {
+    if (!LIVE || !ready || !lines.length) return
+    let live = true
+    // A short pause so stepping a quantity up asks once, not per click.
+    const t = setTimeout(() => {
+      quoteCart(lines.map((l) => ({ medicineCode: l.code, qty: l.qty })))
+        .then((q) => live && setQuote({ key, q }))
+        .catch(() => undefined)
+    }, 350)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands for the lines
+  }, [key, ready])
+  const q = quote?.key === key ? quote.q : null
+  const bill = q && local
+    ? { ...q.bill, toFree: q.bill.deliveryFee ? Math.max(0, Math.ceil(q.freeDeliveryAbove - (q.bill.subtotal - q.bill.memberSaving))) : 0 }
+    : local
+  return { lines, rx, ready, count, rate, rules, subtotal: bill?.subtotal ?? subtotal, bill, flagged: q?.flagged ?? [], priced: Boolean(q) || !LIVE }
 }
 
 export function billRows(lines: CartLine[], bill: ReturnType<typeof pharmacyBill> | null, plan: string | null): SummaryRow[] {
@@ -42,10 +69,12 @@ export function billRows(lines: CartLine[], bill: ReturnType<typeof pharmacyBill
 
 export function CartScreen() {
   const router = useRouter()
-  const { lines, rx, ready, rate, bill } = useCartBill()
+  const { lines, rx, ready, rate, bill, flagged } = useCartBill()
   useRefreshCart(lines, ready)
   const coverage = rxCoverage(lines, rx)
   const outOfStock = lines.filter((l) => !l.item.inStock)
+  // What the server can't sell as asked (more than is in stock, the per-order limit) beyond plain out of stock.
+  const short = flagged.filter((f) => !outOfStock.some((l) => l.code === f.code))
 
   if (!ready)
     return (
@@ -85,6 +114,7 @@ export function CartScreen() {
 
   const proceed = () => {
     if (outOfStock.length) return toast.error(`Remove ${outOfStock.map((l) => l.item.name).join(', ')} to continue: out of stock right now.`)
+    if (short.length) return toast.error(short.map((f) => `${f.name}: ${f.problem}`).join('. '), { description: 'Change the quantity to continue.' })
     if (!coverage.covered) {
       toast.message('Upload your prescription first')
       return router.push('/my/pharmacy/prescription')
@@ -142,6 +172,16 @@ export function CartScreen() {
             <p className="text-body-sm text-caution-700">
               <span className="font-bold">Out of stock right now: </span>
               {outOfStock.map((l) => l.item.name).join(', ')}. Remove {outOfStock.length === 1 ? 'it' : 'them'} to place your order.
+            </p>
+          </div>
+        ) : null}
+
+        {short.length ? (
+          <div className="flex items-start gap-3 rounded-card bg-caution-50 p-4 ring-1 ring-inset ring-caution-100" role="alert">
+            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-caution-700" />
+            <p className="text-body-sm text-caution-700">
+              <span className="font-bold">Change the quantity: </span>
+              {short.map((f) => `${f.name} (${f.problem})`).join(', ')}.
             </p>
           </div>
         ) : null}
