@@ -155,7 +155,10 @@ export type CreditNoteRow = CreditNote & { orderCode: string; returnCode: string
 const cnQuery = (p: ListParams) => ({ q: p.q?.trim().slice(0, 100) || undefined, from: p.filters?.from || undefined, to: p.filters?.to || undefined, page: p.page, limit: Math.min(p.pageSize, 100) })
 
 /** GET /pharmacy-portal/credit-notes?q=&from=&to= (newest first). Exports page through everything. */
-export const listCreditNotes = (params: ListParams): Promise<Paged<CreditNoteRow>> => pagedList(params, (p) => api.get<Paged<CreditNoteRow>>(`${BASE}/credit-notes`, cnQuery(p)))
+/** GST totals of every credit note matching the filters (not just the page shown). */
+export interface CreditNoteTotals { taxablePaise: number; cgstPaise: number; sgstPaise: number; igstPaise: number; taxPaise: number; totalPaise: number }
+export type CreditNotesPage = Paged<CreditNoteRow> & { totals?: CreditNoteTotals }
+export const listCreditNotes = (params: ListParams): Promise<CreditNotesPage> => pagedList<CreditNoteRow>(params, (p) => api.get<CreditNotesPage>(`${BASE}/credit-notes`, cnQuery(p)))
 
 /* ---------------------------------------------------------------- order changes */
 

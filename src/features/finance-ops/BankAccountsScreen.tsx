@@ -79,7 +79,7 @@ export function BankAccountsScreen() {
   return (
     <>
       {header}
-      <DataTable fetcher={listBankAccounts} columns={columns} rowKey={(a) => String(a.id)} filters={filters} initialFilters={{ status: 'verifying' }} searchPlaceholder="Search doctor, holder, IFSC" onRowClick={setSelected} actions={actions} reloadSignal={signal} exportName="kdc-doctor-bank-accounts" emptyTitle="No bank accounts" emptyBody="Nothing waits for a check." />
+      <DataTable fetcher={listBankAccounts} columns={columns} rowKey={(a) => String(a.id)} filters={filters} initialFilters={{ status: 'verifying' }} searchPlaceholder="Search doctor, holder, IFSC" onRowClick={setSelected} actions={actions} reloadSignal={signal} exportName={can('payouts.approve') ? 'kdc-doctor-bank-accounts' : undefined} emptyTitle="No bank accounts" emptyBody="Nothing waits for a check." />
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
         {selected ? (
           <SheetContent

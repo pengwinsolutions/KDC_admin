@@ -42,7 +42,8 @@ const viewOf = (filters: Record<string, string>) => VIEWS.find((v) => same(v.fil
 const filters: FilterDef[] = [
   { key: 'status', label: 'Statuses', options: opts(['active', 'inactive', 'suspended']) },
   { key: 'gender', label: 'Genders', options: plainOpts(['Male', 'Female']) },
-  { key: 'city', label: 'Cities', options: plainOpts([...CITIES.map((c) => c.city), 'Secunderabad', 'Kompally', 'Madhapur', 'Gachibowli', 'Banjara Hills', 'Kukatpally']) },
+  // Live patients carry the city only; the demo also files some under Hyderabad localities.
+  { key: 'city', label: 'Cities', options: plainOpts(LIVE ? CITIES.map((c) => c.city) : [...CITIES.map((c) => c.city), 'Secunderabad', 'Kompally', 'Madhapur', 'Gachibowli', 'Banjara Hills', 'Kukatpally']) },
   { key: 'membership', label: 'Subscriptions', options: [{ value: 'member', label: 'KDC+ Plus subscriber' }, { value: 'none', label: 'Not a subscriber' }] },
   { key: 'registeredFrom', label: 'Registered from', type: 'date', advanced: true, options: [] },
   { key: 'registeredTo', label: 'Registered to', type: 'date', advanced: true, options: [] },

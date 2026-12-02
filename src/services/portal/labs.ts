@@ -10,7 +10,7 @@
  * and assigning. Amounts (refunds, totals) are always computed by the server.
  */
 import { api } from '@/lib/api/http'
-import { listQuery, pagedList } from '@/lib/api/list'
+import { allPages, listQuery, pagedList } from '@/lib/api/list'
 import type { ListParams, Option, Paged } from '@/types'
 
 const enc = encodeURIComponent
@@ -273,8 +273,8 @@ export interface LabDetail extends LabSummary {
 
 /** Every lab (for filters and pickers). */
 export async function allLabs(): Promise<LabSummary[]> {
-  const first = await api.get<Paged<LabSummary & { id: string }>>('/admin/labs', { page: 1, limit: 100 })
-  return first.rows.map((l) => ({ ...l, code: l.code ?? l.id }))
+  const all = await allPages((page, limit) => api.get<Paged<LabSummary & { id: string }>>('/admin/labs', { page, limit }))
+  return all.rows.map((l) => ({ ...l, code: l.code ?? l.id }))
 }
 
 export const getLab = (code: string) => api.get<LabDetail>(`/admin/labs/${enc(code)}`)

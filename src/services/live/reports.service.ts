@@ -13,11 +13,13 @@ export function getReport(days: number): Promise<Report> {
 interface ScheduleRow {
   id: string
   name: string
+  kind: string
+  report: string
   frequencyText: string
   recipientsText: string
   nextRun: string | null
 }
-const toRow = (s: ScheduleRow): ScheduledReport => ({ id: s.id, name: s.name, frequency: s.frequencyText, recipients: s.recipientsText, nextRun: s.nextRun ?? '' })
+const toRow = (s: ScheduleRow): ScheduledReport => ({ id: s.id, name: s.name, kind: s.kind, report: s.report, frequency: s.frequencyText, recipients: s.recipientsText, nextRun: s.nextRun ?? '' })
 
 /** GET /admin/reports/schedules. */
 export async function listScheduledReports(params: ListParams): Promise<Paged<ScheduledReport>> {
@@ -25,9 +27,15 @@ export async function listScheduledReports(params: ListParams): Promise<Paged<Sc
   return mapPage(page, toRow)
 }
 
-/** POST /admin/reports/schedules: the panel's form has no report picker yet, so the server sends "Collections by stream". */
+/** GET /admin/reports/catalog: the reports this admin may schedule. */
+export async function listReportKinds(): Promise<{ value: string; label: string }[]> {
+  const rows = await api.get<{ key: string; name: string }[]>('/admin/reports/catalog')
+  return rows.map((k) => ({ value: k.key, label: k.name }))
+}
+
+/** POST /admin/reports/schedules {name, kind, frequency, recipients}. */
 export async function scheduleReport(input: Omit<ScheduledReport, 'id' | 'nextRun'>): Promise<ScheduledReport> {
-  return toRow(await api.post<ScheduleRow>('/admin/reports/schedules', { name: input.name, frequency: input.frequency, recipients: input.recipients }))
+  return toRow(await api.post<ScheduleRow>('/admin/reports/schedules', { name: input.name, kind: input.kind, frequency: input.frequency, recipients: input.recipients }))
 }
 
 /** DELETE /admin/reports/schedules/:code. */

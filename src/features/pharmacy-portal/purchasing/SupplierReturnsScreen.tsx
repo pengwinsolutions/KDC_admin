@@ -136,7 +136,7 @@ export function SupplierReturnsScreen({ initialStatus, initialSearch, initialPag
         actions={rowActions}
         reloadSignal={signal}
         defaultSort={{ key: 'createdAt', dir: 'desc' }}
-        exportName={`pharmacy-supplier-returns${status !== 'all' ? `-${status}` : ''}`}
+        exportName={caps.exportCsv ? `pharmacy-supplier-returns${status !== 'all' ? `-${status}` : ''}` : undefined}
         onExport={caps.poExport ? exportSupplierReturns : undefined}
         exportLabel={caps.poExport ? 'Export lines (CSV)' : undefined}
         emptyTitle={status === 'all' ? 'No supplier returns yet' : `No ${TAB_LABEL(status).toLowerCase()} returns`}

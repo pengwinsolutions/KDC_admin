@@ -1,13 +1,13 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
-import { PatientLoginScreen } from '@/features/auth/LoginScreen'
+import { PatientAuthScreen } from '@/features/auth/PatientAuthScreen'
 
-export const metadata: Metadata = { title: { absolute: 'Sign in · My KDC+' } }
+export const metadata: Metadata = { title: { absolute: 'Sign in or create an account · My KDC+' } }
 
 export default function PatientLoginPage() {
   return (
     <Suspense>
-      <PatientLoginScreen />
+      <PatientAuthScreen />
     </Suspense>
   )
 }

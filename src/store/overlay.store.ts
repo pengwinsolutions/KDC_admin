@@ -8,7 +8,7 @@ export interface ConfirmOptions {
   confirmLabel?: string
   destructive?: boolean
   /** Asks for a reason before the action can be confirmed. */
-  reason?: { label: string; options?: Option[]; placeholder?: string }
+  reason?: { label: string; options?: Option[]; placeholder?: string; /** A format rule for the typed value (its message, or undefined when fine). */ validate?: (value: string) => string | undefined }
   onConfirm: (reason: string) => void | Promise<void>
 }
 

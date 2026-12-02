@@ -93,6 +93,7 @@ export const useStoreScope = () => useContext(ScopeContext)
  * | `poSpend` (supplier spend) | `inventory.costs` | `pharmacy.approve` |
  * | `poPdf` (PO PDF, debit note) | `purchasing.view` + `inventory.costs` | `pharmacy.edit` |
  * | `poExport` (PO / return CSV from the server) | `reports.export` + `purchasing.view` | — |
+ * | `exportCsv` (any list or report as CSV) | `reports.export` | whoever sees it |
  * | `counts` / `countEdit` / `countApprove` (stock counts, recall inbox) | `inventory.view|edit|approve` | `pharmacy.view|edit|approve` |
  */
 export interface StoreCaps {
@@ -112,6 +113,8 @@ export interface StoreCaps {
   receive: boolean
   adjust: boolean
   reports: boolean
+  /** Download a list or report as CSV (portal: reports.export; KDC+ Store: whoever sees it). */
+  exportCsv: boolean
   costs: boolean
   intake: boolean
   accept: boolean
@@ -139,7 +142,7 @@ const NO_WAVE2 = { intake: false, accept: false, decline: false, editPrescriber:
 
 const NO_WAVE4 = { poView: false, poEdit: false, poApprove: false, poMoney: false, poSpend: false, poPdf: false, poExport: false, countEdit: false, countApprove: false }
 
-const NONE: StoreCaps = { ...NO_WAVE2, ...NO_WAVE4, manage: false, operate: false, view: false, dashboard: false, verifyRx: false, viewRx: false, viewOrders: false, moveOrders: false, pack: false, dispatch: false, cancelOrders: false, viewStock: false, racks: false, receive: false, adjust: false, reports: false, costs: false }
+const NONE: StoreCaps = { ...NO_WAVE2, ...NO_WAVE4, manage: false, operate: false, view: false, dashboard: false, verifyRx: false, viewRx: false, viewOrders: false, moveOrders: false, pack: false, dispatch: false, cancelOrders: false, viewStock: false, racks: false, receive: false, adjust: false, reports: false, exportCsv: false, costs: false }
 
 /** `permissions`: the partner's portal permissions (usePortalPermissions); null while loading shows nothing extra. */
 export function capsFor(kind: StoreKind, session: AdminSession | null, permissions: readonly PharmacyPermission[] | null = null): StoreCaps {
@@ -160,6 +163,7 @@ export function capsFor(kind: StoreKind, session: AdminSession | null, permissio
       receive: has('purchasing.edit'),
       adjust: has('inventory.approve'),
       reports: has('reports.view'),
+      exportCsv: has('reports.export'),
       costs: has('inventory.costs'),
     }
     const moveOrders = c.pack || c.dispatch
@@ -230,6 +234,7 @@ export function capsFor(kind: StoreKind, session: AdminSession | null, permissio
     receive: operate,
     adjust: manage,
     reports: view,
+    exportCsv: view,
     costs: manage,
   }
 }

@@ -39,21 +39,18 @@ const toRow = (t: ApiTicket): SupportTicket => ({
 
 const path = (id: string) => `/admin/support-tickets/${encodeURIComponent(id)}`
 
-/**
- * GET /admin/support-tickets. "Assigned: yes" has no server filter (only unassigned
- * or mine), so it is ignored; the list then shows every ticket.
- */
+/** GET /admin/support-tickets (assignee=any|none for the Assignment filter). */
 export const listTickets = (params: ListParams): Promise<Paged<SupportTicket>> =>
   pagedList(params, async (p) =>
     mapPage(
       await api.get<Paged<ApiTicket>>(
         '/admin/support-tickets',
         listQuery(p, {
-          sort: { id: 'createdAt', subject: null, category: null, assignee: null },
+          sort: { id: 'createdAt', assignee: null },
           filters: {
             priority: (v) => ({ priority: v.toLowerCase() }),
             requesterType: (v) => ({ requesterType: v.toLowerCase() }),
-            assigned: (v) => (v === 'no' ? { assignee: 'none' } : null),
+            assigned: (v) => ({ assignee: v === 'no' ? 'none' : 'any' }),
           },
         }),
       ),

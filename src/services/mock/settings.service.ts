@@ -18,5 +18,8 @@ export const updateSettings = (input: Partial<SystemSettings>, section: string) 
 export const listAudit = (params: ListParams) =>
   respond(() => query(db().audit, params, { search: ['actor', 'action', 'entity'] }))
 
+/** The people who appear in the log, for the Actors filter. */
+export const listAuditActors = () => respond(() => [...new Set(db().audit.map((a) => a.actor))].sort().map((name) => ({ value: name, label: name })))
+
 /** Demo only: discards every local change and returns to the seeded dataset. */
 export const resetDemoData = () => respond(() => { resetDb(); return true }, 200)

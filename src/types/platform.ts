@@ -187,6 +187,9 @@ export interface AuditEntry {
 export interface ScheduledReport {
   id: string
   name: string
+  /** Which report is sent (a key from the report catalogue) and its display name. */
+  kind?: string
+  report?: string
   frequency: string
   recipients: string
   nextRun: string

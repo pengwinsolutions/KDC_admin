@@ -17,7 +17,7 @@ import { count, date, percent, rupee, rupeeCompact } from '@/lib/format'
 import { plainOpts } from '@/lib/options'
 import { cn } from '@/lib/utils'
 import { act } from '@/lib/task'
-import { deleteScheduledReport, getReport, listScheduledReports, scheduleReport } from '@/services/reports.service'
+import { deleteScheduledReport, getReport, listReportKinds, listScheduledReports, scheduleReport } from '@/services/reports.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { ScheduledReport } from '@/types'
@@ -31,6 +31,7 @@ export function ReportsScreen() {
   const fetchReport = useCallback(() => getReport(Number(days)), [days])
   const report = useResource(fetchReport, days)
   const data = report.data
+  const kinds = useResource(listReportKinds, 'report-kinds')
 
   async function exportSummary() {
     if (!data) return
@@ -51,16 +52,17 @@ export function ReportsScreen() {
       title: 'Schedule a report',
       fields: [
         { name: 'name', label: 'Report name', required: true, full: true },
+        { name: 'kind', label: 'Report', type: 'select', required: true, full: true, options: kinds.data ?? [] },
         { name: 'frequency', label: 'Frequency', type: 'select', required: true, options: plainOpts(['Daily', 'Weekly', 'Monthly']) },
         { name: 'recipients', label: 'Email to', type: 'email', required: true },
       ],
-      initial: { frequency: 'Weekly' },
+      initial: { frequency: 'Weekly', kind: kinds.data?.[0]?.value },
       submitLabel: 'Schedule',
       onSubmit: async (v) => { await act(() => scheduleReport(v), 'Report scheduled'); reload() },
     })
 
   const scheduleColumns: Column<ScheduledReport>[] = [
-    { key: 'name', header: 'Report', sortable: true, cell: (r) => <span className="font-medium text-ink-800">{r.name}</span> },
+    { key: 'name', header: 'Report', sortable: true, cell: (r) => <div className="min-w-0"><div className="font-medium text-ink-800">{r.name}</div>{r.report ? <div className="text-caption text-ink-400">{r.report}</div> : null}</div> },
     { key: 'frequency', header: 'Frequency', sortable: true, cell: (r) => r.frequency },
     { key: 'recipients', header: 'Email to', hideBelow: 'md', cell: (r) => r.recipients },
     { key: 'nextRun', header: 'Next run', sortable: true, cell: (r) => <span className="whitespace-nowrap">{date(r.nextRun)}</span> },

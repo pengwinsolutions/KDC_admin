@@ -103,7 +103,7 @@ export function PharmacyInventoryItemScreen({ code }: { code: string }) {
       description: `You’re alerted when available stock of ${m.name} falls to the reorder level.`,
       fields: [
         { name: 'reorderLevel', label: 'Reorder level (packs)', type: 'number', required: true, min: 0, max: 100000 },
-        { name: 'reorderQty', label: 'Usual order quantity (packs)', type: 'number', min: 0, max: 100000, hint: 'Optional.' },
+        { name: 'reorderQty', label: 'Usual order quantity (packs)', type: 'number', min: 1, max: 100000, hint: 'Optional: leave empty for none.' },
       ],
       initial: { reorderLevel: item.reorderLevel, reorderQty: item.reorderQty ?? '' },
       submitLabel: 'Save',

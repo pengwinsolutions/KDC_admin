@@ -48,7 +48,7 @@ const path = (id: string) => `/admin/payouts/${encodeURIComponent(id)}`
 /** GET /admin/payouts. Sorted on the server by cycle, net or status only. */
 export function listPayouts(params: ListParams): Promise<Paged<Payout>> {
   return pagedList(params, async (p) =>
-    mapPage(await api.get<Paged<PayoutRow>>('/admin/payouts', listQuery(p, { sort: { doctorName: null, consults: null, gross: null, commission: null, tds: null, bank: null } })), toPayout),
+    mapPage(await api.get<Paged<PayoutRow>>('/admin/payouts', listQuery(p, { sort: { bank: null } })), toPayout),
   )
 }
 

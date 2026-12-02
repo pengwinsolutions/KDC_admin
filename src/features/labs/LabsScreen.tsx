@@ -11,6 +11,7 @@ import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
 import { count, date, dateTime, rupee, toDateInput, fromDateTimeInputs } from '@/lib/format'
 import { nowIso, DAY } from '@/lib/clock'
+import { notExpired } from '@/lib/india'
 import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { CITIES } from '@/services/reference.service'
@@ -53,7 +54,7 @@ export function LabsScreen() {
         { name: 'city', label: 'City', type: 'select', required: true, options: plainOpts(CITIES.map((c) => c.city)) },
         { name: 'locality', label: 'Locality', required: true },
         { name: 'nabl', label: 'NABL certificate no.', required: true, placeholder: 'NABL MC-1234', validate: (v) => (/^NABL MC-\d{3,5}$/.test(String(v).trim()) ? undefined : 'Use the format NABL MC-1234.') },
-        { name: 'nablExpiryDate', label: 'NABL expiry', type: 'date', required: true },
+        { name: 'nablExpiryDate', label: 'NABL expiry', type: 'date', required: true, validate: notExpired(l?.nablExpiry) },
         { name: 'phone', label: 'Phone', type: 'tel', required: true },
         { name: 'commissionPct', label: 'Commission (%)', type: 'number', required: true, min: 0, max: 40 },
         { name: 'tests', label: 'Tests offered', type: 'number', required: true, min: 0, max: 500 },

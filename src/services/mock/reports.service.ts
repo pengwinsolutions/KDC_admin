@@ -63,12 +63,29 @@ export const getReport = (days: number) =>
 /** GET /v1/reports/schedules */
 export const listScheduledReports = (params: ListParams) => respond(() => query(db().scheduledReports, params, { search: ['name', 'recipients'] }))
 
+/** The reports that can be scheduled (the server's catalogue in live mode). */
+const REPORT_KINDS = [
+  { value: 'collections', label: 'Collections by stream' },
+  { value: 'consultations', label: 'Consultation volume' },
+  { value: 'monthly', label: 'Monthly summary' },
+  { value: 'specialties', label: 'Fees by specialty' },
+  { value: 'tests', label: 'Most-booked tests' },
+  { value: 'support', label: 'Support tickets' },
+  { value: 'doctors', label: 'Doctor performance' },
+  { value: 'transactions', label: 'Payments received' },
+  { value: 'refunds', label: 'Refunds' },
+  { value: 'payouts', label: 'Payouts and TDS' },
+]
+
+/** GET /v1/reports/catalog */
+export const listReportKinds = () => respond(() => REPORT_KINDS)
+
 /** POST /v1/reports/schedules */
 export const scheduleReport = (input: Omit<ScheduledReport, 'id' | 'nextRun'>) =>
   respond(() => {
     const d = db()
     const step = input.frequency === 'Daily' ? 1 : input.frequency === 'Weekly' ? 7 : 30
-    const row: ScheduledReport = { ...input, id: nextId('KDC-RP-', d.scheduledReports), nextRun: new Date(nowMs() + step * DAY).toISOString() }
+    const row: ScheduledReport = { ...input, report: REPORT_KINDS.find((k) => k.value === input.kind)?.label, id: nextId('KDC-RP-', d.scheduledReports), nextRun: new Date(nowMs() + step * DAY).toISOString() }
     d.scheduledReports.unshift(row)
     commit('scheduledReports')
     audit('Scheduled report', row.name)

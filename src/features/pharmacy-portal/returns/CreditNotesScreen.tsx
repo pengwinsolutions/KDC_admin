@@ -40,11 +40,11 @@ const columns: Column<CreditNoteRow>[] = [
 export function PharmacyCreditNotesScreen() {
   const router = useRouter()
   const { ready, can } = useCan()
-  const [shown, setShown] = useState<{ n: number; partial: boolean; taxable: number; tax: number; total: number } | null>(null)
+  const [shown, setShown] = useState<{ n: number; taxable: number; tax: number; total: number } | null>(null)
   const fetcher = useCallback(async (p: ListParams) => {
     const page = await listCreditNotes(p)
-    // The register has no server totals: sum the page on screen (all rows when exporting).
-    if (p.pageSize <= 100) setShown({ n: page.total, partial: page.rows.length < page.total, taxable: page.rows.reduce((t, r) => t + r.taxablePaise, 0), tax: page.rows.reduce((t, r) => t + r.taxPaise, 0), total: page.rows.reduce((t, r) => t + r.totalPaise, 0) })
+    // The server totals every note matching the search and dates (not just this page), for GST filing.
+    if (p.pageSize <= 100 && page.totals) setShown({ n: page.total, taxable: page.totals.taxablePaise, tax: page.totals.taxPaise, total: page.totals.totalPaise })
     return page
   }, [])
   const run = (fn: () => Promise<void>) => fn().catch((e) => toast.error(errorText(e)))
@@ -78,7 +78,7 @@ export function PharmacyCreditNotesScreen() {
       />
       {shown && shown.n ? (
         <TotalsBar
-          label={`${count(shown.n)} credit note${shown.n === 1 ? '' : 's'}${shown.partial ? ' · totals of this page' : ''}`}
+          label={`${count(shown.n)} credit note${shown.n === 1 ? '' : 's'}`}
           items={[
             { label: 'Taxable value', value: paise(shown.taxable) },
             { label: 'GST', value: paise(shown.tax) },

@@ -187,7 +187,7 @@ export function PurchaseOrdersScreen({ initialStatus, initialSupplier, initialSe
         reloadSignal={signal}
         rowClassName={(p) => (p.overdue ? 'bg-critical-50/30' : undefined)}
         onExport={onExport}
-        exportName={`${house ? 'kdc-store' : 'pharmacy'}-purchase-orders${status !== 'all' ? `-${status}` : ''}`}
+        exportName={caps.exportCsv ? `${house ? 'kdc-store' : 'pharmacy'}-purchase-orders${status !== 'all' ? `-${status}` : ''}` : undefined}
         emptyTitle={status === 'overdue' ? 'Nothing overdue' : 'No purchase orders'}
         emptyBody={status === 'overdue' ? 'Every open purchase order is within its expected date.' : caps.poEdit ? 'Raise a purchase order, or create drafts from Reorder suggestions.' : 'Purchase orders appear here.'}
         toolbar={

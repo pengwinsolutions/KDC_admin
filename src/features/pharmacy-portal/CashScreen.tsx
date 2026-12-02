@@ -1,18 +1,20 @@
 'use client'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Banknote, CheckCircle2, HandCoins, Users } from 'lucide-react'
 import { DataTable, type Column } from '@/components/data/data-table'
 import { EmptyState, ErrorState, PageHeader, Panel, PersonCell, StatusBadge, type Tone } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input, Label, Textarea } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
 import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
 import { ApiError } from '@/lib/api/errors'
 import { count, dateTime } from '@/lib/format'
 import { act } from '@/lib/task'
 import { cn } from '@/lib/utils'
-import { getCash, listHandins, recordHandin, type Handin, type RiderCash } from '@/services/portal/delivery'
+import { getCash, listHandins, listRiders, recordHandin, type Handin, type RiderCash } from '@/services/portal/delivery'
+import { listStaff } from '@/services/portal/pharmacy'
 import type { ListParams } from '@/types'
 import { Kpi, KpiStrip, rupee2 } from '../kdc-store/ui'
 import { useStoreCaps } from './store-scope'
@@ -31,11 +33,11 @@ export function CashScreen() {
   const caps = useStoreCaps()
   const [signal, reload] = useReloader()
   const cash = useResource(getCash, String(signal))
-  const [riderId, setRiderId] = useState<number | null>(null)
+  const [riderId, setRiderId] = useState<number | null | undefined>(undefined)
   const riders = cash.data?.riders ?? []
   // The session has no user id; the name is a good-enough hint (the server refuses receiving your own cash either way).
   const myName = useSessionStore((st) => st.session?.name ?? null)
-  const isMe = (r: RiderCash) => Boolean(myName && r.name === myName)
+  const isMe = (r: RiderCash) => Boolean(r.riderStaffId !== null && myName && r.name === myName)
   const selected = riders.find((r) => r.riderStaffId === riderId) ?? riders.find((r) => !isMe(r)) ?? riders[0] ?? null
 
   // The server pages hand-ins by rider only; a search narrows the page shown (code or rider).
@@ -89,7 +91,7 @@ export function CashScreen() {
           <Panel title="Riders" flush>
             <ul className="divide-y divide-ink-50 pb-2">
               {riders.map((r) => (
-                <li key={r.riderStaffId}>
+                <li key={r.riderStaffId ?? 'outside'}>
                   <button type="button" onClick={() => setRiderId(r.riderStaffId)} aria-pressed={selected.riderStaffId === r.riderStaffId} className={cn('flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition-colors', selected.riderStaffId === r.riderStaffId ? 'bg-brand-50' : 'hover:bg-ink-50')}>
                     <PersonCell name={isMe(r) ? `${r.name} (you)` : r.name} sub={`${r.orders.length} order${r.orders.length === 1 ? '' : 's'}`} />
                     <span className="tnum font-medium text-ink-900">{inr(r.expectedPaise)}</span>
@@ -103,8 +105,9 @@ export function CashScreen() {
             rider={selected}
             canApprove={caps.deliveryApprove}
             mine={isMe(selected)}
+            myName={myName}
             onDone={() => {
-              setRiderId(null)
+              setRiderId(undefined)
               reload()
             }}
           />
@@ -116,7 +119,24 @@ export function CashScreen() {
   )
 }
 
-function HandinForm({ rider, canApprove, mine, onDone }: { rider: RiderCash; canApprove: boolean; mine: boolean; onDone: () => void }) {
+/** Staff who can hand in cash no rider account collected: the delivery riders, else everyone active on the team (you can't receive from yourself). */
+async function handinStaff(myName: string | null): Promise<{ id: number; name: string }[]> {
+  const people = await listRiders()
+    .then((rs) => rs.map((r) => ({ id: r.staffId, name: r.name })))
+    .catch(async () => (await listStaff()).filter((s) => s.status === 'active').map((s) => ({ id: Number(s.id), name: s.name })))
+  return people.filter((p) => Number.isFinite(p.id) && p.name !== myName)
+}
+
+function HandinForm({ rider, canApprove, mine, myName, onDone }: { rider: RiderCash; canApprove: boolean; mine: boolean; myName: string | null; onDone: () => void }) {
+  const outside = rider.riderStaffId === null
+  const [people, setPeople] = useState<{ id: number; name: string }[] | null>(null)
+  const [bringer, setBringer] = useState('')
+  useEffect(() => {
+    if (!outside || !canApprove) return
+    let live = true
+    handinStaff(myName).then((p) => live && setPeople(p), () => live && setPeople([]))
+    return () => { live = false }
+  }, [outside, canApprove, myName])
   const [picked, setPicked] = useState<Set<string>>(() => new Set(rider.orders.map((o) => o.code)))
   const expected = useMemo(() => rider.orders.filter((o) => picked.has(o.code)).reduce((t, o) => t + o.amountPaise, 0), [rider, picked])
   const [amount, setAmount] = useState('')
@@ -144,11 +164,12 @@ function HandinForm({ rider, canApprove, mine, onDone }: { rider: RiderCash; can
     if (!picked.size) errs.orderCodes = 'Pick at least one order.'
     if (received === null || Number.isNaN(received) || received < 0) errs.amountReceived = 'Enter the cash you counted.'
     if (diff && note.trim().length < 3) errs.note = 'Explain the difference (at least 3 characters).'
+    if (outside && !bringer) errs.riderStaffId = 'Pick who is handing this cash in.'
     setErrors(errs)
     if (Object.keys(errs).length) return
     setBusy(true)
     try {
-      await act(() => recordHandin({ riderStaffId: rider.riderStaffId, orderCodes: [...picked], amountReceived: received!, note }, key), (h) => `Cash received: ${inr(h.receivedPaise)} (${h.code})`)
+      await act(() => recordHandin({ riderStaffId: outside ? Number(bringer) : rider.riderStaffId!, orderCodes: [...picked], amountReceived: received!, note }, key), (h) => `Cash received: ${inr(h.receivedPaise)} (${h.code})`)
       onDone()
     } catch (err) {
       if (err instanceof ApiError) setErrors(Object.fromEntries(Object.entries(err.fields).map(([k, v]) => [k, v[0]])))
@@ -158,7 +179,7 @@ function HandinForm({ rider, canApprove, mine, onDone }: { rider: RiderCash; can
 
   const tone = diff === null ? null : diff === 0 ? 'exact' : diff < 0 ? 'short' : 'excess'
   return (
-    <Panel title={`${rider.name}’s cash`} description="Untick orders the rider isn’t handing in now.">
+    <Panel title={outside ? 'Cash from outside riders' : `${rider.name}’s cash`} description={outside ? 'KDC+ marked these cash-on-delivery orders delivered with an outside rider. Record who on your team is handing the cash in.' : 'Untick orders the rider isn’t handing in now.'}>
       <form onSubmit={submit} noValidate className="space-y-4">
         <div className="rounded-tile ring-1 ring-ink-100">
           <label className="flex items-center gap-3 border-b border-ink-50 px-3 py-2 text-caption font-medium text-ink-500">
@@ -186,6 +207,12 @@ function HandinForm({ rider, canApprove, mine, onDone }: { rider: RiderCash; can
         </div>
         {errors.orderCodes ? <p className="text-caption text-critical-700">{errors.orderCodes}</p> : null}
         {mine && !errors.riderStaffId ? <p className="rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">This is cash you collected. Someone else on the team must count it and record the hand-in.</p> : null}
+        {outside && canApprove ? (
+          <div>
+            <Label htmlFor="cash-bringer">Handed in by <span className="text-critical-600">*</span></Label>
+            <Select id="cash-bringer" value={bringer} onValueChange={(v) => { setBringer(v); setKey(newKey()) }} options={(people ?? []).map((p) => ({ value: String(p.id), label: p.name }))} placeholder={people === null ? 'Loading staff…' : people.length ? 'Choose a staff member' : 'No other staff to choose'} invalid={Boolean(errors.riderStaffId)} disabled={!people?.length} className="h-11" />
+          </div>
+        ) : null}
         {errors.riderStaffId ? <p className="rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">{errors.riderStaffId}</p> : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <div>

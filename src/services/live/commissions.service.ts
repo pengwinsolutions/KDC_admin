@@ -57,21 +57,22 @@ export async function createRule(input: RuleInput): Promise<CommissionRule> {
 
 /**
  * PATCH /admin/commission-rules/:id. A default rule only takes a new percent (it
- * is the Settings value). "Applies to" is resolved again only when it changed.
+ * is the Settings value). "Applies to" is resolved again only when it changed,
+ * against the rule as saved (GET /admin/commission-rules/:id).
  */
 export async function updateRule(id: string, input: Partial<RuleInput>): Promise<CommissionRule> {
   const path = `/admin/commission-rules/${encodeURIComponent(id)}`
   if (id.startsWith('default-')) return toRule(await api.patch<RuleRow>(path, input.percent === undefined ? {} : { percent: Number(input.percent) }))
-  const current = (await api.get<Paged<RuleRow>>('/admin/commission-rules', { q: id, limit: 100 })).rows.find((r) => r.id === id)
+  const current = await api.get<RuleRow>(path)
   const body: Record<string, unknown> = {}
   if (input.name !== undefined) body.name = input.name
   if (input.percent !== undefined) body.percent = Number(input.percent)
   if (input.effectiveFrom !== undefined) body.effectiveFrom = input.effectiveFrom
   if (input.status !== undefined) body.status = storedStatus(input.status)
-  const stream = input.stream ?? current?.stream
+  const stream = input.stream ?? current.stream
   if (input.stream !== undefined) body.stream = input.stream
-  if (input.scope !== undefined && input.scope !== current?.scope) Object.assign(body, await target(stream ?? 'consultation', input.scope))
-  else if (input.stream !== undefined && current && input.stream !== current.stream && current.target && current.scopeType !== 'default') Object.assign(body, { scope: current.scopeType, target: current.target })
+  if (input.scope !== undefined && input.scope !== current.scope) Object.assign(body, await target(stream ?? 'consultation', input.scope))
+  else if (input.stream !== undefined && input.stream !== current.stream && current.target && current.scopeType !== 'default') Object.assign(body, { scope: current.scopeType, target: current.target })
   return toRule(await api.patch<RuleRow>(path, body))
 }
 

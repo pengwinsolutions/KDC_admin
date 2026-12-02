@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import { ArrowDownLeft, ArrowUpRight, Banknote, Download, Eye, Landmark, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { DataTable, type Column, type FilterDef } from '@/components/data/data-table'
@@ -9,9 +9,9 @@ import { PageHeader, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { errorText } from '@/lib/api/errors'
 import { date } from '@/lib/format'
-import { downloadStatement, listSettlements, SETTLEMENT_LABEL, SETTLEMENT_TONE, type Settlement } from '@/services/portal/finance'
+import { downloadStatement, listSettlements, settlementSummary, SETTLEMENT_LABEL, SETTLEMENT_TONE, type Settlement } from '@/services/portal/finance'
 import { paise } from '@/services/portal/returns'
-import type { ListParams } from '@/types'
+import { useResource } from '@/hooks/useResource'
 import { Kpi, KpiStrip } from '../../kdc-store/ui'
 import { NoAccess, useCan } from '../wave5-ui'
 
@@ -35,12 +35,9 @@ const filters: FilterDef[] = [{ key: 'status', label: 'Status', options: [{ valu
 export function PharmacySettlementsScreen() {
   const router = useRouter()
   const { ready, can } = useCan()
-  const [first, setFirst] = useState<Settlement[] | null>(null)
-  const fetcher = useCallback(async (p: ListParams) => {
-    const page = await listSettlements(p)
-    if (p.page === 1 && !p.q && !p.filters?.status) setFirst(page.rows)
-    return page
-  }, [])
+  // Tiles are totalled by the server across every statement, not just the first page of the table.
+  const summary = useResource(settlementSummary, 'portal-settlement-summary')
+  const fetcher = useCallback((p: Parameters<typeof listSettlements>[0]) => listSettlements(p), [])
   const open = (s: Settlement) => router.push(`/pharmacy-portal/finance/${encodeURIComponent(s.code)}`)
   const pdf = (s: Settlement) => downloadStatement(s.code).catch((e) => toast.error(errorText(e)))
 
@@ -56,10 +53,11 @@ export function PharmacySettlementsScreen() {
   ]
 
   if (ready && !can('finance.view')) return <><PageHeader title="Settlements" /><NoAccess what="settlements and payouts" /></>
-  const latest = first?.[0] ?? null
-  const due = first?.filter((s) => s.status === 'approved') ?? []
-  const duePaise = due.reduce((t, s) => t + s.netPayablePaise, 0)
-  const lastPaid = first?.find((s) => s.status === 'paid') ?? null
+  const sm = summary.data
+  const latest = sm?.latest ?? null
+  const dueCount = sm?.approved.count ?? 0
+  const duePaise = sm?.approved.netPaise ?? 0
+  const lastPaid = sm?.lastPaid ?? null
   return (
     <>
       <PageHeader
@@ -67,9 +65,9 @@ export function PharmacySettlementsScreen() {
         description="What KDC+ pays you each period: your sales less credit notes, commission, fees and taxes, net of the cash your riders kept."
         actions={<Button variant="secondary" asChild><Link href="/pharmacy-portal/earnings"><Banknote />Earnings by day</Link></Button>}
       />
-      <KpiStrip cols={3} loading={!first}>
+      <KpiStrip cols={3} loading={!sm && !summary.error}>
         <Kpi label="Latest statement" value={latest ? <NetCell s={latest} /> : '—'} hint={latest ? `${period(latest)} · ${directionText(latest.direction)}` : 'None yet'} icon={Wallet} href={latest ? `/pharmacy-portal/finance/${encodeURIComponent(latest.code)}` : undefined} />
-        <Kpi label="Approved, not yet paid" value={paise(duePaise)} hint={`${due.length} statement${due.length === 1 ? '' : 's'}`} icon={Landmark} tone={due.length ? 'warn' : 'default'} />
+        <Kpi label="Approved, not yet paid" value={paise(duePaise)} hint={`${dueCount} statement${dueCount === 1 ? '' : 's'}`} icon={Landmark} tone={dueCount ? 'warn' : 'default'} />
         <Kpi label="Last payout" value={lastPaid ? paise(lastPaid.netPayablePaise) : '—'} hint={lastPaid ? `UTR ${lastPaid.utr ?? '—'} · ${date(lastPaid.paidAt)}` : 'No payouts yet'} icon={Banknote} tone={lastPaid ? 'good' : 'default'} />
       </KpiStrip>
       <DataTable

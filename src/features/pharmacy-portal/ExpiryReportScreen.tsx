@@ -87,7 +87,7 @@ export function PharmacyExpiryReportScreen({ initialTier }: { initialTier?: Expi
 
   return (
     <>
-      <PageHeader title="Expiry report" description="Batches in stock by how soon they expire (dates in India time), with the value at risk." actions={<Button variant="secondary" onClick={exportCsv} disabled={!rows?.length}><Download />Export CSV</Button>} />
+      <PageHeader title="Expiry report" description="Batches in stock by how soon they expire (dates in India time), with the value at risk." actions={caps.exportCsv ? <Button variant="secondary" onClick={exportCsv} disabled={!rows?.length}><Download />Export CSV</Button> : undefined} />
       <ReturnToSupplierDialog source={returning} onClose={() => setReturning(null)} onDone={(r) => r.created.length && (setPicked(new Set()), res.reload())} />
       <KpiStrip cols={4} loading={!buckets && res.loading}>
         <Kpi label="Expired" icon={CalendarX2} tone={buckets?.expired.batches ? 'alert' : 'default'} value={risk('expired').value} hint={risk('expired').hint} />

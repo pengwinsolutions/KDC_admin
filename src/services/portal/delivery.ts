@@ -268,7 +268,8 @@ export const proofFile = (code: string, fileId: number, base: DeliveryBase = P) 
 /* ---------------------------------------------------------------- COD cash (integer paise) */
 
 export interface RiderCash {
-  riderStaffId: number
+  /** null: cash no rider account collected (KDC+ marked the order delivered with an outside rider); a staff member hands it in. */
+  riderStaffId: number | null
   name: string
   expectedPaise: number
   orders: { code: string; deliveredAt: string | null; amountPaise: number }[]
@@ -280,8 +281,8 @@ export async function getCash(): Promise<{ riders: RiderCash[]; totalExpectedPai
   const riders = (Array.isArray(r.riders) ? r.riders : []).map((x) => {
     const o = obj(x)
     return {
-      riderStaffId: Number(o.riderStaffId),
-      name: String(o.name ?? 'Rider'),
+      riderStaffId: o.riderStaffId == null ? null : Number(o.riderStaffId),
+      name: o.riderStaffId == null ? 'Outside rider' : String(o.name ?? 'Rider'),
       expectedPaise: Number(o.expectedPaise ?? 0),
       orders: (Array.isArray(o.orders) ? o.orders : []).map((y) => {
         const l = obj(y)

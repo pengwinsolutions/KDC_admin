@@ -34,6 +34,10 @@ export function DashboardScreen() {
   // Queues this admin's role can't open: no link to them, and no "0" that reads as an empty queue.
   const seeQueue = can('verification.view')
   const seeTickets = can('support.view')
+  // Figures the server left out for this role: a dash and a note, not a 0 that reads as real.
+  const hidden = new Set(data.hidden ?? [])
+  const shown = (key: keyof typeof k, value: string) => (hidden.has(key) ? '—' : value)
+  const note = (key: keyof typeof k, hint: React.ReactNode) => (hidden.has(key) ? 'Not in your role' : hint)
   return (
     <>
       <Hero
@@ -42,18 +46,18 @@ export function DashboardScreen() {
         stats={[
           ...(seeQueue ? [{ label: 'Verification queue', value: count(k.queue), href: '/doctors/verification' }] : []),
           ...(seeTickets ? [{ label: 'Open tickets', value: count(k.openTickets), href: '/support' }] : []),
-          { label: 'Payouts due', value: rupeeCompact(k.payoutDue), href: '/reports' },
+          ...(hidden.has('payoutDue') ? [] : [{ label: 'Payouts due', value: rupeeCompact(k.payoutDue), href: '/reports' }]),
         ]}
       />
       <div className="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4">
-        <StatTile label="Collected, 30 days" value={rupeeCompact(k.revenue30)} hint={<Delta value={k.revenueDelta} />} icon={IndianRupee} />
-        <StatTile label="Consults completed" value={count(k.consults30)} hint={<Delta value={k.consultsDelta} />} icon={Video} />
-        <StatTile label="Active patients" value={count(k.activePatients)} hint={`${count(k.patientsTotal)} registered`} icon={Users} />
-        <StatTile label="Active doctors" value={count(k.activeDoctors)} hint={`${count(k.doctorsTotal)} on the platform`} icon={Stethoscope} />
-        <StatTile label="KDC+ Plus subscribers" value={count(k.members)} hint={`+${count(k.newMembers)} in 30 days · ${rupeeCompact(k.memberRevenue30)}`} icon={Crown} gold />
+        <StatTile label="Collected, 30 days" value={shown('revenue30', rupeeCompact(k.revenue30))} hint={note('revenue30', <Delta value={k.revenueDelta} />)} icon={IndianRupee} />
+        <StatTile label="Consults completed" value={shown('consults30', count(k.consults30))} hint={note('consults30', <Delta value={k.consultsDelta} />)} icon={Video} />
+        <StatTile label="Active patients" value={shown('activePatients', count(k.activePatients))} hint={note('activePatients', `${count(k.patientsTotal)} registered`)} icon={Users} />
+        <StatTile label="Active doctors" value={shown('activeDoctors', count(k.activeDoctors))} hint={note('activeDoctors', `${count(k.doctorsTotal)} on the platform`)} icon={Stethoscope} />
+        <StatTile label="KDC+ Plus subscribers" value={shown('members', count(k.members))} hint={note('members', `+${count(k.newMembers)} in 30 days · ${rupeeCompact(k.memberRevenue30)}`)} icon={Crown} gold />
         <StatTile label="Verification queue" value={seeQueue ? count(k.queue) : '—'} hint={!seeQueue ? 'Not in your role' : k.queueBreached ? `${count(k.queueBreached)} past SLA` : 'All within SLA'} icon={ClipboardCheck} />
         <StatTile label="Open tickets" value={seeTickets ? count(k.openTickets) : '—'} hint={seeTickets ? `${count(k.urgentTickets)} marked urgent` : 'Not in your role'} icon={Headphones} />
-        <StatTile label="Payouts due" value={rupeeCompact(k.payoutDue)} hint={`${count(k.payoutDueCount)} doctors`} icon={HandCoins} />
+        <StatTile label="Payouts due" value={shown('payoutDue', rupeeCompact(k.payoutDue))} hint={note('payoutDue', `${count(k.payoutDueCount)} doctors`)} icon={HandCoins} />
       </div>
       <TodayAndMoney series={data.series} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">

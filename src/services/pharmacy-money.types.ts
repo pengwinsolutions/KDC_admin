@@ -90,6 +90,21 @@ export interface ReceiveLineInput {
 // ------------------------------------------------------------------ settlements
 
 export type SettlementStatus = 'draft' | 'approved' | 'paid' | 'void'
+
+/** Open settlements of one status, across every page; amounts unsigned per direction, `netPaise` signed. */
+export interface SettlementBucket {
+  count: number
+  netPaise: number
+  toPharmacy: { count: number; paise: number }
+  toKdc: { count: number; paise: number }
+}
+/** GET /admin/pharmacy-settlements/summary (and the portal's, without drafts). */
+export interface SettlementOpenSummary {
+  drafts?: SettlementBucket
+  approved: SettlementBucket
+  latest: Settlement | null
+  lastPaid: Settlement | null
+}
 export type SettlementCycle = 'weekly' | 'monthly'
 export type SettlementDirection = 'to_pharmacy' | 'to_kdc' | 'none'
 export type Collector = 'kdc_online' | 'kdc_fleet' | 'pharmacy_rider'

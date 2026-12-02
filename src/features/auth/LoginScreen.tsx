@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { Eye, EyeOff, MessageSquareText, ShieldCheck } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, MessageSquareText, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { emailOrPhoneInput } from '@/lib/phone'
@@ -81,7 +81,6 @@ export function ForwardToLogin() {
   return null
 }
 export const PartnerLoginScreen = ForwardToLogin
-export const PatientLoginScreen = ForwardToLogin
 
 type Step = { kind: 'credentials' } | { kind: 'team-code'; email: string; codeLength: number } | { kind: 'patient-code'; mobile: string; codeLength: number; resendAt: number }
 
@@ -217,6 +216,12 @@ function SignInForm({ onDemoSignIn }: { onDemoSignIn?: (email: string, password:
           <ShieldCheck className="mt-px size-3.5 shrink-0" />
           Demo environment with fictional data. Any valid email and a password of 8 or more characters will sign you in.
         </p>
+      ) : null}
+      {LIVE ? (
+        <Link href={params.get('next') ? `${LOGIN.patient}?next=${encodeURIComponent(params.get('next')!)}` : LOGIN.patient} className="mt-4 flex items-center justify-between gap-3 rounded-ctl bg-brand-50 px-3 py-2.5 text-body-sm text-ink-700 hover:bg-brand-100">
+          <span><span className="font-semibold text-ink-900">Patient?</span> Sign in or create an account with your mobile number</span>
+          <ChevronRight className="size-4 shrink-0 text-brand-600" />
+        </Link>
       ) : null}
       <p className="mt-4 text-center text-caption text-ink-500">
         By continuing you agree to our{' '}

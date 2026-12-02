@@ -26,7 +26,7 @@ export const sameDraft = (a: AccessDraft, b: AccessDraft) => a.preset === b.pres
 /** What saving the draft sends: the preset, and the custom set or null (the preset's defaults). */
 export const accessInput = (d: AccessDraft) => ({ preset: d.preset, permissions: d.custom ? d.permissions : null })
 
-const SENSITIVE = new Set(['staff.edit', 'inventory.costs', 'finance.edit', 'settings.approve', 'purchasing.approve'])
+const SENSITIVE = new Set(['staff.edit', 'inventory.costs', 'settings.approve', 'purchasing.approve'])
 
 /**
  * The Partner portal's access editor: a role preset picker and the module ×

@@ -167,7 +167,7 @@ export function PartnerSheet({ partner, onEdit, onChanged }: { partner: PartnerP
       footer={
         <>
           <Button variant="ghost" asChild><Link href={partnerHref(p.id)}><Maximize2 />Full page</Link></Button>
-          <Button variant="secondary" onClick={onEdit}><Pencil />Edit partner</Button>
+          {can('pharmacy.edit') ? <Button variant="secondary" onClick={onEdit}><Pencil />Edit partner</Button> : null}
         </>
       }
     >

@@ -22,7 +22,7 @@ export const getMembershipStats = () =>
       newLast30: members.filter((m) => new Date(m.startedAt).getTime() >= since).length,
       revenue: members.reduce((s, m) => s + m.pricePaid, 0),
       savedTotal: members.reduce((s, m) => s + m.saved.consultations + m.saved.pharmacy + m.saved.diagnostics, 0),
-      byPlan: plans.map((p) => ({ name: p.name, members: live.filter((m) => m.planId === p.id).length })),
+      byPlan: plans.map((p) => ({ code: p.id, name: p.name, members: live.filter((m) => m.planId === p.id).length })),
     }
   })
 

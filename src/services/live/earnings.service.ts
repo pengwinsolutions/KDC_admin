@@ -5,13 +5,10 @@ import type * as mock from '../mock/earnings.service'
 
 type EarningRow = Omit<DoctorEarning, 'specialty'> & { specialty: string | null }
 
-/**
- * GET /admin/earnings/doctors?days=. The server orders by gross fees and has no
- * sort or specialty filter, so those are not sent.
- */
+/** GET /admin/earnings/doctors?days=&specialty=&sort= (every column sorts on the server). */
 export function listDoctorEarnings(params: ListParams): Promise<Paged<DoctorEarning>> {
   return pagedList(params, async (p) => {
-    const query = listQuery({ ...p, sort: undefined }, { filters: { specialty: null } })
+    const query = listQuery(p)
     return mapPage(await api.get<Paged<EarningRow>>('/admin/earnings/doctors', query), (r) => ({ ...r, specialty: r.specialty ?? '' }))
   })
 }

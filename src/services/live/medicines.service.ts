@@ -83,7 +83,7 @@ export function saltsFrom(generic: string): string[] {
 /** GET /admin/medicines */
 export function listMedicines(params: ListParams): Promise<Paged<Medicine>> {
   return pagedList(params, async (p) => {
-    const query = listQuery(p, { sort: { stock: 'stockQty', brand: null, category: null, mrp: null, status: null }, filters: { category: null } })
+    const query = listQuery(p, { sort: { stock: 'stockQty' }, filters: { category: null } })
     const category = p.filters?.category
     if (category) query.category = await slugOf(category)
     return mapPage(await api.get<Paged<MedicineRow>>('/admin/medicines', query), toMedicine)

@@ -4,4 +4,4 @@ import * as live from './live/settings.service'
 import * as mock from './mock/settings.service'
 
 const impl: typeof mock = LIVE ? live : mock
-export const { getSettings, updateSettings, listAudit, resetDemoData } = impl
+export const { getSettings, updateSettings, listAudit, listAuditActors, resetDemoData } = impl

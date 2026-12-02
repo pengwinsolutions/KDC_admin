@@ -47,6 +47,10 @@ interface DraftLine {
   rackLocation: string
   /** KDC+ Store: the purchase-order line this receives against (receipts made from a PO). */
   poLineId: string | null
+  /** The saved line's id (drafts being edited). */
+  id: string | null
+  /** A saved rate and discount the server hides from this person (no inventory.costs): kept as saved unless retyped. */
+  rateHidden: boolean
 }
 
 interface Header {
@@ -58,13 +62,13 @@ interface Header {
 
 let seq = 0
 const newKey = () => `l${++seq}`
-const blankLine = (): DraftLine => ({ key: newKey(), medicineCode: '', medicineName: '', pack: '', price: null, batchNo: '', mfgDate: '', expiryDate: '', qty: '', freeQty: '', purchaseRate: '', discountPct: '', gstRate: '', mrp: '', rackLocation: '', poLineId: null })
+const blankLine = (): DraftLine => ({ key: newKey(), medicineCode: '', medicineName: '', pack: '', price: null, batchNo: '', mfgDate: '', expiryDate: '', qty: '', freeQty: '', purchaseRate: '', discountPct: '', gstRate: '', mrp: '', rackLocation: '', poLineId: null, id: null, rateHidden: false })
 const isBlank = (l: DraftLine) => !l.medicineCode && !l.batchNo.trim() && !l.qty && !l.purchaseRate && !l.mrp
 const numOr = (v: string, d = 0) => (v.trim() === '' ? d : Number(v))
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
 
 const fromReceipt = (r: Receipt): DraftLine[] =>
-  r.lines.map((l) => ({ key: newKey(), medicineCode: l.medicineCode, medicineName: l.medicineName, pack: l.pack, price: null, batchNo: l.batchNo, mfgDate: l.mfgDate ?? '', expiryDate: l.expiryDate ?? '', qty: String(l.qty), freeQty: l.freeQty ? String(l.freeQty) : '', purchaseRate: String(l.purchaseRate), discountPct: l.discountPct ? String(l.discountPct) : '', gstRate: String(l.gstRate), mrp: String(l.mrp), rackLocation: l.rackLocation ?? '', poLineId: l.poLineId ?? null }))
+  r.lines.map((l) => ({ key: newKey(), medicineCode: l.medicineCode, medicineName: l.medicineName, pack: l.pack, price: null, batchNo: l.batchNo, mfgDate: l.mfgDate ?? '', expiryDate: l.expiryDate ?? '', qty: String(l.qty), freeQty: l.freeQty ? String(l.freeQty) : '', purchaseRate: l.purchaseRate === null ? '' : String(l.purchaseRate), discountPct: l.discountPct ? String(l.discountPct) : '', gstRate: String(l.gstRate), mrp: String(l.mrp), rackLocation: l.rackLocation ?? '', poLineId: l.poLineId ?? null, id: l.id ?? null, rateHidden: l.purchaseRate === null && Boolean(l.id) }))
 
 /** Checks what the browser can; the server is the authority (and checks MRP against the catalogue, existing batches…). */
 function validate(h: Header, lines: DraftLine[], po?: LinkedPo | null): Record<string, string> {
@@ -95,7 +99,9 @@ function validate(h: Header, lines: DraftLine[], po?: LinkedPo | null): Record<s
     if (!l.mrp || !(mrp > 0)) e[k('mrp')] = 'Required.'
     else if (l.price !== null && mrp < l.price) e[k('mrp')] = `At least the selling price ${rupee(l.price)}.`
     const rate = Number(l.purchaseRate)
-    if (l.purchaseRate === '' || !(rate >= 0)) e[k('purchaseRate')] = 'Required.'
+    if (l.rateHidden && l.purchaseRate === '') {
+      // Kept as saved; the server checks it against the MRP.
+    } else if (l.purchaseRate === '' || !(rate >= 0)) e[k('purchaseRate')] = 'Required.'
     else if (mrp > 0 && rate > mrp) e[k('purchaseRate')] = 'Can’t exceed MRP.'
     if (l.discountPct && !(Number(l.discountPct) >= 0 && Number(l.discountPct) <= 100)) e[k('discountPct')] = '0–100.'
     if (l.gstRate === '') e[k('gstRate')] = 'Required.'
@@ -110,7 +116,7 @@ const toInput = (h: Header, lines: DraftLine[], attachmentFileId: string | null,
   supplierInvoiceNo: h.supplierInvoiceNo,
   supplierInvoiceDate: h.supplierInvoiceDate,
   attachmentFileId,
-  lines: lines.map((l) => ({ medicineCode: l.medicineCode, batchNo: l.batchNo, mfgDate: l.mfgDate || null, expiryDate: l.expiryDate || null, qty: numOr(l.qty), freeQty: numOr(l.freeQty), purchaseRate: numOr(l.purchaseRate), discountPct: numOr(l.discountPct), gstRate: numOr(l.gstRate), mrp: numOr(l.mrp), rackLocation: l.rackLocation || null, poLineId: l.poLineId })),
+  lines: lines.map((l) => ({ medicineCode: l.medicineCode, batchNo: l.batchNo, mfgDate: l.mfgDate || null, expiryDate: l.expiryDate || null, qty: numOr(l.qty), freeQty: numOr(l.freeQty), ...(l.rateHidden && l.purchaseRate === '' ? { purchaseRate: null, discountPct: null } : { purchaseRate: numOr(l.purchaseRate), discountPct: numOr(l.discountPct) }), gstRate: numOr(l.gstRate), mrp: numOr(l.mrp), rackLocation: l.rackLocation || null, poLineId: l.poLineId, id: l.id })),
 })
 
 /** Server field errors: the first message per key (`supplierName`, `lines.3.expiryDate`…). */
@@ -186,7 +192,11 @@ function Attachment({ id, name }: { id: string; name: string | null }) {
 
 /* ---------------------------------------------------------------- posted / cancelled */
 
+/** Purchase-cost columns, left out for people the server hides costs from (no inventory.costs). */
+const COST_COLUMNS = new Set(['Rate', 'Disc.', 'Amount'])
+
 function ReceiptView({ receipt: r }: { receipt: Receipt }) {
+  const costs = r.lines.every((l) => l.purchaseRate !== null)
   const po = useLinkedPo(r.purchaseOrderCode)
   const { href } = useStoreScope()
   const { poView } = useStoreCaps()
@@ -213,7 +223,7 @@ function ReceiptView({ receipt: r }: { receipt: Receipt }) {
             <caption className="sr-only">Receipt lines</caption>
             <thead>
               <tr className="border-b border-ink-50 text-left text-caption text-ink-400">
-                {['Medicine', 'Batch', 'Mfg', 'Expiry', 'Qty', 'Free', 'Rate', 'Disc.', 'GST', 'MRP', 'Rack', 'Amount'].map((h, i) => <th key={h} scope="col" className={cn('px-3 py-2 font-medium whitespace-nowrap first:pl-4 last:pr-4', i >= 4 && i !== 10 && 'text-right')}>{h}</th>)}
+                {['Medicine', 'Batch', 'Mfg', 'Expiry', 'Qty', 'Free', 'Rate', 'Disc.', 'GST', 'MRP', 'Rack', 'Amount'].map((h, i) => (!costs && COST_COLUMNS.has(h) ? null : <th key={h} scope="col" className={cn('px-3 py-2 font-medium whitespace-nowrap first:pl-4 last:pr-4', i >= 4 && i !== 10 && 'text-right')}>{h}</th>))}
               </tr>
             </thead>
             <tbody className="tnum divide-y divide-ink-50">
@@ -227,12 +237,12 @@ function ReceiptView({ receipt: r }: { receipt: Receipt }) {
                     <td className="px-3 py-2 whitespace-nowrap">{date(l.expiryDate)}</td>
                     <td className="px-3 py-2 text-right">{l.qty}</td>
                     <td className="px-3 py-2 text-right">{l.freeQty || '—'}</td>
-                    <td className="px-3 py-2 text-right">{rupee2(l.purchaseRate)}</td>
-                    <td className="px-3 py-2 text-right">{l.discountPct ? `${l.discountPct}%` : '—'}</td>
+                    {costs ? <td className="px-3 py-2 text-right">{rupee2(l.purchaseRate ?? 0)}</td> : null}
+                    {costs ? <td className="px-3 py-2 text-right">{l.discountPct ? `${l.discountPct}%` : '—'}</td> : null}
                     <td className="px-3 py-2 text-right">{l.gstRate}%</td>
                     <td className="px-3 py-2 text-right">{rupee2(l.mrp)}</td>
                     <td className="px-3 py-2">{l.rackLocation ?? '—'}</td>
-                    <td className="px-3 py-2 pr-4 text-right font-medium">{rupee2(a.total)}</td>
+                    {costs ? <td className="px-3 py-2 pr-4 text-right font-medium">{rupee2(a.total)}</td> : null}
                   </tr>
                 )
               })}
@@ -308,6 +318,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
     touch()
   }
 
+  const anyHidden = lines.some((l) => l.rateHidden && l.purchaseRate === '')
   const totals = lines.reduce(
     (t, l) => {
       const a = lineAmounts({ qty: numOr(l.qty), purchaseRate: numOr(l.purchaseRate), discountPct: numOr(l.discountPct), gstRate: numOr(l.gstRate) })
@@ -460,7 +471,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
       const added: DraftLine[] = csv.lines.map((r) => {
         const v = r.values
         const m = found.get(v.medicineCode)
-        return { key: newKey(), medicineCode: v.medicineCode, medicineName: m?.name ?? `${v.medicineCode} (not found in the catalogue)`, pack: m?.pack ?? '', price: m?.price ?? null, batchNo: v.batchNo, mfgDate: v.mfgDate, expiryDate: v.expiryDate, qty: v.qty, freeQty: v.freeQty, purchaseRate: v.purchaseRate, discountPct: v.discountPct, gstRate: v.gstRate, mrp: v.mrp, rackLocation: v.rackLocation, poLineId: null }
+        return { key: newKey(), medicineCode: v.medicineCode, medicineName: m?.name ?? `${v.medicineCode} (not found in the catalogue)`, pack: m?.pack ?? '', price: m?.price ?? null, batchNo: v.batchNo, mfgDate: v.mfgDate, expiryDate: v.expiryDate, qty: v.qty, freeQty: v.freeQty, purchaseRate: v.purchaseRate, discountPct: v.discountPct, gstRate: v.gstRate, mrp: v.mrp, rackLocation: v.rackLocation, poLineId: null, id: null, rateHidden: false }
       })
       const next = [...lines.filter((l) => !isBlank(l)), ...added]
       setLines(next)
@@ -598,6 +609,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
               {lines.map((l, i) => {
                 const n = i + 1
                 const a = lineAmounts({ qty: numOr(l.qty), purchaseRate: numOr(l.purchaseRate), discountPct: numOr(l.discountPct), gstRate: numOr(l.gstRate) })
+                const hidden = l.rateHidden && l.purchaseRate === ''
                 const cell = (f: keyof DraftLine, label: string, props: React.ComponentProps<'input'> = {}) => {
                   const e = err(`lines.${i}.${f}`)
                   const id = `line-${l.key}-${f}`
@@ -630,15 +642,15 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
                     {cell('expiryDate', 'expiry date', { type: 'date', min: today(), className: 'w-36 tnum' })}
                     {cell('qty', 'quantity in packs', { type: 'number', min: 1, step: 1, inputMode: 'numeric', className: 'w-20 text-right tnum', title: l.poLineId && linked?.outstanding.has(l.poLineId) ? `${linked.outstanding.get(l.poLineId)} outstanding on ${poCode}` : undefined })}
                     {cell('freeQty', 'free packs', { type: 'number', min: 0, step: 1, inputMode: 'numeric', className: 'w-16 text-right tnum' })}
-                    {cell('purchaseRate', 'purchase rate per pack', { type: 'number', min: 0, step: 'any', inputMode: 'decimal', className: 'w-24 text-right tnum' })}
-                    {cell('discountPct', 'discount percent', { type: 'number', min: 0, max: 100, step: 'any', inputMode: 'decimal', className: 'w-16 text-right tnum' })}
+                    {cell('purchaseRate', 'purchase rate per pack', { type: 'number', min: 0, step: 'any', inputMode: 'decimal', className: 'w-24 text-right tnum', ...(hidden ? { placeholder: 'Saved', title: 'Saved rate (hidden: you don’t have cost access). Leave blank to keep it, or type the rate from the bill.' } : {}) })}
+                    {cell('discountPct', 'discount percent', { type: 'number', min: 0, max: 100, step: 'any', inputMode: 'decimal', className: 'w-16 text-right tnum', ...(hidden ? { placeholder: 'Saved', disabled: true, title: 'Kept with the saved rate' } : {}) })}
                     <td className="px-2 py-1.5 align-top">
                       <Select value={l.gstRate} onValueChange={(v) => setL(i, { gstRate: v })} options={GST_RATES.map((r) => ({ value: String(r), label: `${r}%` }))} placeholder="—" ariaLabel={`Line ${n} GST rate`} invalid={Boolean(err(`lines.${i}.gstRate`))} className="h-8 w-20" />
                       {err(`lines.${i}.gstRate`) ? <p className="mt-0.5 max-w-[100px] text-micro text-critical-700">{err(`lines.${i}.gstRate`)}</p> : null}
                     </td>
                     {cell('mrp', 'MRP per pack', { type: 'number', min: 0, step: 'any', inputMode: 'decimal', className: 'w-24 text-right tnum' })}
                     {cell('rackLocation', 'rack location', { maxLength: 40, className: 'w-20' })}
-                    <td className="tnum px-2 py-1.5 text-right align-top leading-8 whitespace-nowrap text-ink-800">{rupee2(a.total)}</td>
+                    <td className="tnum px-2 py-1.5 text-right align-top leading-8 whitespace-nowrap text-ink-800">{hidden ? <span className="text-ink-300">—</span> : rupee2(a.total)}</td>
                     <td className="py-1.5 pr-4 align-top">
                       <Button variant="ghost" size="icon-sm" onClick={() => removeLine(i)} aria-label={`Remove line ${n}`}><Trash2 /></Button>
                     </td>
@@ -650,7 +662,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-50 px-4 py-3">
           <Button variant="secondary" size="sm" onClick={() => { setLines((ls) => [...ls, blankLine()]); touch() }}><Plus />Add line</Button>
-          <Totals {...totals} />
+          {anyHidden ? <span className="text-caption text-ink-400">Totals are hidden while some rates are hidden from you.</span> : <Totals {...totals} />}
         </div>
       </Panel>
 

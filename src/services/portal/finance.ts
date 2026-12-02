@@ -79,6 +79,14 @@ const listQ = (p: ListParams) => ({ q: p.q?.trim().slice(0, 100) || undefined, s
 export const listSettlements = (params: ListParams) => api.get<Paged<Settlement>>(`${BASE}/settlements`, listQ(params))
 export const getSettlement = (code: string) => api.get<Settlement>(`${BASE}/settlements/${enc(code)}`)
 
+/** Totals across every page: approved but not yet paid (signed net), the latest statement and the last payout. */
+export interface SettlementSummary {
+  approved: { count: number; netPaise: number; toPharmacy: { count: number; paise: number }; toKdc: { count: number; paise: number } }
+  latest: Settlement | null
+  lastPaid: Settlement | null
+}
+export const settlementSummary = () => api.get<SettlementSummary>(`${BASE}/settlements/summary`)
+
 export async function downloadStatement(code: string) {
   const { blob, name } = await api.file(`${BASE}/settlements/${enc(code)}/statement.pdf`)
   saveBlob(blob, name ?? `Settlement-${code}.pdf`)

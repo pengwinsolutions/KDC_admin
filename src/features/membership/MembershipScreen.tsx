@@ -18,9 +18,10 @@ import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { Member } from '@/types'
 
-const filters: FilterDef[] = [
+/** Plans come from the server (with the stats), so a new or renamed plan shows up here. */
+const filtersFor = (plans: { code: string; name: string }[]): FilterDef[] => [
   { key: 'status', label: 'Statuses', options: opts(['active', 'expiring', 'expired', 'cancelled']) },
-  { key: 'planId', label: 'Plans', options: [{ value: 'annual', label: '12 months' }, { value: 'half', label: '6 months' }, { value: 'quarter', label: '3 months' }] },
+  { key: 'planId', label: 'Plans', options: plans.map((p) => ({ value: p.code, label: p.name })) },
   { key: 'autoRenew', label: 'Auto-renew', options: [{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }] },
 ]
 const totalSaved = (m: Member) => m.saved.consultations + m.saved.pharmacy + m.saved.diagnostics
@@ -83,7 +84,7 @@ export function MembershipScreen() {
         ) : null}
       </StatRow>
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <DataTable fetcher={listMembers} columns={columns} rowKey={(m) => m.id} filters={filters} searchPlaceholder="Search subscriber, ID, mobile" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'renewsAt', dir: 'asc' }} exportName="kdc-subscribers" emptyTitle="No subscribers yet" />
+        <DataTable fetcher={listMembers} columns={columns} rowKey={(m) => m.id} filters={filtersFor(stats.data?.byPlan ?? [])} searchPlaceholder="Search subscriber, ID, mobile" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'renewsAt', dir: 'asc' }} exportName="kdc-subscribers" emptyTitle="No subscribers yet" />
         <Panel title="Subscribers by plan" description="Active and expiring" className="h-fit">
           {s ? <RankedBars data={s.byPlan.map((p) => ({ name: p.name, value: p.members }))} color="#C9A646" /> : <Skeleton className="h-28" />}
         </Panel>

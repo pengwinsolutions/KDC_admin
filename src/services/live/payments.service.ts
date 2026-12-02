@@ -42,14 +42,14 @@ const toTx = (t: TxRow): Transaction => ({
 
 const PURPOSE: Record<string, string> = { Consultation: 'consultation', Pharmacy: 'pharmacy', Diagnostics: 'diagnostics', Membership: 'membership' }
 
-/** GET /admin/transactions. Sorted on the server by date, amount or status only. */
+/** GET /admin/transactions. */
 export function listTransactions(params: ListParams): Promise<Paged<Transaction>> {
   return pagedList(params, async (p) =>
     mapPage(
       await api.get<Paged<TxRow>>(
         '/admin/transactions',
         listQuery(p, {
-          sort: { id: null, patientName: null, type: null, title: null, method: null },
+          sort: { id: 'code', type: 'purpose', method: null },
           filters: { type: (v) => ({ type: PURPOSE[v] }), window: 'days' },
         }),
       ),

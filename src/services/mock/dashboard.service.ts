@@ -52,6 +52,8 @@ export const getOverview = () =>
       series, byMode, topSpecialties,
       queuePreview: queue.filter((a) => a.status !== 'ready').slice(0, 5).map((a) => ({ id: a.id, name: a.name, specialty: a.specialty, status: a.status, slaDueAt: a.slaDueAt })),
       ticketsPreview: openTickets.filter((t) => t.priority === 'Urgent' || t.priority === 'High').slice(0, 5).map((t) => ({ id: t.id, subject: t.subject, priority: t.priority, requesterName: t.requesterName, updatedAt: t.updatedAt })),
+      /** KPI keys this role may not see (the demo shows everything). */
+      hidden: [] as string[],
     }
   })
 

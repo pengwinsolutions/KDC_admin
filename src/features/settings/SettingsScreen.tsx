@@ -10,12 +10,13 @@ import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { useResource } from '@/hooks/useResource'
 import { dateTime, rupee } from '@/lib/format'
+import { GSTIN_STRICT } from '@/lib/india'
 import { plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { errorText } from '@/lib/api/errors'
 import { toast } from 'sonner'
 import { useState } from 'react'
-import { getSettings, listAudit, resetDemoData, updateSettings } from '@/services/settings.service'
+import { getSettings, listAudit, listAuditActors, resetDemoData, updateSettings } from '@/services/settings.service'
 import { listFeatureFlags, listIntegrations } from '@/services/integrations.service'
 import { getDatabaseStatus, testDatabase, type DatabaseStatus } from '@/services/system.service'
 import { cn } from '@/lib/utils'
@@ -45,8 +46,8 @@ const SECTIONS: Section[] = [
     fields: [
       { name: 'companyName', label: 'Legal name', required: true, full: true },
       { name: 'supportEmail', label: 'Support email', type: 'email', required: true },
-      { name: 'supportPhone', label: 'Support phone', required: true },
-      { name: 'gstin', label: 'GSTIN', required: true, validate: (v) => (/^[0-9A-Z]{15}$/.test(String(v).trim()) ? undefined : 'GSTIN must be 15 characters.') },
+      { name: 'supportPhone', label: 'Support phone', type: 'tel', required: true, placeholder: '+91 40 4000 1234', validate: (v) => (/^[+\d][\d\s-]{6,19}$/.test(String(v).trim()) ? undefined : 'Enter a phone number: digits, spaces or dashes, optionally starting with +.') },
+      { name: 'gstin', label: 'GSTIN', required: true, placeholder: '36AAACK1234M1Z5', validate: (v) => (GSTIN_STRICT.test(String(v).trim().toUpperCase()) ? undefined : 'Enter a valid 15-character GSTIN, e.g. 36AAACK1234M1Z5.') },
       { name: 'timezone', label: 'Time zone', type: 'select', required: true, options: plainOpts(['Asia/Kolkata (IST)']) },
     ],
     rows: (s) => [['Legal name', s.companyName], ['GSTIN', s.gstin], ['Support email', s.supportEmail], ['Support phone', s.supportPhone], ['Time zone', s.timezone]],
@@ -100,7 +101,7 @@ const SECTIONS: Section[] = [
 ]
 
 // The server doesn't filter the audit log by person, and these are demo names: demo only.
-const auditFilters: FilterDef[] = LIVE ? [] : [{ key: 'actor', label: 'Actors', options: plainOpts(['Nithya Raman', 'Farah Siddiqui', 'Vivek Bhargava', 'Lakshmi Prabhu', 'Anirudh Varma', 'Geeta Menon']) }]
+const auditFilters = (actors: { value: string; label: string }[]): FilterDef[] => (actors.length ? [{ key: 'actor', label: 'Actors', options: actors }] : [])
 const auditColumns: Column<AuditEntry>[] = [
   { key: 'at', header: 'When', sortable: true, cell: (a) => <span className="whitespace-nowrap">{dateTime(a.at)}</span>, csv: (a) => dateTime(a.at) },
   { key: 'actor', header: 'Who', sortable: !LIVE, cell: (a) => a.actor, csv: (a) => a.actor },
@@ -143,6 +144,7 @@ export function SettingsScreen() {
   const setOpen = (id: CardId) => router.replace(id ? `/settings?open=${id}` : '/settings', { scroll: false })
   const { data, error, reload } = useResource(getSettings)
   const integrations = useResource(listIntegrations)
+  const actors = useResource(listAuditActors)
   const flags = useResource(listFeatureFlags)
   const db = useResource(getDatabaseStatus)
   const simulateFailure = useAppStore((s) => s.simulateFailure)
@@ -283,7 +285,7 @@ export function SettingsScreen() {
             ) : open === 'features' ? (
               <FeatureFlagsPanel />
             ) : open === 'audit' ? (
-              <DataTable fetcher={listAudit} columns={auditColumns} rowKey={(a) => a.id} filters={auditFilters} searchPlaceholder="Search action or record" defaultSort={{ key: 'at', dir: 'desc' }} exportName="kdc-audit-log" emptyTitle="No audit entries" />
+              <DataTable fetcher={listAudit} columns={auditColumns} rowKey={(a) => a.id} filters={auditFilters(actors.data ?? [])} searchPlaceholder="Search action or record" defaultSort={{ key: 'at', dir: 'desc' }} exportName="kdc-audit-log" emptyTitle="No audit entries" />
             ) : open === 'demo' ? (
               <div>
                 <div className="flex items-center justify-between gap-4 border-b border-ink-50 py-3">

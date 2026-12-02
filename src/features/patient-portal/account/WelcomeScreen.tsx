@@ -1,26 +1,36 @@
 'use client'
 /**
- * Profile setup after the first sign-in (the app's "Complete your profile"): who you are,
- * then health basics and consent. Nothing else opens until it's saved (ProfileGate).
+ * Profile setup after a new number is verified, the same 3 steps as the KDC+ app's registration:
+ * 1. About you (name, date of birth, gender), 2. Health and contact (blood group, email: both
+ * optional), 3. Review and consent, then "Create my account". Nothing else in My KDC+ opens until
+ * it's saved (ProfileGate). The first save carries the consent the server requires.
  */
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useEffect, useState } from 'react'
-import { Check, HeartPulse, Loader2, ShieldCheck, UserRound } from 'lucide-react'
+import { Fragment, useEffect, useState } from 'react'
+import { BadgeCheck, Check, ChevronLeft, ChevronRight, EyeOff, HeartPulse, Loader2, Lock, ShieldCheck, UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { errorText } from '@/lib/api/errors'
 import { safeNext } from '@/lib/portal'
+import { cn } from '@/lib/utils'
 import { getMe } from '@/services/portal/patient'
-import { HEIGHT_CM, WEIGHT_KG, measureError, parseMeasure, saveMedical, saveProfile, type ProfileInput } from '@/services/portal/patient-account'
+import { displayBlood, dobError, emailError, minDobIst, nameError, saveProfile, titleCase, todayIst, type ProfileInput } from '@/services/portal/patient-account'
 import { useSessionStore } from '@/store/session.store'
-import { CardSkeleton, Section, Stepper } from '../ui/premium'
+import { CardSkeleton } from '../ui/premium'
 import { ChoiceChips, Field } from '../common'
-import { BLOOD_OPTIONS, ProfileFields, profileErrors, serverErrors } from './forms'
+import { BLOOD_OPTIONS, GENDER_OPTIONS, serverErrors } from './forms'
 import { adoptMe } from './session'
 
-const STEPS = ['About you', 'Health basics']
+const STEPS = [
+  { title: 'About you', hint: 'Takes about a minute. Doctors see this before your consultation.', heading: 'About you', body: 'Your name as on a government ID, so prescriptions and reports carry it correctly.', Icon: UserRound },
+  { title: 'Health', hint: 'Optional details that help in an emergency.', heading: 'Health and contact', body: 'Both are optional and can be added later from your profile.', Icon: HeartPulse },
+  { title: 'Consent', hint: 'Check your details and agree to secure storage.', heading: 'Review and consent', body: 'Your consent lets KDC+ keep your health records for your care.', Icon: BadgeCheck },
+] as const
+
+/** "1990-03-12" → "12 Mar 1990". */
+const longDate = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
 export function WelcomeScreen() {
   const router = useRouter()
@@ -28,12 +38,10 @@ export function WelcomeScreen() {
   const next = safeNext(params.get('next'), 'patient') ?? '/my'
   const completed = useSessionStore((s) => s.session?.profileCompleted !== false)
   const [loaded, setLoaded] = useState(false)
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState<0 | 1 | 2>(0)
   const [p, setP] = useState<ProfileInput>({ name: '', dob: '', gender: '', email: '', bloodGroup: '' })
-  const [height, setHeight] = useState('')
-  const [weight, setWeight] = useState('')
   const [consent, setConsent] = useState(false)
-  const [tried, setTried] = useState<[boolean, boolean]>([false, false])
+  const [tried, setTried] = useState<[boolean, boolean, boolean]>([false, false, false])
   const [server, setServer] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
@@ -57,79 +65,167 @@ export function WelcomeScreen() {
     }
   }, [])
 
-  const e1 = profileErrors(p)
-  const e2 = { height: measureError(height, HEIGHT_CM, 'cm'), weight: measureError(weight, WEIGHT_KG, 'kg'), consent: consent ? null : 'Your consent is needed to store health information' }
-  const shown = { ...(tried[0] ? e1 : {}), ...(tried[1] ? e2 : {}), ...server }
+  const errs = [
+    { name: nameError(p.name), dob: dobError(p.dob), gender: p.gender ? null : 'Select your gender' },
+    { email: emailError(p.email) },
+    { consent: consent ? null : 'Your consent is needed to store health information' },
+  ] as const
+  const bad = (i: 0 | 1 | 2) => Object.values(errs[i]).some(Boolean)
+  const shown: Record<string, string | null | undefined> = { ...(tried[0] ? errs[0] : {}), ...(tried[1] ? errs[1] : {}), ...(tried[2] ? errs[2] : {}), ...server }
+  const set = (patch: Partial<ProfileInput>) => {
+    setP({ ...p, ...patch })
+    setServer({})
+  }
+  const go = (s: 0 | 1 | 2) => {
+    setStep(s)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 
-  const toStep2 = () => {
-    setTried([true, tried[1]])
-    if (Object.values(e1).some(Boolean)) return
-    setStep(1)
+  const forward = () => {
+    const t: [boolean, boolean, boolean] = [...tried]
+    t[step] = true
+    setTried(t)
+    if (bad(step)) return
+    if (step < 2) go((step + 1) as 1 | 2)
+    else void finish()
   }
 
   const finish = async () => {
-    setTried([true, true])
-    if (Object.values(e1).some(Boolean)) return setStep(0)
-    if (Object.values(e2).some(Boolean)) return
+    setTried([true, true, true])
+    // A field on an earlier step is wrong: back to it.
+    if (bad(0)) return go(0)
+    if (bad(1)) return go(1)
+    if (bad(2)) return
     setBusy(true)
     try {
       const me = await saveProfile(p, true)
-      const h = parseMeasure(height)
-      const w = parseMeasure(weight)
-      if (me.selfMemberId && (h !== null || w !== null)) {
-        await saveMedical(me.selfMemberId, { ...(h !== null ? { heightCm: h } : {}), ...(w !== null ? { weightKg: w } : {}) }).catch(() => toast.info('Profile saved. Add your height and weight later in Medical information.'))
-      }
       toast.success(`Welcome to KDC+, ${me.name?.split(' ')[0] ?? ''}`.trim())
       adoptMe(me)
       router.replace(next)
     } catch (e) {
       const fields = serverErrors(e)
       setServer(fields)
-      if (fields.name || fields.dob || fields.gender || fields.email) setStep(0)
+      if (fields.name || fields.dob || fields.gender) go(0)
+      else if (fields.email || fields.bloodGroup) go(1)
       toast.error(errorText(e))
-    } finally {
       setBusy(false)
     }
   }
 
   if (!loaded || completed) return <CardSkeleton rows={6} className="mx-auto max-w-2xl" />
 
+  const S = STEPS[step]
+  const skip = step === 1 && !p.email.trim() && !p.bloodGroup
   return (
-    <div className="mx-auto max-w-2xl space-y-5 py-2">
-      <header className="text-center">
-        <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
-          {step === 0 ? <UserRound className="size-7" /> : <HeartPulse className="size-7" />}
-        </span>
-        <h1 className="mt-4 font-display text-[28px] leading-tight font-extrabold tracking-tight text-ink-900">Complete your profile</h1>
-        <p className="mt-1.5 text-body text-ink-500">This helps doctors give you safer, more accurate advice.</p>
-      </header>
-      <Stepper steps={STEPS} current={step} />
-      <Section>
-        <form
-          noValidate
-          onSubmit={(ev) => {
-            ev.preventDefault()
-            if (step === 0) toStep2()
-            else void finish()
-          }}
-          className="space-y-5"
-        >
-          {step === 0 ? (
-            <ProfileFields value={p} onChange={(v) => { setP(v); setServer({}) }} errors={shown} />
+    <div className="mx-auto max-w-2xl py-2">
+      {/* Header band, as in the app */}
+      <div className="rounded-card bg-brand-800 px-5 pt-5 pb-6 text-white shadow-card sm:px-7">
+        <div className="flex items-center justify-between">
+          {step > 0 ? (
+            <button type="button" onClick={() => go((step - 1) as 0 | 1)} aria-label="Back" className="flex size-[38px] items-center justify-center rounded-full bg-white/10 hover:bg-white/20" disabled={busy}>
+              <ChevronLeft className="size-5" />
+            </button>
           ) : (
-            <>
-              <Field id="wl-blood" label="Blood group" hint="Shown to doctors during emergencies.">
-                <ChoiceChips label="Blood group" options={BLOOD_OPTIONS} value={p.bloodGroup} onChange={(bloodGroup) => setP({ ...p, bloodGroup })} allowClear />
-              </Field>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field id="wl-h" label="Height (cm)" error={shown.height} hint="Optional">
-                  <Input id="wl-h" inputMode="decimal" className="tnum h-11" value={height} onChange={(e) => setHeight(e.target.value)} placeholder="165" aria-invalid={Boolean(shown.height)} />
-                </Field>
-                <Field id="wl-w" label="Weight (kg)" error={shown.weight} hint="Optional">
-                  <Input id="wl-w" inputMode="decimal" className="tnum h-11" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="62" aria-invalid={Boolean(shown.weight)} />
-                </Field>
-              </div>
-              <div className={`rounded-tile p-4 ring-1 ring-inset ${shown.consent ? 'bg-critical-50/50 ring-critical-200' : 'bg-brand-50/50 ring-brand-100'}`}>
+            <span className="h-[38px]" />
+          )}
+          <span className="rounded-chip bg-white/10 px-2.5 py-1 text-[10.5px] font-bold tracking-[.12em] text-white/85 uppercase">Almost there</span>
+        </div>
+        <p className="mt-5 text-[11px] font-bold tracking-[.14em] text-brand-200 uppercase">Step {step + 1} of 3</p>
+        <h1 className="mt-1 font-display text-[26px] leading-[31px] font-extrabold">Create your profile</h1>
+        <p className="mt-1 text-body-sm text-white/70">{S.hint}</p>
+        <ol className="mt-5 flex items-start" aria-label="Progress">
+          {STEPS.map((s, i) => {
+            const done = i < step
+            const current = i === step
+            return (
+              <Fragment key={s.title}>
+                <li className="w-[76px]">
+                  <button
+                    type="button"
+                    onClick={() => done && go(i as 0 | 1)}
+                    disabled={!done || busy}
+                    aria-current={current ? 'step' : undefined}
+                    aria-label={`Step ${i + 1}: ${s.title}${done ? ', done' : current ? ', current' : ''}`}
+                    className={cn('flex w-full flex-col items-center gap-1.5', done && 'cursor-pointer')}
+                  >
+                    <span className={cn('flex size-[34px] items-center justify-center rounded-full', done ? 'bg-vital-500' : current ? 'bg-white' : 'border border-white/30 bg-white/5')}>
+                      {done ? <Check className="size-4 text-white" strokeWidth={3} /> : <span className={cn('text-[13px] font-bold', current ? 'text-brand-700' : 'text-white/55')}>{i + 1}</span>}
+                    </span>
+                    <span className={cn('text-[11.5px] font-semibold', current || done ? 'text-white' : 'text-white/50')}>{s.title}</span>
+                  </button>
+                </li>
+                {i < STEPS.length - 1 ? <li aria-hidden className={cn('mt-[16px] h-[2px] flex-1 rounded-full', i < step ? 'bg-vital-500' : 'bg-white/20')} /> : null}
+              </Fragment>
+            )
+          })}
+        </ol>
+      </div>
+
+      <form
+        noValidate
+        onSubmit={(ev) => {
+          ev.preventDefault()
+          forward()
+        }}
+        className="mt-5 space-y-4"
+      >
+        <div className="flex items-start gap-3 px-1">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-[12px] bg-brand-50">
+            <S.Icon className="size-[19px] text-brand-600" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-title-sm font-bold text-ink-900">{S.heading}</h2>
+            <p className="mt-0.5 text-body-sm text-ink-500">{S.body}</p>
+          </div>
+        </div>
+
+        {step === 0 ? (
+          <div className="grid gap-4 rounded-card bg-white p-5 shadow-tile sm:grid-cols-2">
+            <Field id="wl-name" label="Full name" required error={shown.name} className="sm:col-span-2">
+              <Input id="wl-name" className="h-11" value={p.name} onChange={(e) => set({ name: e.target.value })} placeholder="As per government ID" autoComplete="name" maxLength={120} aria-invalid={Boolean(shown.name)} autoFocus />
+            </Field>
+            <Field id="wl-dob" label="Date of birth" required error={shown.dob}>
+              <Input id="wl-dob" type="date" className="h-11" value={p.dob} max={todayIst()} min={minDobIst()} onChange={(e) => set({ dob: e.target.value })} autoComplete="bday" aria-invalid={Boolean(shown.dob)} />
+            </Field>
+            <Field id="wl-gender" label="Gender" required error={shown.gender}>
+              <ChoiceChips label="Gender" options={GENDER_OPTIONS} value={p.gender} onChange={(gender) => set({ gender })} invalid={Boolean(shown.gender)} />
+            </Field>
+          </div>
+        ) : null}
+
+        {step === 1 ? (
+          <div className="space-y-4 rounded-card bg-white p-5 shadow-tile">
+            <Field id="wl-blood" label="Blood group" hint="Optional. Shown to doctors during emergencies." error={shown.bloodGroup}>
+              <ChoiceChips label="Blood group" options={BLOOD_OPTIONS} value={p.bloodGroup} onChange={(bloodGroup) => set({ bloodGroup })} allowClear />
+            </Field>
+            <Field id="wl-email" label="Email address" hint="Optional. For receipts, invoices and lab reports." error={shown.email}>
+              <Input id="wl-email" type="email" className="h-11" value={p.email} onChange={(e) => set({ email: e.target.value })} placeholder="you@example.com" autoComplete="email" aria-invalid={Boolean(shown.email)} />
+            </Field>
+          </div>
+        ) : null}
+
+        {step === 2 ? (
+          <>
+            <div className="rounded-card bg-white p-5 shadow-tile">
+              <p className="mb-1 text-[11px] font-bold tracking-[.1em] text-ink-500 uppercase">Your details</p>
+              <Summary label="Name" value={p.name.trim()} onEdit={() => go(0)} />
+              <Summary label="Date of birth" value={longDate(p.dob)} onEdit={() => go(0)} />
+              <Summary label="Gender" value={p.gender ? titleCase(p.gender) : ''} onEdit={() => go(0)} />
+              <Summary label="Blood group" value={p.bloodGroup ? displayBlood(p.bloodGroup) : 'Not added'} onEdit={() => go(1)} />
+              <Summary label="Email" value={p.email.trim() || 'Not added'} onEdit={() => go(1)} last />
+            </div>
+            <div className="space-y-3 rounded-card bg-white p-5 shadow-tile">
+              {[
+                { Icon: Lock, text: 'Your records are encrypted and only your doctors see them.' },
+                { Icon: EyeOff, text: 'KDC+ never sells or shares your health data for advertising.' },
+                { Icon: ShieldCheck, text: 'You can download or delete your data at any time.' },
+              ].map(({ Icon, text }) => (
+                <p key={text} className="flex items-start gap-2.5 text-body-sm text-ink-600">
+                  <Icon className="mt-0.5 size-4 shrink-0 text-vital-600" />
+                  {text}
+                </p>
+              ))}
+              <div className={cn('mt-1 rounded-tile p-4 ring-1 ring-inset', shown.consent ? 'bg-critical-50/50 ring-critical-200' : 'bg-brand-50/50 ring-brand-100')}>
                 <label htmlFor="wl-consent" className="flex cursor-pointer items-start gap-3">
                   <Checkbox id="wl-consent" checked={consent} onCheckedChange={(c) => setConsent(c === true)} className="mt-0.5" aria-describedby={shown.consent ? 'wl-consent-error' : undefined} />
                   <span className="text-body-sm text-ink-700">I consent to KDC+ storing my health information securely for the purpose of providing care, as described in the Privacy Policy, and I agree to the Terms of Use.</span>
@@ -143,32 +239,38 @@ export function WelcomeScreen() {
                   {' '}(open in a new tab).
                 </p>
                 {shown.consent ? (
-                  <p id="wl-consent-error" role="alert" className="mt-2 pl-8 text-caption text-critical-700">
-                    {shown.consent}
-                  </p>
-                ) : (
-                  <p className="mt-2 flex items-center gap-1.5 pl-8 text-caption text-ink-500">
-                    <ShieldCheck className="size-3.5 text-brand-600" /> Shared only with doctors you consult, and checked by the pharmacy.
-                  </p>
-                )}
+                  <p id="wl-consent-error" role="alert" className="mt-2 pl-8 text-caption text-critical-700">{shown.consent}</p>
+                ) : null}
               </div>
-            </>
-          )}
-          <div className="flex items-center justify-between gap-3 border-t border-ink-50 pt-5">
-            {step === 1 ? (
-              <Button variant="ghost" onClick={() => setStep(0)} disabled={busy}>
-                Back
-              </Button>
-            ) : (
-              <span className="text-caption text-ink-400">Step 1 of 2</span>
-            )}
-            <Button type="submit" size="lg" className="shadow-cta" disabled={busy}>
-              {busy ? <Loader2 className="animate-spin" /> : step === 1 ? <Check /> : null}
-              {step === 0 ? 'Continue' : 'Complete Profile'}
+            </div>
+          </>
+        ) : null}
+
+        <div className="flex items-center justify-end gap-3 pt-1">
+          {step > 0 ? (
+            <Button variant="ghost" size="lg" onClick={() => go((step - 1) as 0 | 1)} disabled={busy} className="mr-auto">
+              Back
             </Button>
-          </div>
-        </form>
-      </Section>
+          ) : null}
+          <Button type="submit" size="lg" className="min-w-48 shadow-cta" disabled={busy}>
+            {busy ? <Loader2 className="animate-spin" /> : null}
+            {step < 2 ? (skip ? 'Skip for now' : 'Continue') : busy ? 'Creating your account…' : 'Create my account'}
+            {busy ? null : step < 2 ? <ChevronRight /> : <Check />}
+          </Button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+function Summary({ label, value, onEdit, last }: { label: string; value: string; onEdit: () => void; last?: boolean }) {
+  return (
+    <div className={cn('flex items-center gap-3 py-2.5', !last && 'border-b border-ink-100')}>
+      <span className="w-[110px] shrink-0 text-body-sm text-ink-500">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-body-sm font-semibold text-ink-900">{value || '—'}</span>
+      <button type="button" onClick={onEdit} className="text-body-sm font-bold text-brand-600 hover:underline" aria-label={`Edit ${label}`}>
+        Edit
+      </button>
     </div>
   )
 }

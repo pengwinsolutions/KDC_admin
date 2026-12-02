@@ -10,7 +10,7 @@ import { useResource } from '@/hooks/useResource'
 import { LIVE } from '@/lib/api/config'
 import { count } from '@/lib/format'
 import { act } from '@/lib/task'
-import { generateSettlements, listSettlements, type Settlement } from '@/services/pharmacy-money.service'
+import { generateSettlements, listSettlements, settlementSummary, type Settlement } from '@/services/pharmacy-money.service'
 import { can } from '@/store/session.store'
 import { openForm } from '@/store/overlay.store'
 import { NeedsServer } from '../inventory/shared'
@@ -27,18 +27,18 @@ const STATUS_OPTIONS = [
   { value: 'void', label: 'Void' },
 ]
 
-/** Open settlements (drafts to approve, approved to pay), at most 100 each: the tiles above the list. */
+/** Open settlements (drafts to approve, approved to pay), totalled by the server across every page: the tiles above the list. */
 async function openSummary() {
-  const [drafts, approved] = await Promise.all([listSettlements({ page: 1, pageSize: 100, filters: { status: 'draft' } }), listSettlements({ page: 1, pageSize: 100, filters: { status: 'approved' } })])
-  const sum = (rows: Settlement[], dir: Settlement['direction']) => rows.filter((r) => r.direction === dir).reduce((n, r) => n + Math.abs(r.netPayablePaise), 0)
+  const { drafts, approved } = await settlementSummary()
+  const d = drafts ?? { count: 0, netPaise: 0 }
   return {
-    drafts: drafts.total,
-    draftNet: sum(drafts.rows, 'to_pharmacy') - sum(drafts.rows, 'to_kdc'),
-    approved: approved.total,
-    toPay: sum(approved.rows, 'to_pharmacy'),
-    toPayCount: approved.rows.filter((r) => r.direction === 'to_pharmacy').length,
-    toCollect: sum(approved.rows, 'to_kdc'),
-    toCollectCount: approved.rows.filter((r) => r.direction === 'to_kdc').length,
+    drafts: d.count,
+    draftNet: d.netPaise,
+    approved: approved.count,
+    toPay: approved.toPharmacy.paise,
+    toPayCount: approved.toPharmacy.count,
+    toCollect: approved.toKdc.paise,
+    toCollectCount: approved.toKdc.count,
   }
 }
 

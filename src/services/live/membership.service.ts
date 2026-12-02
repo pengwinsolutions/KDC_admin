@@ -51,7 +51,7 @@ export function listMembers(params: ListParams): Promise<Paged<Member>> {
       await api.get<Paged<MemberRow>>(
         '/admin/members',
         listQuery(p, {
-          sort: { pricePaid: 'total', name: null, planName: null, discount: null, status: null },
+          sort: { pricePaid: 'total', discount: 'discountPct' },
           filters: { planId: 'plan', autoRenew: (v) => ({ autoRenew: v === 'true' ? 'yes' : 'no' }) },
         }),
       ),
@@ -79,7 +79,7 @@ export async function getMembershipStats() {
     api.get<{ active: number; expiring: number; autoRenewPct: number; newLast30: number; revenue: number; savedTotal: number; byPlan: Record<string, number> }>('/admin/members/stats'),
     api.get<PlanRow[]>('/admin/membership/plans'),
   ])
-  return { ...s, byPlan: plans.map((p) => ({ name: p.name, members: s.byPlan[p.code] ?? 0 })) }
+  return { ...s, byPlan: plans.map((p) => ({ code: p.code, name: p.name, members: s.byPlan[p.code] ?? 0 })) }
 }
 
 /** POST /admin/members/:code/extend. Only a running membership can be extended (the demo also revived cancelled ones). */
@@ -118,12 +118,15 @@ async function memberRow(code: string): Promise<Member> {
 let headline = 0
 const headlineOf = (caps: Record<BenefitArea, number>) => Math.max(0, ...Object.values(caps))
 
+/** A changed value as people read it: an empty tag is "none", not "null". */
+const shown = (v: unknown): string => (v === null || v === undefined || v === '' ? 'none' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))
+
 const changeText = (changes: unknown): string => {
   if (!changes || typeof changes !== 'object') return 'Updated'
   const parts = Object.entries(changes as Record<string, unknown>).map(([k, v]) => {
     const label = k === 'discountPct' ? 'discount' : k === 'isBest' ? 'best value' : k
-    if (v && typeof v === 'object' && 'from' in v && 'to' in v) return `${label} ${String((v as { from: unknown }).from)} → ${String((v as { to: unknown }).to)}`
-    return `${label} ${String(v)}`
+    if (v && typeof v === 'object' && 'from' in v && 'to' in v) return `${label} ${shown((v as { from: unknown }).from)} → ${shown((v as { to: unknown }).to)}`
+    return `${label} ${shown(v)}`
   })
   return parts.join(', ') || 'Updated'
 }

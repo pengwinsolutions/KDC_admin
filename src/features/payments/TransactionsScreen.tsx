@@ -67,7 +67,7 @@ export function TransactionsScreen() {
           </>
         ) : null}
       </StatRow>
-      <DataTable fetcher={listTransactions} columns={columns} rowKey={(t) => t.id} filters={filters} searchPlaceholder="Search ID, patient, reference" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'at', dir: 'desc' }} exportName="kdc-transactions" emptyTitle="No transactions" />
+      <DataTable fetcher={listTransactions} columns={columns} rowKey={(t) => t.id} filters={filters} searchPlaceholder="Search ID, patient, reference" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'at', dir: 'desc' }} exportName={can('payments.approve') ? 'kdc-transactions' : undefined} emptyTitle="No transactions" />
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
         {selected ? (
           <SheetContent title={rupee(selected.amount)} description={selected.id} badge={<StatusBadge status={selected.status} />} footer={canRefund && selected.status === 'paid' ? <Button variant="destructive-soft" onClick={() => refund(selected)}><Undo2 />Issue refund</Button> : canReconcile && (selected.status === 'failed' || selected.status === 'pending') ? <Button onClick={() => reconcile(selected)}><CheckCheck />Mark paid after reconciliation</Button> : undefined}>

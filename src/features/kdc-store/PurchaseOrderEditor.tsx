@@ -61,6 +61,8 @@ function validate(supplier: SupplierRef | null, expectedDate: string, lines: Lin
     if (!l.qtyOrdered || !Number.isInteger(q) || q < 1) e[k('qtyOrdered')] = 'Whole packs, at least 1.'
     if (l.freeQtyExpected && (!Number.isInteger(Number(l.freeQtyExpected)) || Number(l.freeQtyExpected) < 0)) e[k('freeQtyExpected')] = 'Whole packs.'
     if (!(Number(l.purchaseRate) > 0)) e[k('purchaseRate')] = 'More than 0.'
+    // Same rule as receiving: a rate above the MRP would only be refused when the goods arrive.
+    else if (Number(l.mrpExpected) > 0 && Number(l.purchaseRate) > Number(l.mrpExpected)) e[k('purchaseRate')] = 'Can’t exceed MRP.'
     if (l.discountPct && !(Number(l.discountPct) >= 0 && Number(l.discountPct) <= 100)) e[k('discountPct')] = '0–100.'
     if (l.gstRate === '') e[k('gstRate')] = 'Required.'
     if (l.mrpExpected) {

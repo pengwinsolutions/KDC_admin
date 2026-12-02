@@ -10,10 +10,12 @@ import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { NoAccess } from '@/components/layout/no-access'
 import { useResource } from '@/hooks/useResource'
 import { accessDiff } from '@/lib/access'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { canCustomiseAccess, getPermissionCatalog, inviteAdminUser, listRoles } from '@/services/adminUsers.service'
+import { can } from '@/store/session.store'
 import type { PermissionModuleDef, Role } from '@/types'
 import { AccessMatrix } from './AccessMatrix'
 import { showInvitation } from './shared'
@@ -21,7 +23,13 @@ import { showInvitation } from './shared'
 const loadAll = () => Promise.all([listRoles(), canCustomiseAccess(), getPermissionCatalog().catch(() => [] as PermissionModuleDef[])])
 
 /** /admin-users/new: invite a KDC+ team member; a Super Admin can start them with custom access. */
+/** Inviting needs admin_users.edit; a view-only admin who types the URL is told so (the server refuses it too). */
 export function InviteAdminScreen() {
+  if (!can('admin_users.edit')) return <NoAccess what="inviting admin users" home="/dashboard" hint="Inviting admins needs edit access to Admin users." />
+  return <InviteAdminForm />
+}
+
+function InviteAdminForm() {
   const res = useResource(loadAll)
   if (res.error) return <ErrorState message={res.error} onRetry={res.reload} />
   if (!res.data)

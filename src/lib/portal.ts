@@ -19,7 +19,8 @@ export const KIND_OF_SEGMENT: Record<string, PortalKind | undefined> = { admin: 
  * account decides which portal opens. /partner/login and /my/login still work and
  * forward there.
  */
-export const LOGIN: Record<PortalKind, string> = { admin: '/login', pharmacy: '/login', patient: '/login' }
+/** Where each portal signs in: patients on their own mobile-number page (sign in or create an account, as in the app). */
+export const LOGIN: Record<PortalKind, string> = { admin: '/login', pharmacy: '/login', patient: '/my/login' }
 export const PORTAL_HOME: Record<PortalKind, string> = { admin: '/dashboard', pharmacy: '/pharmacy-portal', patient: '/my' }
 export const FORGOT: Partial<Record<PortalKind, string>> = { admin: '/forgot-password', pharmacy: '/partner/forgot-password' }
 export const PORTAL_NAME: Record<PortalKind, string> = { admin: 'KDC+ Admin console', pharmacy: 'KDC+ Partner portal', patient: 'My KDC+' }

@@ -443,11 +443,14 @@ export interface ReceiptLine {
   expiryDate: string | null
   qty: number
   freeQty: number
-  purchaseRate: number
-  discountPct: number
+  /** Null when the caller can't see purchase costs (inventory.costs); send it back null with `id` to keep the saved rate. */
+  purchaseRate: number | null
+  discountPct: number | null
   gstRate: number
   mrp: number
   rackLocation: string | null
+  /** The saved line (reads only); lets a draft keep a rate hidden from the person editing it. */
+  id?: string | null
   /** The purchase-order line it receives against (KDC+ Store receipts made from a PO). */
   poLineId?: string | null
 }
@@ -487,11 +490,12 @@ const toReceiptLine = (l: Raw): ReceiptLine => {
     expiryDate: dayOf(l.expiryDate),
     qty: num(l.qty),
     freeQty: num(l.freeQty),
-    purchaseRate: num(l.purchaseRate),
-    discountPct: num(l.discountPct),
+    purchaseRate: numOrNull(l.purchaseRate),
+    discountPct: numOrNull(l.discountPct),
     gstRate: num(l.gstRate),
     mrp: num(l.mrp),
     rackLocation: strOrNull(l.rackLocation),
+    id: strOrNull(l.id),
     poLineId: strOrNull(l.poLineId),
   }
 }
@@ -562,8 +566,9 @@ function receiptBody(input: ReceiptInput) {
       expiryDate: l.expiryDate ?? '',
       qty: l.qty,
       ...(l.freeQty ? { freeQty: l.freeQty } : {}),
-      purchaseRate: money(l.purchaseRate),
-      ...(l.discountPct ? { discountPct: money(l.discountPct) } : {}),
+      // A saved rate hidden from this person goes back as null with the line id; the server keeps it.
+      ...(l.purchaseRate == null && l.id ? { id: /^\d+$/.test(l.id) ? Number(l.id) : l.id, purchaseRate: null } : { purchaseRate: money(l.purchaseRate ?? 0) }),
+      ...(l.purchaseRate != null && l.discountPct ? { discountPct: money(l.discountPct) } : {}),
       gstRate: l.gstRate,
       mrp: money(l.mrp),
       ...(l.rackLocation?.trim() ? { rackLocation: l.rackLocation.trim() } : {}),
@@ -604,7 +609,7 @@ export function fileContent(id: string) {
 }
 
 /** A receipt line's money: free quantity is not charged; discount comes off before GST. */
-export function lineAmounts(l: { qty: number; purchaseRate: number; discountPct: number; gstRate: number }) {
+export function lineAmounts(l: { qty: number; purchaseRate: number | null; discountPct: number | null; gstRate: number }) {
   const gross = (Number(l.qty) || 0) * (Number(l.purchaseRate) || 0)
   const taxable = gross * (1 - Math.min(100, Math.max(0, Number(l.discountPct) || 0)) / 100)
   const gst = (taxable * (Number(l.gstRate) || 0)) / 100

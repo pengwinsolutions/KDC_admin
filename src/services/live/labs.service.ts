@@ -100,18 +100,9 @@ const toLab = (l: LabRow): Lab => {
   }
 }
 
-async function allLabs(status?: string): Promise<Lab[]> {
-  const page = await allPages((p, limit) => api.get<Paged<LabRow>>('/admin/labs', { page: p, limit, status }), 5000)
-  return page.rows.map(toLab)
-}
-
-/** GET /admin/labs (whole list; filtered, sorted and paged here). */
-export async function listLabs(params: ListParams): Promise<Paged<Lab>> {
-  const status = params.filters?.status || undefined
-  const q = params.q?.trim().toLowerCase()
-  let rows = await allLabs(status)
-  if (q) rows = rows.filter((l) => [l.id, l.name, l.city, l.locality, l.nabl].some((v) => v.toLowerCase().includes(q)))
-  return localPage(rows, { ...params, filters: { ...params.filters, status: undefined } }, { homeCollection: (r, v) => String(r.homeCollection) === v })
+/** GET /admin/labs?q=&status=&city=&homeCollection=&sort= (filtered, sorted and paged on the server). */
+export function listLabs(params: ListParams): Promise<Paged<Lab>> {
+  return pagedList(params, async (p) => mapPage(await api.get<Paged<LabRow>>('/admin/labs', listQuery(p, { sort: { nabl: null, homeCollection: null, phone: null } })), toLab))
 }
 
 function labBody(code: string | null, input: Partial<LabInput>) {

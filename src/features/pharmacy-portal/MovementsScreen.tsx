@@ -10,13 +10,14 @@ import type { ListParams } from '@/types'
 import { MOVEMENT_LABEL, MOVEMENT_TYPES } from '@/services/portal/inventory'
 import { movementColumns } from '../inventory/shared'
 import { CountTabs, TotalsBar, useListUrl, useUrlSync } from '../kdc-store/ui'
-import { useStoreScope } from './store-scope'
+import { useStoreCaps, useStoreScope } from './store-scope'
 
 export type MovementTab = '' | (typeof MOVEMENT_TYPES)[number]
 
 /** The stock ledger: every change to every batch, newest first. `medicineCode` / `batchId` come from links (inventory). */
 export function PharmacyMovementsScreen({ medicineCode, batchId, initialType = '', initialFrom, initialTo, initialSearch, initialPage }: { medicineCode?: string; batchId?: string; initialType?: MovementTab; initialFrom?: string; initialTo?: string; initialSearch?: string; initialPage?: number }) {
   const { inv, href, kind } = useStoreScope()
+  const caps = useStoreCaps()
   const sync = useUrlSync()
   const onQueryChange = useListUrl([])
   const [type, setTypeState] = useState<MovementTab>(initialType)
@@ -66,7 +67,7 @@ export function PharmacyMovementsScreen({ medicineCode, batchId, initialType = '
         onQueryChange={onQueryChange}
         prefsKey={`${kind}-movements`}
         searchPlaceholder="Search medicine, batch, reference"
-        exportName={`kdc-stock-movements${type ? `-${type}` : ''}`}
+        exportName={caps.exportCsv ? `kdc-stock-movements${type ? `-${type}` : ''}` : undefined}
         emptyTitle="No stock movements"
         emptyBody="Receiving stock, orders and adjustments appear here."
         toolbar={

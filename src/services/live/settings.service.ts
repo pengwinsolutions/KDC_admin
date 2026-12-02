@@ -1,6 +1,6 @@
 import { api } from '@/lib/api/http'
 import { ApiError } from '@/lib/api/errors'
-import { listQuery, mapPage, pagedList } from '@/lib/api/list'
+import { allPages, listQuery, mapPage, pagedList } from '@/lib/api/list'
 import type { AuditEntry, ListParams, Paged, SystemSettings } from '@/types'
 
 /**
@@ -125,14 +125,27 @@ interface AuditRow {
 
 const actorOf = (r: AuditRow) => r.actorName ?? r.actorEmail ?? (r.actorType === 'system' ? 'System' : r.actorType === 'anonymous' ? 'Unknown (signed out)' : title(r.actorType))
 
-/** GET /admin/audit-logs (newest first; filters by person name are not supported by the server). */
+/** GET /admin/audit-logs?actorUserId= (newest first; the Actors filter sends a staff user id). */
 export function listAudit(params: ListParams): Promise<Paged<AuditEntry>> {
   return pagedList(params, async (p) =>
     mapPage(
-      await api.get<Paged<AuditRow>>('/admin/audit-logs', listQuery(p, { sort: { at: 'createdAt', actor: null, action: null, entity: null }, filters: { actor: null } })),
+      await api.get<Paged<AuditRow>>('/admin/audit-logs', listQuery(p, { sort: { at: 'createdAt', actor: null, action: null, entity: null }, filters: { actor: 'actorUserId' } })),
       (r): AuditEntry => ({ id: String(r.id), at: r.createdAt, actor: actorOf(r), action: r.action, entity: r.entityId ? `${r.entityType} ${r.entityId}` : r.entityType }),
     ),
   )
+}
+
+/**
+ * The Actors filter: KDC+ staff (GET /admin/admin-users, every page). Needs admin_users.view;
+ * without it the filter is simply not offered.
+ */
+export async function listAuditActors(): Promise<{ value: string; label: string }[]> {
+  try {
+    const all = await allPages((page, limit) => api.get<Paged<{ id: number; name: string | null; email: string | null }>>('/admin/admin-users', { page, limit }))
+    return all.rows.map((u) => ({ value: String(u.id), label: u.name ?? u.email ?? `User ${u.id}` })).sort((a, b) => a.label.localeCompare(b.label))
+  } catch {
+    return []
+  }
 }
 
 /** Demo only. */

@@ -1,7 +1,7 @@
 import { api } from '@/lib/api/http'
 import { listQuery } from '@/lib/api/list'
 import type { ListParams, Paged } from '@/types'
-import type { AdminReturnInput, FinanceProfile, GenerateResult, GstPurchases, GstSales, GstView, KpiComparison, PharmacyMoneySettings, PharmacyReturn, ReceiveLineInput, ReturnsPage, Settlement, SettlementCycle } from '../pharmacy-money.types'
+import type { AdminReturnInput, FinanceProfile, GenerateResult, GstPurchases, GstSales, GstView, KpiComparison, PharmacyMoneySettings, PharmacyReturn, ReceiveLineInput, ReturnsPage, Settlement, SettlementCycle, SettlementOpenSummary } from '../pharmacy-money.types'
 
 /** Wave 5 admin endpoints (docs/pharmacy-wave5-api.md). Live only: the demo has no invoices, batches or ledgers. */
 
@@ -36,6 +36,7 @@ const ST = '/admin/pharmacy-settlements'
 export function listSettlements(params: ListParams): Promise<Paged<Settlement>> {
   return api.get<Paged<Settlement>>(ST, listQuery({ ...params, sort: undefined }))
 }
+export const settlementSummary = () => api.get<SettlementOpenSummary>(`${ST}/summary`)
 export const getSettlement = (code: string) => api.get<Settlement>(`${ST}/${enc(code)}`)
 export const settlementPdf = (code: string) => api.file(`${ST}/${enc(code)}/statement.pdf`)
 export const generateSettlements = (input: { pharmacyCode?: string; date?: string }) => api.post<GenerateResult>(`${ST}/generate`, input)

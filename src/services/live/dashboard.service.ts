@@ -8,12 +8,14 @@ type NavCounts = Awaited<ReturnType<typeof mock.getNavCounts>>
 
 /**
  * GET /admin/dashboard/overview. The server leaves out (null) what this admin's
- * role may not see; the cards show 0 and the lists are empty for those.
+ * role may not see: those keys are listed in `hidden` so the cards say so (not 0),
+ * and the lists are empty.
  */
 export async function getOverview(): Promise<Overview> {
   const o = await api.get<Omit<Overview, 'kpis'> & { kpis: Record<keyof Overview['kpis'], number | null> }>('/admin/dashboard/overview')
   const kpis = Object.fromEntries(Object.entries(o.kpis).map(([k, v]) => [k, v ?? 0])) as Overview['kpis']
-  return { ...o, kpis, series: o.series ?? [], queuePreview: o.queuePreview ?? [], ticketsPreview: o.ticketsPreview ?? [] }
+  const hidden = Object.entries(o.kpis).filter(([, v]) => v === null).map(([k]) => k)
+  return { ...o, kpis, hidden, series: o.series ?? [], queuePreview: o.queuePreview ?? [], ticketsPreview: o.ticketsPreview ?? [] }
 }
 
 /**

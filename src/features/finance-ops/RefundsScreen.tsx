@@ -45,7 +45,7 @@ export function RefundsScreen() {
       title: `Mark ${r.code} done?`,
       description: `${rupee(r.amount)} handed back to ${r.patient.name ?? r.patient.code}. Enter the bank UTR or the cash receipt number.`,
       confirmLabel: 'Mark done',
-      reason: { label: 'UTR or receipt number', placeholder: 'e.g. HDFCN52026111412345' },
+      reason: { label: 'UTR or receipt number', placeholder: 'e.g. HDFCN52026111412345', validate: (v) => (v.length < 3 || v.length > 80 ? 'Enter 3–80 characters.' : undefined) },
       onConfirm: async (reference) => {
         await act(() => completeRefund(r.code, reference.trim()), 'Refund marked done')
         refresh()
@@ -73,7 +73,7 @@ export function RefundsScreen() {
   return (
     <>
       {header}
-      <DataTable fetcher={listRefunds} columns={columns} rowKey={(r) => r.code} filters={filters} searchPlaceholder="Search refund, transaction, order, patient" onRowClick={setSelected} actions={actions} reloadSignal={signal} exportName="kdc-refunds" emptyTitle="No refunds" />
+      <DataTable fetcher={listRefunds} columns={columns} rowKey={(r) => r.code} filters={filters} searchPlaceholder="Search refund, transaction, order, patient" onRowClick={setSelected} actions={actions} reloadSignal={signal} exportName={can('payments.approve') ? 'kdc-refunds' : undefined} emptyTitle="No refunds" />
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
         {selected ? (
           <SheetContent

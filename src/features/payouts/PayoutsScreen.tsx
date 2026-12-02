@@ -42,7 +42,7 @@ export function PayoutsScreen() {
   ]
 
   const release = (p: Payout) => confirmAction({ title: `Release ${rupee(p.net)} to ${p.doctorName}?`, description: `Sent to ${p.bank}.`, confirmLabel: 'Release payout', onConfirm: async () => { await act(() => releasePayout(p.id), 'Payout released'); refresh() } })
-  const paid = (p: Payout) => confirmAction({ title: `Mark ${p.id} paid?`, description: `${rupee(p.net)} to ${p.doctorName}. Enter the bank’s UTR for the transfer.`, confirmLabel: 'Mark paid', reason: { label: 'Bank UTR', placeholder: 'e.g. HDFCN52026111412345' }, onConfirm: async (utr) => { await act(() => markPayoutPaid(p.id, utr.trim()), 'Payout marked paid'); refresh() } })
+  const paid = (p: Payout) => confirmAction({ title: `Mark ${p.id} paid?`, description: `${rupee(p.net)} to ${p.doctorName}. Enter the bank’s UTR for the transfer.`, confirmLabel: 'Mark paid', reason: { label: 'Bank UTR', placeholder: 'e.g. HDFCN52026111412345', validate: (v) => (/^[A-Za-z0-9]{8,30}$/.test(v) ? undefined : 'A UTR is 8–30 letters or digits, no spaces.') }, onConfirm: async (utr) => { await act(() => markPayoutPaid(p.id, utr.trim().toUpperCase()), 'Payout marked paid'); refresh() } })
   const failed = (p: Payout) => confirmAction({ title: `Mark ${p.id} failed?`, description: 'The bank returned the transfer. It can be released again.', confirmLabel: 'Mark failed', destructive: true, reason: { label: 'Reason', placeholder: 'e.g. Account closed' }, onConfirm: async (reason) => { await act(() => markPayoutFailed(p.id, reason), 'Payout marked failed'); refresh() } })
   const hold = (p: Payout) => confirmAction({ title: `Hold payout ${p.id}?`, confirmLabel: 'Place on hold', reason: { label: 'Reason', placeholder: 'Why is this payout on hold?' }, onConfirm: async (reason) => { await act(() => holdPayout(p.id, reason), 'Payout on hold'); refresh() } })
 
@@ -95,7 +95,7 @@ export function PayoutsScreen() {
         actions={actions}
         reloadSignal={signal}
         defaultSort={{ key: 'cycle', dir: 'desc' }}
-        exportName="kdc-payouts"
+        exportName={can('payouts.approve') ? 'kdc-payouts' : undefined}
         emptyTitle="No payouts"
         bulkActions={canApprove ? (rows, clear) => {
           const eligible = rows.filter(canRelease)

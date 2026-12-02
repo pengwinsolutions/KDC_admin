@@ -17,10 +17,11 @@ function ConfirmBody({ options, onClose }: { options: ConfirmOptions; onClose: (
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const needsReason = Boolean(options.reason)
+  const invalid = reason.trim() ? options.reason?.validate?.(reason.trim()) : undefined
 
   async function submit() {
     setTouched(true)
-    if (needsReason && !reason.trim()) return
+    if (needsReason && (!reason.trim() || invalid)) return
     setBusy(true)
     try {
       await options.onConfirm(reason.trim())
@@ -40,9 +41,10 @@ function ConfirmBody({ options, onClose }: { options: ConfirmOptions; onClose: (
           {options.reason.options ? (
             <Select id="confirm-reason" value={reason} onValueChange={setReason} options={options.reason.options} placeholder="Select a reason" invalid={touched && !reason} />
           ) : (
-            <Textarea id="confirm-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={options.reason.placeholder} aria-invalid={touched && !reason.trim()} />
+            <Textarea id="confirm-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={options.reason.placeholder} aria-invalid={touched && (!reason.trim() || Boolean(invalid))} />
           )}
           {touched && !reason.trim() ? <p className="mt-1 text-caption text-critical-700">A reason is required.</p> : null}
+          {touched && invalid ? <p className="mt-1 text-caption text-critical-700">{invalid}</p> : null}
         </DialogBody>
       ) : null}
       <DialogFooter>

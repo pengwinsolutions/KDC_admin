@@ -10,6 +10,7 @@ import { count, dateTime } from '@/lib/format'
 import { downloadDocument, downloadInvoicesCsv, listInvoices, printDocument, type InvoiceTotals, type PharmacyInvoiceRow } from '@/services/portal/documents'
 import type { ListParams } from '@/types'
 import { TotalsBar } from '../kdc-store/ui'
+import { useCan } from './wave5-ui'
 
 /** Invoice amounts to the paisa ("₹1,234.50"), unlike the rounded list totals elsewhere. */
 const inr = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -25,6 +26,8 @@ const run = (task: () => Promise<void>) => task().catch((e) => toast.error(error
 /** Billing → Invoices: the pharmacy's own tax invoices (issued at delivery), with GST split, PDFs and a CSV for filing. */
 export function PharmacyInvoicesScreen() {
   const router = useRouter()
+  // Exporting the register (the GST filing file) needs billing.edit; seeing and printing invoices needs billing.view.
+  const { can } = useCan()
   const [totals, setTotals] = useState<InvoiceTotals | null>(null)
   const fetcher = useCallback(async (p: ListParams) => {
     const page = await listInvoices(p)
@@ -61,7 +64,7 @@ export function PharmacyInvoicesScreen() {
         searchPlaceholder="Search invoice, order or patient"
         actions={actions}
         prefsKey="portal-invoices"
-        onExport={(p) => downloadInvoicesCsv(p)}
+        onExport={can('billing.edit') ? (p) => downloadInvoicesCsv(p) : undefined}
         exportLabel="Export CSV"
         emptyTitle="No invoices"
         emptyBody="An invoice is issued when an order is delivered."
