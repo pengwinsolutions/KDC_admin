@@ -26,7 +26,7 @@ export function ApprovalsScreen() {
   const [decision, setDecision] = useState<{ app: DoctorApplication; outcome: 'approved' | 'rejected' } | null>(null)
 
   const base: Column<DoctorApplication>[] = [
-    { key: 'name', header: 'Applicant', sortable: true, cell: (a) => <PersonCell name={a.name} sub={a.id} />, csv: (a) => a.name },
+    { key: 'name', header: 'Applicant', sortable: true, cell: (a) => <PersonCell name={a.name} sub={a.doctorCode ?? a.id} />, csv: (a) => a.name },
     { key: 'specialty', header: 'Specialty', sortable: true, hideBelow: 'md', cell: (a) => a.specialty, csv: (a) => a.specialty },
     { key: 'regNo', header: 'Registration', hideBelow: 'lg', cell: (a) => <span className="tnum text-ink-500">{a.regNo}</span>, csv: (a) => a.regNo },
     { key: 'city', header: 'City', sortable: true, hideBelow: 'lg', cell: (a) => a.city, csv: (a) => a.city },
@@ -35,8 +35,8 @@ export function ApprovalsScreen() {
   ]
   const decided: Column<DoctorApplication>[] = [
     ...base.slice(0, 3),
-    { key: 'decision.reason', header: 'Reason', hideBelow: 'lg', cell: (a) => <span className="line-clamp-1">{a.decision?.reason}</span>, csv: (a) => a.decision?.reason ?? '' },
-    { key: 'decision.by', header: 'Decided by', sortable: true, hideBelow: 'xl', cell: (a) => a.decision?.by, csv: (a) => a.decision?.by ?? '' },
+    { key: 'decision.reason', header: 'Reason', hideBelow: 'lg', cell: (a) => <span className="line-clamp-2 block min-w-[150px]" title={a.decision?.reason}>{a.decision?.reason}</span>, csv: (a) => a.decision?.reason ?? '' },
+    { key: 'decision.by', header: 'Decided by', hideBelow: 'lg', cell: (a) => a.decision?.by, csv: (a) => a.decision?.by ?? '' },
     { key: 'decision.at', header: 'Decided', sortable: true, cell: (a) => <span className="whitespace-nowrap">{dateTime(a.decision?.at)}</span>, csv: (a) => dateTime(a.decision?.at) },
     base[5],
   ]

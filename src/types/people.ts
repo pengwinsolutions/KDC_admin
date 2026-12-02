@@ -205,6 +205,8 @@ export interface Decision {
 
 export interface DoctorApplication {
   id: string
+  /** The doctor's KDC+ code (live), shown under the name. */
+  doctorCode?: string
   name: string
   gender: Gender
   specialty: string

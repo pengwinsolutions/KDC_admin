@@ -34,6 +34,9 @@ interface QueueRow {
   councilCheck: CouncilCheck
   outcome: 'approved' | 'rejected' | null
   decidedAt: string | null
+  /** The decision record (list rows carry it too). */
+  reason?: string | null
+  decidedBy?: { id: number; name: string | null } | null
   /** List rows: each document's state, without the file. */
   documents?: { type: string; label: string; required: boolean; state: 'missing' | 'review' | 'verified' | 'rejected'; file?: { id?: number; name: string; mime?: string; sizeBytes: number } | null; note?: string | null }[]
 }
@@ -54,7 +57,6 @@ interface Detail extends QueueRow {
   qualifications: { id: number; degree: string; institution: string; yearFrom: number; yearTo: number | null; state: 'pending' | 'verified' | 'rejected'; note: string | null }[]
   reason: string | null
   note: string | null
-  decidedBy: { id: number; name: string | null } | null
 }
 
 const size = (bytes: number) => (bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
@@ -82,6 +84,7 @@ function toApplication(r: QueueRow, d?: Detail): DoctorApplication {
   }))
   return {
     id: String(r.id),
+    doctorCode: r.doctorCode,
     name: r.name,
     gender: (g ? g.charAt(0).toUpperCase() + g.slice(1) : '') as Gender,
     specialty: r.specialty ?? '',
@@ -105,19 +108,25 @@ function toApplication(r: QueueRow, d?: Detail): DoctorApplication {
     councilCheck: r.councilCheck,
     decision:
       r.outcome && r.decidedAt
-        ? { outcome: r.outcome, reason: d?.reason ?? '', note: d?.note ?? undefined, by: d?.decidedBy?.name ?? '', at: r.decidedAt }
+        ? {
+            outcome: r.outcome,
+            reason: (d ?? r).reason ?? '',
+            note: d?.note ?? undefined,
+            by: (d ?? r).decidedBy ? ((d ?? r).decidedBy!.name ?? `Admin ${(d ?? r).decidedBy!.id}`) : '',
+            at: r.decidedAt,
+          }
         : undefined,
     linkedDoctorId: r.outcome === 'approved' ? String(r.doctorUserId) : undefined,
   }
 }
 
-const SORT = { submittedAt: 'submittedAt', slaDueAt: 'slaDueAt', name: null, specialty: null, city: null, status: null, 'decision.by': null, 'decision.at': null }
+const SORT = { submittedAt: 'submittedAt', slaDueAt: 'slaDueAt', name: 'name', specialty: 'specialty', city: 'city', status: 'status', 'decision.by': null, 'decision.at': 'decidedAt' }
 
 function list(stage: 'queue' | 'decision', params: ListParams): Promise<Paged<DoctorApplication>> {
   return pagedList(params, async (p) =>
     mapPage(
       await api.get<Paged<QueueRow>>('/admin/verifications', {
-        ...listQuery(p, { sort: SORT, filters: { status: 'status', sla: (v) => ({ sla: v === 'breached' ? 'breached' : 'on_time' }), assigned: 'assigned', specialty: null, city: null } }),
+        ...listQuery(p, { sort: SORT, filters: { status: 'status', sla: (v) => ({ sla: v === 'breached' ? 'breached' : 'on_time' }), assigned: 'assigned', specialty: 'specialty', city: 'city' } }),
         stage,
       }),
       (r) => toApplication(r),
@@ -125,7 +134,7 @@ function list(stage: 'queue' | 'decision', params: ListParams): Promise<Paged<Do
   )
 }
 
-/** GET /admin/verifications?stage=queue. Specialty and city filters aren't supported by the server and are ignored. */
+/** GET /admin/verifications?stage=queue. */
 export const listQueue = (params: ListParams) => list('queue', params)
 
 /** GET /admin/verifications/stats (same fields as the panel). */

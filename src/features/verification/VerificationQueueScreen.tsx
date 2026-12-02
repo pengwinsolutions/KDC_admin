@@ -25,7 +25,7 @@ const filters = (): FilterDef[] => [
 ]
 
 const columns: Column<DoctorApplication>[] = [
-  { key: 'name', header: 'Applicant', sortable: true, cell: (a) => <PersonCell name={a.name} sub={a.id} />, csv: (a) => a.name },
+  { key: 'name', header: 'Applicant', sortable: true, cell: (a) => <PersonCell name={a.name} sub={a.doctorCode ?? a.id} />, csv: (a) => a.name },
   { key: 'specialty', header: 'Specialty', sortable: true, hideBelow: 'md', cell: (a) => a.specialty, csv: (a) => a.specialty },
   { key: 'regNo', header: 'Registration', hideBelow: 'lg', cell: (a) => <span className="tnum text-ink-500">{a.regNo}</span>, csv: (a) => a.regNo },
   { key: 'docs', header: 'Documents', hideBelow: 'md', cell: (a) => <span className="tnum">{a.documents.filter((d) => d.state === 'verified').length}/{a.documents.length} verified</span> },
