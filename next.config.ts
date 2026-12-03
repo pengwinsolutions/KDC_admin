@@ -29,7 +29,9 @@ function apiOrigin(): string {
  * signalling servers, per its firewall guide; media itself is WebRTC, which CSP doesn't govern),
  * so its policy adds exactly those origins.
  */
-const CASHFREE = { script: 'https://sdk.cashfree.com', frame: 'https://*.cashfree.com', connect: 'https://*.cashfree.com' }
+// form: the SDK opens its modal by POSTing the payment session from this page into its iframe
+// (sandbox.cashfree.com / api.cashfree.com …/pg/view/sessions/checkout); form-action 'self' alone blocks it (an empty modal).
+const CASHFREE = { script: 'https://sdk.cashfree.com', frame: 'https://*.cashfree.com', connect: 'https://*.cashfree.com', form: 'https://*.cashfree.com' }
 
 function liveKitOrigin(): string {
   const raw = process.env.KDC_LIVEKIT_URL
@@ -66,7 +68,7 @@ function contentSecurityPolicy(patient = false): string {
     `frame-src 'self' blob:${patient ? ` ${CASHFREE.frame}` : ''}`,
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self'",
+    `form-action 'self'${patient ? ` ${CASHFREE.form}` : ''}`,
     "frame-ancestors 'none'",
     ...(isDev ? [] : ['upgrade-insecure-requests']),
   ].join('; ')
