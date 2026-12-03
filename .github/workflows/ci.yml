@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      # A live build (the demo build is refused without KDC_ALLOW_DEMO=1); the address only has to be valid.
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_KDC_API_URL: https://api.example.invalid/api/v1

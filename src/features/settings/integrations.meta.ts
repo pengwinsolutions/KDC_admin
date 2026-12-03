@@ -165,8 +165,8 @@ export const PROVIDERS: Record<string, ProviderMeta> = {
     purpose: 'Amazon S3, Cloudflare R2, MinIO or any S3-compatible bucket.',
     config: [
       { name: 'bucket', label: 'Bucket' },
-      { name: 'region', label: 'Region', placeholder: 'ap-south-1' },
-      { name: 'endpoint', label: 'Endpoint', kind: 'url', placeholder: 'Blank for Amazon S3', nullable: true },
+      { name: 'region', label: 'Region', placeholder: 'ap-south-1, or auto for R2' },
+      { name: 'endpoint', label: 'Endpoint', kind: 'url', placeholder: 'Blank for Amazon S3; R2: https://<account-id>.r2.cloudflarestorage.com', nullable: true },
       { name: 'publicBaseUrl', label: 'Public address', kind: 'url', placeholder: 'Optional CDN address', nullable: true },
       { name: 'forcePathStyle', label: 'Path-style addresses (MinIO and most S3-compatible servers)', kind: 'switch' },
     ],

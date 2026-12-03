@@ -205,7 +205,7 @@ export async function setBookingStatus(id: string, status: BookingStatus, reason
   const path = `/admin/lab-bookings/${encodeURIComponent(id)}`
   if (status === 'cancelled') return toBooking(await api.post<BookingRow>(`${path}/cancel`, { reason: reason?.trim() || 'Cancelled by KDC+' }))
   if (status === 'sample_collected' || status === 'processing') return toBooking(await api.post<BookingRow>(`${path}/advance`))
-  if (status === 'report_ready') throw new ApiError('A booking becomes “report ready” when its report is published with the results and the report file. Publishing reports from the panel is not available yet.', 501)
+  if (status === 'report_ready') throw new ApiError('A booking becomes “report ready” when its report is published with the results and the report file. Open the booking and use “Publish report”.', 409)
   throw new ApiError('A booking can’t be moved back to scheduled.', 409)
 }
 

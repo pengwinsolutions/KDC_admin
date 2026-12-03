@@ -55,6 +55,18 @@ export interface Article {
   reads: number
 }
 
+/** A legal or help page (privacy policy, terms, …); `id` is "slug:audience". */
+export interface CmsPage {
+  id: string
+  slug: string
+  /** The app it's for; "all" unless an app has its own version. */
+  audience: 'all' | 'patient' | 'doctor' | 'agent'
+  title: string
+  sections: { heading: string; body: string }[]
+  status: PublishStatus
+  updatedAt: string
+}
+
 export interface Faq {
   id: string
   question: string

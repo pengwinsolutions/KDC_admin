@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next'
+import { PHASE_PRODUCTION_BUILD } from 'next/constants'
 import path from 'node:path'
 
 const isDev = process.env.NODE_ENV === 'development'
@@ -113,4 +114,13 @@ const nextConfig: NextConfig = {
   },
 }
 
-export default nextConfig
+/**
+ * A production build without the API address would quietly become the demo (any email signs in,
+ * with every permission). Refuse it unless the demo is meant: KDC_ALLOW_DEMO=1.
+ */
+export default function config(phase: string): NextConfig {
+  if (phase === PHASE_PRODUCTION_BUILD && !process.env.NEXT_PUBLIC_KDC_API_URL && process.env.KDC_ALLOW_DEMO !== '1') {
+    throw new Error('NEXT_PUBLIC_KDC_API_URL is not set, so this build would be the demo. Set it, or set KDC_ALLOW_DEMO=1 to build the demo on purpose.')
+  }
+  return nextConfig
+}

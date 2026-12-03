@@ -1,4 +1,4 @@
-import type { Article, Banner, Faq, ListParams, PublishStatus } from '@/types'
+import type { Article, Banner, CmsPage, Faq, ListParams, PublishStatus } from '@/types'
 import { nowIso } from '@/lib/clock'
 import { audit, byId, commit, db, nextId, query, respond } from './core'
 
@@ -9,10 +9,13 @@ export const listArticles = (params: ListParams) => respond(() => query(db().art
 /** GET /v1/content/faqs */
 export const listFaqs = (params: ListParams) => respond(() => query(db().faqs, params, { search: ['question', 'answer', 'topic', 'id'] }))
 
-type Collection = 'banners' | 'articles' | 'faqs'
-const PREFIX: Record<Collection, string> = { banners: 'KDC-BN-', articles: 'KDC-AR-', faqs: 'KDC-FQ-' }
+/** GET /v1/content/pages */
+export const listPages = (params: ListParams) => respond(() => query(db().pages, params, { search: ['title', 'slug'] }))
 
-function upsert<T extends { id: string }>(collection: Collection, id: string | null, input: object, extra: object = {}): T {
+type Collection = 'banners' | 'articles' | 'faqs' | 'pages'
+const PREFIX: Record<Exclude<Collection, 'pages'>, string> = { banners: 'KDC-BN-', articles: 'KDC-AR-', faqs: 'KDC-FQ-' }
+
+function upsert<T extends { id: string }>(collection: Exclude<Collection, 'pages'>, id: string | null, input: object, extra: object = {}): T {
   const d = db()
   const rows = d[collection] as unknown as T[]
   if (id) {
@@ -32,6 +35,7 @@ function upsert<T extends { id: string }>(collection: Collection, id: string | n
 export type BannerInput = Omit<Banner, 'id' | 'clicks'>
 export type ArticleInput = Omit<Article, 'id' | 'reads' | 'updatedAt'> & { /** Live only: the article text (paragraphs separated by a blank line). */ body?: string }
 export type FaqInput = Omit<Faq, 'id' | 'updatedAt'>
+export type PageInput = Omit<CmsPage, 'id' | 'updatedAt'>
 
 /** POST /v1/content/banners, PATCH /v1/content/banners/:id */
 export const saveBanner = (id: string | null, input: BannerInput) => respond(() => upsert<Banner>('banners', id, input, id ? {} : { clicks: 0 }))
@@ -39,6 +43,20 @@ export const saveBanner = (id: string | null, input: BannerInput) => respond(() 
 export const saveArticle = (id: string | null, input: ArticleInput) => respond(() => upsert<Article>('articles', id, input, id ? { updatedAt: nowIso() } : { updatedAt: nowIso(), reads: 0 }))
 /** POST /v1/content/faqs, PATCH /v1/content/faqs/:id */
 export const saveFaq = (id: string | null, input: FaqInput) => respond(() => upsert<Faq>('faqs', id, input, { updatedAt: nowIso() }))
+
+/** PUT /v1/content/pages: one page per slug and app; saving the same pair replaces it. */
+export const savePage = (input: PageInput) =>
+  respond(() => {
+    const d = db()
+    const id = `${input.slug}:${input.audience}`
+    const page: CmsPage = { ...input, id, updatedAt: nowIso() }
+    const at = d.pages.findIndex((p) => p.id === id)
+    if (at >= 0) d.pages[at] = page
+    else d.pages.unshift(page)
+    commit('pages')
+    audit(at >= 0 ? 'Updated content' : 'Created content', id)
+    return page
+  })
 
 /** POST /v1/content/:collection/:id/status */
 export const setContentStatus = (collection: Collection, id: string, status: PublishStatus) =>

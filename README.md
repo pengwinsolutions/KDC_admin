@@ -3,7 +3,7 @@
 The operations console for KDC+ (consultations, pharmacy, diagnostics and KDC+ Plus subscriptions), built with Next.js. It runs in one of two modes, fixed when it is built:
 
 - **Live:** every screen works with the KDC+ backend (`../kdc-backend`). Set `NEXT_PUBLIC_KDC_API_URL`.
-- **Demo:** fictional data in the browser, as before the backend existed. Leave the variable unset. Never use the demo with real people's data.
+- **Demo:** fictional data in the browser, as before the backend existed. Leave the variable unset. Never use the demo with real people's data. `npm run build` refuses to build the demo unless `KDC_ALLOW_DEMO=1` is set, so a missing variable can't ship a demo by accident.
 
 ## Requirements
 
@@ -48,7 +48,7 @@ npm run start       # serve the production build on port 3100
 
 1. Import the repository and set **Root Directory** to `KDC-PLUS/admin-panel`.
 2. Leave the framework preset as Next.js, with the default build command and output.
-3. Set the environment variables below (or none, for the demo).
+3. Set the environment variables below (or only `KDC_ALLOW_DEMO=1`, for the demo).
 
 Or from this folder: `npx vercel --prod`.
 

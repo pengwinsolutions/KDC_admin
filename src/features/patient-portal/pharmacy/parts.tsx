@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Badge, rupees } from '@/features/patient-portal/ui/premium'
-import { DEFAULT_RULES, getPharmacyMemberRate, getPharmacyRules, memberPrice, mrpOf, priceOf, type MedicineView, type PharmacyRules } from '@/services/portal/patient-pharmacy'
+import { DEFAULT_RULES, getPharmacyMemberRate, getPharmacyRules, memberPrice, mrpOf, pharmacyBill, priceOf, type MedicineView, type PharmacyRules } from '@/services/portal/patient-pharmacy'
 import { cart, MAX_LINES, MAX_QTY, useCart, useCartStore, useQtyInCart } from './cart'
 
 /* ---------------------------------------------------------------- shared data */
@@ -258,7 +258,9 @@ export function CartBar() {
   const { lines, count, ready } = useCart()
   const rate = useMemberRate()
   if (!ready || !count) return null
-  const total = lines.reduce((t, l) => t + memberPrice(priceOf(l.item), rate?.pct ?? 0) * l.qty, 0)
+  // The member saving is rounded once on the subtotal, as the server charges it (not per unit).
+  const subtotal = lines.reduce((t, l) => t + priceOf(l.item) * l.qty, 0)
+  const total = pharmacyBill(subtotal, rate?.pct ?? 0, { deliveryFee: 0, freeDeliveryAbove: 0 }).total
   return (
     <div className="sticky bottom-4 z-20 mt-6 flex items-center gap-4 rounded-card bg-ink-900 px-5 py-3.5 text-white shadow-lift">
       <div className="min-w-0 flex-1">

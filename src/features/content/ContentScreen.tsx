@@ -11,10 +11,10 @@ import { nowIso, DAY } from '@/lib/clock'
 import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { LIVE } from '@/lib/api/config'
-import { deleteContent, listArticles, listBanners, listFaqs, saveArticle, saveBanner, saveFaq, setContentStatus, type ArticleInput, type BannerInput, type FaqInput } from '@/services/content.service'
+import { deleteContent, listArticles, listBanners, listFaqs, listPages, saveArticle, saveBanner, saveFaq, savePage, setContentStatus, type ArticleInput, type BannerInput, type FaqInput } from '@/services/content.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
-import type { Article, Banner, Faq, PublishStatus } from '@/types'
+import type { Article, Banner, CmsPage, Faq, PublishStatus } from '@/types'
 
 const STATUS = opts(['draft', 'published', 'archived'])
 const statusFilter: FilterDef = { key: 'status', label: 'Statuses', options: STATUS }
@@ -24,7 +24,22 @@ const PLACEMENTS = plainOpts(['Home hero', 'Pharmacy top', 'Diagnostics top', 'M
 const CATEGORIES = plainOpts(['Heart Health', 'Diabetes', 'Women’s Health', 'Preventive Care', 'Using KDC+'])
 const TOPICS = plainOpts(['Appointments', 'Payments & Refunds', 'Video Consultation', 'Pharmacy', 'Diagnostics', 'Account & Privacy', 'KDC+ Plus'])
 
-type Collection = 'banners' | 'articles' | 'faqs'
+const AUDIENCES = [{ value: 'all', label: 'All apps' }, { value: 'patient', label: 'Patient app' }, { value: 'doctor', label: 'Doctor app' }, { value: 'agent', label: 'Agent app' }]
+const audienceLabel = (a: string) => AUDIENCES.find((o) => o.value === a)?.label ?? a
+
+/** A page's sections as one text: each "## Heading" line starts a section, the lines under it are its body. */
+const sectionsToText = (sections: CmsPage['sections']) => sections.map((x) => `## ${x.heading}\n${x.body}`).join('\n\n')
+function textToSections(text: string): CmsPage['sections'] {
+  const sections: CmsPage['sections'] = []
+  for (const line of text.split('\n')) {
+    const heading = /^##\s+(.+)$/.exec(line.trim())
+    if (heading) sections.push({ heading: heading[1].trim(), body: '' })
+    else if (sections.length) sections[sections.length - 1].body += `${line}\n`
+  }
+  return sections.map((x) => ({ heading: x.heading, body: x.body.trim() }))
+}
+
+type Collection = 'banners' | 'articles' | 'faqs' | 'pages'
 
 export function ContentScreen() {
   const [signal, reload] = useReloader()
@@ -85,6 +100,29 @@ export function ContentScreen() {
       onSubmit: async (v) => { await act(() => saveFaq(f?.id ?? null, v), f ? 'FAQ updated' : 'FAQ created'); reload() },
     })
 
+  // Legal and help pages (privacy policy, terms, …), read by the apps and the patient portal at /pages/:slug.
+  const pageForm = (pg?: CmsPage) =>
+    openForm<{ slug?: string; audience?: CmsPage['audience']; title: string; text: string; status: PublishStatus }>({
+      title: pg ? `Edit “${pg.title}”` : 'New page',
+      fields: [
+        // The slug and app identify a page: changing them would make a new one, so they're fixed once created.
+        ...(pg ? [] : [
+          { name: 'slug', label: 'Address', required: true, placeholder: 'privacy-policy', hint: 'Lower-case words and dashes; the page is at /pages/<address>.', validate: (v: unknown) => (/^[a-z0-9]+(-[a-z0-9]+)*$/.test(String(v)) ? undefined : 'Use lower-case letters, digits and dashes.') },
+          { name: 'audience', label: 'App', type: 'select' as const, required: true, options: AUDIENCES },
+        ]),
+        { name: 'title', label: 'Title', required: true, full: true },
+        { name: 'text', label: 'Sections', type: 'textarea', required: true, full: true, hint: 'Start each section with a line “## Heading”; the text below it is the section.', validate: (v) => (textToSections(String(v)).some((x) => x.body) ? undefined : 'Add at least one “## Heading” line with text under it.') },
+        { name: 'status', label: 'Status', type: 'select', required: true, options: STATUS },
+      ],
+      initial: pg ? { title: pg.title, text: sectionsToText(pg.sections), status: pg.status } : { audience: 'all', status: 'draft', text: '## \n' },
+      submitLabel: pg ? 'Save page' : 'Create page',
+      onSubmit: async ({ text, ...v }) => {
+        const sections = textToSections(text).filter((x) => x.body)
+        await act(() => savePage({ slug: pg?.slug ?? v.slug!, audience: pg?.audience ?? v.audience ?? 'all', title: v.title, status: v.status, sections }), pg ? 'Page updated' : 'Page created')
+        reload()
+      },
+    })
+
   const bannerColumns: Column<Banner>[] = [
     { key: 'title', header: 'Banner', sortable: true, cell: (b) => <span className="font-medium text-ink-800">{b.title}</span>, csv: (b) => b.title },
     { key: 'placement', header: 'Placement', sortable: true, hideBelow: 'md', cell: (b) => placementLabel(b.placement), csv: (b) => placementLabel(b.placement) },
@@ -106,21 +144,31 @@ export function ContentScreen() {
     { key: 'status', header: 'Status', sortable: true, cell: (f) => <StatusBadge status={f.status} />, csv: (f) => f.status },
   ]
 
-  const addLabel = tab === 'banners' ? 'New banner' : tab === 'articles' ? 'New article' : 'New FAQ'
-  const add = () => (tab === 'banners' ? bannerForm() : tab === 'articles' ? articleForm() : faqForm())
+  const pageColumns: Column<CmsPage>[] = [
+    { key: 'title', header: 'Page', cell: (p) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{p.title}</div><div className="truncate text-caption text-ink-400">/pages/{p.slug}</div></div>, csv: (p) => p.title },
+    { key: 'audience', header: 'App', hideBelow: 'md', cell: (p) => audienceLabel(p.audience), csv: (p) => p.audience },
+    { key: 'sections', header: 'Sections', align: 'right', hideBelow: 'md', cell: (p) => count(p.sections.length), csv: (p) => p.sections.length },
+    { key: 'updatedAt', header: 'Updated', hideBelow: 'lg', cell: (p) => <span className="whitespace-nowrap">{date(p.updatedAt)}</span>, csv: (p) => date(p.updatedAt) },
+    { key: 'status', header: 'Status', cell: (p) => <StatusBadge status={p.status} />, csv: (p) => p.status },
+  ]
+
+  const addLabel = tab === 'banners' ? 'New banner' : tab === 'articles' ? 'New article' : tab === 'faqs' ? 'New FAQ' : 'New page'
+  const add = () => (tab === 'banners' ? bannerForm() : tab === 'articles' ? articleForm() : tab === 'faqs' ? faqForm() : pageForm())
 
   return (
     <>
-      <PageHeader title="Content management" description="What patients see in the app: banners, articles and FAQs." actions={canEdit ? <Button onClick={add}><Plus />{addLabel}</Button> : undefined} />
+      <PageHeader title="Content management" description="What people see in the apps: banners, articles, FAQs and legal pages." actions={canEdit ? <Button onClick={add}><Plus />{addLabel}</Button> : undefined} />
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="banners">Banners</TabsTrigger>
           <TabsTrigger value="articles">Articles</TabsTrigger>
           <TabsTrigger value="faqs">FAQs</TabsTrigger>
+          <TabsTrigger value="pages">Pages</TabsTrigger>
         </TabsList>
         <TabsContent value="banners"><DataTable fetcher={listBanners} columns={bannerColumns} rowKey={(r) => r.id} filters={[statusFilter, { key: 'placement', label: 'Placements', options: PLACEMENTS }]} searchPlaceholder="Search banners" onRowClick={canEdit ? bannerForm : undefined} actions={(r) => [...(canEdit ? [{ label: 'Edit', icon: Pencil, onSelect: () => bannerForm(r) }] : []), ...statusActions('banners', r, r.title)]} reloadSignal={signal} exportName="kdc-banners" emptyTitle="No banners" /></TabsContent>
         <TabsContent value="articles"><DataTable fetcher={listArticles} columns={articleColumns} rowKey={(r) => r.id} filters={[statusFilter, { key: 'category', label: 'Categories', options: CATEGORIES }]} searchPlaceholder="Search articles" onRowClick={canEdit ? articleForm : undefined} actions={(r) => [...(canEdit ? [{ label: 'Edit', icon: Pencil, onSelect: () => articleForm(r) }] : []), ...statusActions('articles', r, r.title)]} reloadSignal={signal} defaultSort={{ key: 'updatedAt', dir: 'desc' }} exportName="kdc-articles" emptyTitle="No articles" /></TabsContent>
         <TabsContent value="faqs"><DataTable fetcher={listFaqs} columns={faqColumns} rowKey={(r) => r.id} filters={[statusFilter, { key: 'topic', label: 'Topics', options: TOPICS }]} searchPlaceholder="Search FAQs" onRowClick={canEdit ? faqForm : undefined} actions={(r) => [...(canEdit ? [{ label: 'Edit', icon: Pencil, onSelect: () => faqForm(r) }] : []), ...statusActions('faqs', r, r.question)]} reloadSignal={signal} exportName="kdc-faqs" emptyTitle="No FAQs" /></TabsContent>
+        <TabsContent value="pages"><DataTable fetcher={listPages} columns={pageColumns} rowKey={(r) => r.id} filters={[statusFilter]} searchPlaceholder="Search pages" onRowClick={canEdit ? pageForm : undefined} actions={(r) => [...(canEdit ? [{ label: 'Edit', icon: Pencil, onSelect: () => pageForm(r) }] : []), ...statusActions('pages', r, r.title)]} reloadSignal={signal} exportName="kdc-pages" emptyTitle="No pages" /></TabsContent>
       </Tabs>
     </>
   )

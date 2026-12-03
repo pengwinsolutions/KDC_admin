@@ -1,4 +1,4 @@
-import type { AdminNotification, AdminUser, Article, AuditEntry, Banner, Campaign, Faq, Role, ScheduledReport, SupportTicket, SystemSettings, TicketMessage } from '@/types'
+import type { AdminNotification, AdminUser, Article, AuditEntry, Banner, Campaign, CmsPage, Faq, Role, ScheduledReport, SupportTicket, SystemSettings, TicketMessage } from '@/types'
 import { BLUEPRINT_DOCTORS, BLUEPRINT_PATIENTS } from './blueprint'
 import { FIRST_FEMALE, FIRST_MALE, LAST_NAMES, REVIEWERS, SUPPORT_AGENTS } from './reference'
 import { at, mobile, rng } from './random'
@@ -150,5 +150,22 @@ export function generateScheduledReports(): ScheduledReport[] {
     { id: 'KDC-RP-1', name: 'Weekly revenue summary', frequency: 'Weekly', recipients: 'finance@kdcplus.in', nextRun: at(-7, 8, 0) },
     { id: 'KDC-RP-2', name: 'Monthly TDS statement', frequency: 'Monthly', recipients: 'finance@kdcplus.in', nextRun: at(-26, 8, 0) },
     { id: 'KDC-RP-3', name: 'Daily consultation volume', frequency: 'Daily', recipients: 'ops@kdcplus.in', nextRun: at(-1, 8, 0) },
+  ]
+}
+
+export function generatePages(): CmsPage[] {
+  const page = (slug: string, title: string, sections: [string, string][], day: number): CmsPage => ({
+    id: `${slug}:all`,
+    slug,
+    audience: 'all',
+    title,
+    sections: sections.map(([heading, body]) => ({ heading, body })),
+    status: 'published',
+    updatedAt: at(day, 10, 0),
+  })
+  return [
+    page('privacy-policy', 'Privacy policy', [['What we collect', 'Your name, contact details and the health records you share with your doctor.'], ['Who can see it', 'Only the doctors, labs and pharmacies serving your request, and KDC+ staff who need to.']], 40),
+    page('terms', 'Terms of use', [['Using KDC+', 'KDC+ connects you with registered doctors, labs and pharmacies.'], ['Payments', 'Prices include GST where stated. Refunds follow the refund policy.']], 38),
+    page('refund-policy', 'Refund policy', [['Cancellations', 'Cancel up to the time shown on your booking for a full refund.']], 36),
   ]
 }

@@ -1,10 +1,10 @@
 import { api } from '@/lib/api/http'
 import { ApiError } from '@/lib/api/errors'
 import { allPages, listQuery, mapPage, pagedList } from '@/lib/api/list'
-import type { Article, Banner, Faq, ListParams, Paged, PublishStatus } from '@/types'
-import type { ArticleInput, BannerInput, FaqInput } from '../mock/content.service'
+import type { Article, Banner, CmsPage, Faq, ListParams, Paged, PublishStatus } from '@/types'
+import type { ArticleInput, BannerInput, FaqInput, PageInput } from '../mock/content.service'
 
-type Collection = 'banners' | 'articles' | 'faqs'
+type Collection = 'banners' | 'articles' | 'faqs' | 'pages'
 
 /** The panel's placement labels ↔ the server's placements. */
 const PLACEMENT: Record<string, string> = { 'Home hero': 'home_hero', 'Pharmacy top': 'pharmacy_top', 'Diagnostics top': 'diagnostics_top', Membership: 'membership' }
@@ -111,6 +111,22 @@ export async function saveFaq(id: string | null, input: FaqInput): Promise<Faq> 
   const saved = id ? await api.put<ApiFaq>(`/admin/content/faqs/${encodeURIComponent(id)}`, body) : await api.post<ApiFaq>('/admin/content/faqs', body)
   return toFaq(saved)
 }
+
+/**
+ * GET /admin/content/pages. The server returns every page (there are a handful), so search,
+ * the status filter and paging happen here.
+ */
+export async function listPages(params: ListParams): Promise<Paged<CmsPage>> {
+  const all = await api.get<CmsPage[]>('/admin/content/pages')
+  const q = params.q?.trim().toLowerCase()
+  const status = params.filters?.status
+  const rows = all.filter((p) => (!q || `${p.title} ${p.slug}`.toLowerCase().includes(q)) && (!status || p.status === status))
+  const start = (params.page - 1) * params.pageSize
+  return { rows: rows.slice(start, start + params.pageSize), total: rows.length, page: params.page, pageSize: params.pageSize }
+}
+
+/** PUT /admin/content/pages: creates or replaces the page for that slug and app. Publishing needs content.approve. */
+export const savePage = (input: PageInput): Promise<CmsPage> => api.put<CmsPage>('/admin/content/pages', input)
 
 /** PATCH /admin/content/:kind/:code/status {status}. Publishing needs content.approve. */
 export async function setContentStatus(collection: Collection, id: string, status: PublishStatus): Promise<boolean> {

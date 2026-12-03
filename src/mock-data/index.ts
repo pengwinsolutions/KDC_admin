@@ -2,7 +2,7 @@ import { BLUEPRINT_PLAN_CONFIG, BLUEPRINT_PLANS } from './blueprint'
 import { generateAppointments, generateApplications, generateConsultations, generateDoctors, generateMembers, generatePatients } from './generators-core'
 import { generateBookings, generateLabs, generateLabTests, generateMedicines, generateOrders, generatePharmacies } from './generators-commerce'
 import { COMMISSION_RULES, generatePayouts, generateTransactions } from './generators-finance'
-import { DEFAULT_SETTINGS, generateAdminUsers, generateArticles, generateAudit, generateBanners, generateCampaigns, generateFaqs, generateNotifications, generateRoles, generateScheduledReports, generateTickets } from './generators-platform'
+import { DEFAULT_SETTINGS, generateAdminUsers, generateArticles, generateAudit, generateBanners, generateCampaigns, generateFaqs, generatePages, generateNotifications, generateRoles, generateScheduledReports, generateTickets } from './generators-platform'
 import type { PlanChange, PlanConfig, Plan, SystemSettings } from '@/types'
 
 export { ADMIN_MODULES } from './generators-platform'
@@ -31,7 +31,7 @@ export function seedDatabase() {
   return {
     patients, doctors, applications: generateApplications(), appointments, consultations, medicines, pharmacies, orders, labs, labTests, bookings, members, plans,
     planHistory: [] as PlanChange[], transactions, commissionRules: COMMISSION_RULES.map((c) => ({ ...c })), payouts: generatePayouts(doctors, appointments),
-    notifications: generateNotifications(), campaigns: generateCampaigns(), banners: generateBanners(), articles: generateArticles(), faqs: generateFaqs(), tickets: generateTickets(),
+    notifications: generateNotifications(), campaigns: generateCampaigns(), banners: generateBanners(), articles: generateArticles(), faqs: generateFaqs(), pages: generatePages(), tickets: generateTickets(),
     adminUsers: generateAdminUsers(), roles: generateRoles(), audit: generateAudit(), scheduledReports: generateScheduledReports(), planConfig, settings,
   }
 }
