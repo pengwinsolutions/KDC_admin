@@ -7,7 +7,7 @@
 // - Security headers (CSP and the rest) are set here: a static export can't set headers itself.
 // - Old addresses redirect: /membership/… → /subscriptions/…, /my/membership → /my/subscription, /partner → /pharmacy-portal, / → /login.
 // No dependencies, so it runs on any Node 20+ host as is.
-import { createReadStream, readdirSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, resolve, sep } from 'node:path'
 
@@ -33,8 +33,19 @@ const origin = (raw, ws = false) => {
     return ''
   }
 }
+/**
+ * The API address the pages were built with. `next build` reads it from the environment or, failing that,
+ * .env.production; this server must allow the same origin in the CSP, or the browser blocks every API call.
+ */
+function builtApiUrl() {
+  if (process.env.NEXT_PUBLIC_KDC_API_URL) return process.env.NEXT_PUBLIC_KDC_API_URL
+  const file = resolve(import.meta.dirname, '..', '.env.production')
+  if (!existsSync(file)) return ''
+  const line = readFileSync(file, 'utf8').match(/^\s*NEXT_PUBLIC_KDC_API_URL\s*=\s*['"]?([^'"\s#]+)/m)
+  return line ? line[1] : ''
+}
 /** The API (NEXT_PUBLIC_KDC_API_URL, as built) and the self-hosted LiveKit server, if any (KDC_LIVEKIT_URL). */
-const API = origin(process.env.NEXT_PUBLIC_KDC_API_URL)
+const API = origin(builtApiUrl())
 const LIVEKIT = [
   'wss://*.livekit.cloud https://*.livekit.cloud',
   origin(process.env.KDC_LIVEKIT_URL, true),

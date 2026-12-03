@@ -13,3 +13,4 @@ next-env.d.ts
 
 # Deployment archives (e.g. the zip uploaded to Hostinger).
 *.zip
+!.env.production

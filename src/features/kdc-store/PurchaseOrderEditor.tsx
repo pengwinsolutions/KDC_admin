@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input, Label, Textarea } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { NoAccess } from '@/components/layout/no-access'
 import { useResource } from '@/hooks/useResource'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { count } from '@/lib/format'
@@ -92,9 +93,11 @@ export function PurchaseOrderEditorScreen({ code, supplier }: { code?: string; s
   const fetchSupplier = useCallback(() => (supplier && !code ? purchasing.getSupplier(supplier).catch(() => null) : Promise.resolve(null)), [supplier, code, purchasing])
   const sup = useResource(fetchSupplier, supplier ?? '')
 
-  if (!caps.poEdit) return <ErrorState message="You can view purchase orders but not create or edit them." onRetry={() => history.back()} />
+  // Permission gaps get the standard no-access screen, not an error with a "Try again" that can never succeed.
+  const back = { home: href('/purchase-orders'), homeLabel: 'Back to purchase orders' }
+  if (!caps.poEdit) return <NoAccess what="creating or editing purchase orders" {...back} hint="You can view purchase orders. Ask the store’s owner if you need to raise them." />
   // Rates are entered here; partners without cost access (inventory.costs) can't see or set them.
-  if (!caps.poMoney) return <ErrorState message="Purchase rates are hidden for you, so you can’t raise or edit a purchase order here. Ask the owner for cost access, or use Reorder suggestions (last rates)." onRetry={() => history.back()} />
+  if (!caps.poMoney) return <NoAccess what="purchase rates" {...back} hint="A purchase order needs rates, so you can’t raise or edit one here. Ask the owner for cost access, or use Reorder suggestions (last rates)." />
   if (res.error) return <ErrorState message={res.error} onRetry={res.reload} />
   if ((code && !res.data) || sup.loading) {
     return (

@@ -148,7 +148,7 @@ function summary(item: Integration, meta: ProviderMeta | undefined): [string, Re
 
 /** Where Cashfree sends payment and refund events: the API's own address plus the fixed path. */
 function WebhookHint() {
-  const url = `${API_URL || 'https://api.kdcplus.in/api/v1'}/webhooks/payments/cashfree`
+  const url = `${API_URL || 'https://api.kdcplus.com/api/v1'}/webhooks/payments/cashfree`
   const local = /localhost|127\.0\.0\.1/.test(url)
   return (
     <div className="mt-3 rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-600">

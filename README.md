@@ -48,8 +48,8 @@ The build is plain files; `scripts/serve.mjs` (no dependencies) serves them on a
 
 ```bash
 npm ci
-NEXT_PUBLIC_KDC_API_URL=https://api.kdcplus.in/api/v1 npm run build   # → out/
-NODE_ENV=production NEXT_PUBLIC_KDC_API_URL=https://api.kdcplus.in/api/v1 PORT=3100 npm start
+NEXT_PUBLIC_KDC_API_URL=https://api.kdcplus.com/api/v1 npm run build   # → out/
+NODE_ENV=production NEXT_PUBLIC_KDC_API_URL=https://api.kdcplus.com/api/v1 PORT=3100 npm start
 ```
 
 What the server does, since a static export can't:
@@ -64,15 +64,15 @@ Any other static host works too if it can do the same: route `/<route>/<anything
 
 Each portal's refresh token is kept by the **API** in an httpOnly, SameSite=Strict cookie (`/api/v1/web-session/<admin|partner|patient>`); page scripts never read it, and the access token stays in memory. So:
 
-- The panel and the API must be on the **same site**, e.g. `admin.kdcplus.in` and `api.kdcplus.in` (not two unrelated domains).
-- The backend's `CORS_ORIGINS` must list the panel's origin exactly (`https://admin.kdcplus.in`).
+- The panel and the API must be on the **same site**, e.g. `admin.kdcplus.com` and `api.kdcplus.com` (not two unrelated domains).
+- The backend's `CORS_ORIGINS` must list the panel's origin exactly (`https://admin.kdcplus.com`).
 - Serve both over HTTPS: the cookie is `Secure` in staging and production.
 
 ### Environment variables
 
 | Variable | When | Value |
 | --- | --- | --- |
-| `NEXT_PUBLIC_KDC_API_URL` | Build **and** serve | The backend's public API base, e.g. `https://api.kdcplus.in/api/v1`. Baked into the app at build time; read again by `serve.mjs` for the CSP. Unset at build: the demo (needs `KDC_ALLOW_DEMO=1`). |
+| `NEXT_PUBLIC_KDC_API_URL` | Build **and** serve | The backend's public API base, e.g. `https://api.kdcplus.com/api/v1`. Baked into the app at build time; read again by `serve.mjs` for the CSP. Unset at build: the demo (needs `KDC_ALLOW_DEMO=1`). |
 | `KDC_LIVEKIT_URL` | Serve, optional | A self-hosted LiveKit server (`wss://…`) for patient calls, added to `/my`'s CSP. LiveKit Cloud is always allowed. |
 | `NODE_ENV` | Serve | `production` turns on HSTS and `upgrade-insecure-requests`. |
 | `PORT` | Serve | Default 3100. |
