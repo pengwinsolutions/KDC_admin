@@ -38,7 +38,7 @@ The backend's `CORS_ORIGINS` must include the panel's address (e.g. `http://loca
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint .
-npm run build       # static export into out/
+npm run build       # static export into out/ (webpack: Turbopack's PostCSS workers need local sockets that sandboxed hosts like Hostinger block)
 npm run start       # serve out/ on port 3100 (PORT=… to change) with scripts/serve.mjs
 ```
 

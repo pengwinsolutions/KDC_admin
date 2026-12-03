@@ -10,3 +10,6 @@ next-env.d.ts
 # Database dumps never belong in this repo.
 *.sql
 *.sql.gz
+
+# Deployment archives (e.g. the zip uploaded to Hostinger).
+*.zip
