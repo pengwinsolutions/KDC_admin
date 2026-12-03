@@ -1,12 +1,14 @@
 import type { Metadata } from 'next'
-import { KpiScreen } from '@/features/pharmacy-finance/KpiScreen'
+import { Suspense } from 'react'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Partner KPIs' }
 
-const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)
-
-/** `?from=YYYY-MM-DD&to=YYYY-MM-DD` (default: the last 30 days). */
-export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const sp = await searchParams
-  return <KpiScreen initialFrom={one(sp.from)} initialTo={one(sp.to)} />
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
+  return (
+    <Suspense>
+      <ClientPage />
+    </Suspense>
+  )
 }

@@ -1,9 +1,19 @@
-import { redirect } from 'next/navigation'
+'use client'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { Suspense, useEffect } from 'react'
 
-/** KDC+ Plus moved to /my/subscription; old links (and their ?view=…) still land there. */
-export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const q = new URLSearchParams()
-  for (const [k, v] of Object.entries(await searchParams)) for (const x of Array.isArray(v) ? v : v === undefined ? [] : [v]) q.append(k, x)
-  const qs = q.toString()
-  redirect(`/my/subscription${qs ? `?${qs}` : ''}`)
+/** KDC+ Plus moved to /my/subscription; old links (and their ?view=…) still land there. The server redirects first (scripts/serve.mjs). */
+function Redirect() {
+  const router = useRouter()
+  const search = useSearchParams().toString()
+  useEffect(() => router.replace(`/my/subscription${search ? `?${search}` : ''}`), [router, search])
+  return null
+}
+
+export default function Page() {
+  return (
+    <Suspense>
+      <Redirect />
+    </Suspense>
+  )
 }

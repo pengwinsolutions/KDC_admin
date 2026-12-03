@@ -1,9 +1,17 @@
 import type { Metadata } from 'next'
-import { ApplicationReviewScreen } from '@/features/verification/ApplicationReviewScreen'
+import { Suspense } from 'react'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Application review' }
 
-export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  return <ApplicationReviewScreen id={id} />
+export const generateStaticParams = shellParams('id')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
+  return (
+    <Suspense>
+      <ClientPage />
+    </Suspense>
+  )
 }

@@ -1,6 +1,6 @@
 # KDC+ Admin Panel
 
-The operations console for KDC+ (consultations, pharmacy, diagnostics and KDC+ Plus subscriptions), built with Next.js. It runs in one of two modes, fixed when it is built:
+The operations console for KDC+ (consultations, pharmacy, diagnostics and KDC+ Plus subscriptions), built with Next.js as a **fully client-side app**: `next build` writes a static export (`out/`), every page renders in the browser and talks to the KDC+ API directly, and there is no Next.js server. It runs in one of two modes, fixed when it is built:
 
 - **Live:** every screen works with the KDC+ backend (`../kdc-backend`). Set `NEXT_PUBLIC_KDC_API_URL`.
 - **Demo:** fictional data in the browser, as before the backend existed. Leave the variable unset. Never use the demo with real people's data. `npm run build` refuses to build the demo unless `KDC_ALLOW_DEMO=1` is set, so a missing variable can't ship a demo by accident.
@@ -31,45 +31,51 @@ For live mode, run the backend and point the panel at it:
 NEXT_PUBLIC_KDC_API_URL=http://localhost:4000/api/v1 npm run dev
 ```
 
-The backend's `CORS_ORIGINS` must include the panel's address (e.g. `http://localhost:3100`). Admins sign in with their KDC+ admin account. New admins, and anyone who forgot their password, use **Forgot password, or new here?** to get an emailed code.
+The backend's `CORS_ORIGINS` must include the panel's address (e.g. `http://localhost:3100`), and the panel and API must be on the same site (`localhost` for both, not `127.0.0.1` for one): the sign-in cookie is the API's, SameSite=Strict. Admins sign in with their KDC+ admin account. New admins, and anyone who forgot their password, use **Forgot password, or new here?** to get an emailed code.
 
 ## Check and build
 
 ```bash
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint .
-npm run build       # production build into .next/
-npm run start       # serve the production build on port 3100
+npm run build       # static export into out/
+npm run start       # serve out/ on port 3100 (PORT=… to change) with scripts/serve.mjs
 ```
 
 ## Deploy
 
-### Vercel
-
-1. Import the repository and set **Root Directory** to `KDC-PLUS/admin-panel`.
-2. Leave the framework preset as Next.js, with the default build command and output.
-3. Set the environment variables below (or only `KDC_ALLOW_DEMO=1`, for the demo).
-
-Or from this folder: `npx vercel --prod`.
-
-### Environment variables (live mode)
-
-| Variable | When | Value |
-| --- | --- | --- |
-| `NEXT_PUBLIC_KDC_API_URL` | Build time | The backend's public API base, e.g. `https://api.kdcplus.in/api/v1`. Browsers call it directly, so it must be reachable from admins' machines and listed in the backend's `CORS_ORIGINS` (with this panel's origin). |
-| `KDC_API_INTERNAL_URL` | Run time, optional | The same API as the panel server reaches it (e.g. a private address). Defaults to `NEXT_PUBLIC_KDC_API_URL`. |
-
-Serve the panel over HTTPS: the session cookie is `Secure` in production.
-
-### Generic Node host
+The build is plain files; `scripts/serve.mjs` (no dependencies) serves them on any Node 20+ host, Hostinger's Node.js apps included:
 
 ```bash
 npm ci
-npm run build
-PORT=3100 npx next start -p "$PORT"
+NEXT_PUBLIC_KDC_API_URL=https://api.kdcplus.in/api/v1 npm run build   # → out/
+NODE_ENV=production NEXT_PUBLIC_KDC_API_URL=https://api.kdcplus.in/api/v1 PORT=3100 npm start
 ```
 
-Put a reverse proxy (Nginx, Caddy) in front for TLS, and keep the process alive with systemd or PM2. Only `.next/`, `public/`, `package.json`, `package-lock.json`, `next.config.ts` and `node_modules/` are needed at runtime.
+What the server does, since a static export can't:
+
+- **Dynamic routes.** Each one (`/patients/[id]`, …) is exported once as a shell for the placeholder `_`; `/patients/123` (and the data files the in-app router fetches for it) is answered with that shell, and the page reads `123` from the address (`src/lib/static-route.ts`). Unknown `/my/…` addresses get the patient portal's own "not found" page (404).
+- **Security headers:** CSP (with Cashfree, LiveKit and VideoSDK on `/my` only), X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy and, with `NODE_ENV=production`, HSTS. Hashed assets in `/_next/static` are cached as immutable; pages are revalidated so a deploy shows at once.
+- **Old addresses:** `/` → `/login`, `/partner` → `/pharmacy-portal`, `/membership/…` → `/subscriptions/…`, `/my/membership` → `/my/subscription`.
+
+Any other static host works too if it can do the same: route `/<route>/<anything>` to `/<route>/_.html` (and `…/<anything>/…` data files to the `_` ones), and set the headers above.
+
+### Sign-in sessions
+
+Each portal's refresh token is kept by the **API** in an httpOnly, SameSite=Strict cookie (`/api/v1/web-session/<admin|partner|patient>`); page scripts never read it, and the access token stays in memory. So:
+
+- The panel and the API must be on the **same site**, e.g. `admin.kdcplus.in` and `api.kdcplus.in` (not two unrelated domains).
+- The backend's `CORS_ORIGINS` must list the panel's origin exactly (`https://admin.kdcplus.in`).
+- Serve both over HTTPS: the cookie is `Secure` in staging and production.
+
+### Environment variables
+
+| Variable | When | Value |
+| --- | --- | --- |
+| `NEXT_PUBLIC_KDC_API_URL` | Build **and** serve | The backend's public API base, e.g. `https://api.kdcplus.in/api/v1`. Baked into the app at build time; read again by `serve.mjs` for the CSP. Unset at build: the demo (needs `KDC_ALLOW_DEMO=1`). |
+| `KDC_LIVEKIT_URL` | Serve, optional | A self-hosted LiveKit server (`wss://…`) for patient calls, added to `/my`'s CSP. LiveKit Cloud is always allowed. |
+| `NODE_ENV` | Serve | `production` turns on HSTS and `upgrade-insecure-requests`. |
+| `PORT` | Serve | Default 3100. |
 
 ## How it is organised
 
@@ -94,10 +100,10 @@ src/mock-data/         Deterministic seed data
 - **Services:** screens call functions in `src/services/`. Each `x.service.ts` picks `live/x.service.ts` (the backend) or `mock/x.service.ts` (the demo); the type checker keeps the two identical in shape. HTTP goes through `src/lib/api/http.ts`, which unwraps the backend's `{code, message, data, errors}` envelope and turns failures into readable messages.
 - **Sign-in and the session:**
   - The browser signs in with the backend directly, so the backend records the admin's own address. Two-factor accounts then enter the emailed code.
-  - The refresh token goes to this app's `/session` routes (`src/app/session/[action]/route.ts`), which keep it in an httpOnly, `Secure`, `SameSite=Strict` cookie limited to `/session`. Scripts never keep it.
+  - The refresh token goes to the API's `/web-session/<portal>/adopt`, which keeps it in an httpOnly, `SameSite=Strict` cookie (`Secure` in production) limited to that portal's `/api/v1/web-session/<portal>` path. Scripts never keep it.
   - The short-lived access token stays in memory. A reload restores the session from the cookie.
-  - Refreshes run one at a time across tabs (Web Locks), and the `/session` route shares one refresh between identical requests arriving within 10 s. A refresh token works once, and reusing it signs the account out everywhere.
-  - **Several panel servers** need sticky sessions in front of them, because that sharing is kept in each server's memory.
+  - Refreshes run one at a time across tabs (Web Locks), and the API shares one refresh between identical requests arriving within 10 s. A refresh token works once, and reusing it signs the account out everywhere.
+  - **Several API servers** need sticky sessions in front of them, because that sharing is kept in each API process's memory.
   - If the backend can't be reached, the admin stays signed in and sees a "can't reach the server" message.
 - **Permissions:** the sidebar, quick jump and pages follow the admin's role (from `GET /me`). A page their role can't open says so, and support staff land on their first screen instead of the dashboard.
 - **Reference lists:** specialties, categories and staff pick-lists load once after sign-in (`src/services/live/reference.service.ts`). Cities and their councils are a fixed list.

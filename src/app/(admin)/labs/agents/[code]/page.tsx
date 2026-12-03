@@ -1,15 +1,17 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
-import { AgentDetailScreen } from '@/features/labs/AgentDetailScreen'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Field agent' }
 
-/** ?tab= keeps the open tab in the URL (useSearchParams needs the Suspense boundary). Demo mode uses the demo pool. */
-export default async function Page({ params }: { params: Promise<{ code: string }> }) {
-  const { code } = await params
+export const generateStaticParams = shellParams('code')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
   return (
     <Suspense>
-      <AgentDetailScreen code={decodeURIComponent(code)} />
+      <ClientPage />
     </Suspense>
   )
 }

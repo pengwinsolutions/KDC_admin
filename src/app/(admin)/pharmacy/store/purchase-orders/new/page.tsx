@@ -1,11 +1,14 @@
 import type { Metadata } from 'next'
-import { PurchaseOrderEditorScreen } from '@/features/kdc-store/PurchaseOrderEditor'
+import { Suspense } from 'react'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'New purchase order' }
 
-/** `?supplier=<code>` starts the draft with that supplier. */
-export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const raw = (await searchParams).supplier
-  const supplier = (Array.isArray(raw) ? raw[0] : raw)?.slice(0, 30)
-  return <PurchaseOrderEditorScreen supplier={supplier || undefined} />
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
+  return (
+    <Suspense>
+      <ClientPage />
+    </Suspense>
+  )
 }

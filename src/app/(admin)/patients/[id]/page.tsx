@@ -1,15 +1,17 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
-import { PatientDetailScreen } from '@/features/patients/PatientDetailScreen'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Patient' }
 
-/** ?tab= keeps the open tab in the URL (useSearchParams needs the Suspense boundary). */
-export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
+export const generateStaticParams = shellParams('id')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
   return (
     <Suspense>
-      <PatientDetailScreen id={id} />
+      <ClientPage />
     </Suspense>
   )
 }

@@ -8,10 +8,12 @@ import { ApiError } from './errors'
 /**
  * Live sign-in, one session per portal (Admin console, Partner portal, patient
  * portal). Each portal's refresh token lives in its own httpOnly, SameSite=Strict
- * cookie set by this app's /session/<portal> routes (server side); scripts hold
- * it only for the moment between sign-in and handing it over. The short-lived
- * access token stays in memory, per portal. Refreshes and sign-out go through
- * /session/<portal>, so signing out of one portal leaves the others signed in.
+ * cookie that the KDC+ API sets on /web-session/<portal> (this panel is a static,
+ * browser-only app); scripts hold it only for the moment between sign-in and
+ * handing it over. The short-lived access token stays in memory, per portal.
+ * Refreshes and sign-out go through /web-session/<portal>, so signing out of one
+ * portal leaves the others signed in. The panel and the API must be on the same
+ * site (e.g. admin.kdcplus.in and api.kdcplus.in) for the cookie to be sent.
  */
 
 interface SessionReply {
@@ -22,13 +24,19 @@ interface SessionReply {
 const current = (): AccountKind => useSessionStore.getState().portal
 
 async function session<T>(kind: AccountKind, action: string, body?: unknown, token?: string): Promise<T> {
-  const res = await fetch(`/session/${SEGMENT[kind]}/${action}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-kdc-session': '1', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: 'same-origin',
-    cache: 'no-store',
-  })
+  let res: Response
+  try {
+    res = await fetch(`${API_URL}/web-session/${SEGMENT[kind]}/${action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-kdc-session': '1', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: 'include',
+      cache: 'no-store',
+    })
+  } catch {
+    // Network down: a 503 keeps the person signed in and retries (restoreSession), as a server outage does.
+    throw new ApiError('Can’t reach the KDC+ server. Please try again in a moment.', 503)
+  }
   const json = (await res.json().catch(() => ({}))) as { message?: string; data?: T; errors?: Record<string, string[]> | null }
   if (!res.ok) throw new ApiError(json.message ?? 'Something went wrong. Please try again.', res.status, json.errors ?? {})
   return json.data as T

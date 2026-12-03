@@ -1,15 +1,17 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
-import { BookingScreen } from '@/features/patient-portal/consult/BookingScreen'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Book consultation' }
 
-/** The step, mode, date and slot live in the URL; useSearchParams needs the Suspense boundary. */
-export default async function Page({ params }: { params: Promise<{ code: string }> }) {
-  const { code } = await params
+export const generateStaticParams = shellParams('code')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
   return (
     <Suspense>
-      <BookingScreen code={code} />
+      <ClientPage />
     </Suspense>
   )
 }

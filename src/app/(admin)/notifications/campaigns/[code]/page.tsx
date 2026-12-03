@@ -1,15 +1,17 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
-import { CampaignDetailScreen } from '@/features/notifications/CampaignDetailScreen'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Campaign' }
 
-/** ?tab=overview|delivery|activity keeps the open tab in the URL. */
-export default async function Page({ params }: { params: Promise<{ code: string }> }) {
-  const { code } = await params
+export const generateStaticParams = shellParams('code')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
   return (
     <Suspense>
-      <CampaignDetailScreen code={decodeURIComponent(code)} />
+      <ClientPage />
     </Suspense>
   )
 }

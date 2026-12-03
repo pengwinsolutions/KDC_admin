@@ -1,9 +1,17 @@
 import type { Metadata } from 'next'
-import { LegalScreen } from '@/features/patient-portal/account/LegalScreen'
+import { Suspense } from 'react'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Legal' }
 
-export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params
-  return <LegalScreen slug={slug} />
+export const generateStaticParams = shellParams('slug')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
+  return (
+    <Suspense>
+      <ClientPage />
+    </Suspense>
+  )
 }

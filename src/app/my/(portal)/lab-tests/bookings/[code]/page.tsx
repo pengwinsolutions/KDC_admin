@@ -1,14 +1,17 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
-import { LabBookingScreen } from '@/features/patient-portal/labs/LabBookingScreen'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Track booking' }
 
-export default async function Page({ params }: { params: Promise<{ code: string }> }) {
-  const { code } = await params
+export const generateStaticParams = shellParams('code')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
   return (
-    <Suspense fallback={<div className="h-96 animate-pulse rounded-card bg-white shadow-tile" />}>
-      <LabBookingScreen code={code} />
+    <Suspense>
+      <ClientPage />
     </Suspense>
   )
 }

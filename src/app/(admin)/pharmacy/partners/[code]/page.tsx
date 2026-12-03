@@ -1,15 +1,17 @@
 import type { Metadata } from 'next'
-import { PartnerDetailScreen } from '@/features/pharmacy/PartnerDetailScreen'
+import { Suspense } from 'react'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Pharmacy partner' }
 
-const TABS = ['details', 'settings', 'compliance', 'availability', 'inventory', 'movements', 'registers', 'finance', 'activity'] as const
-type Tab = (typeof TABS)[number]
+export const generateStaticParams = shellParams('code')
 
-/** A partner pharmacy on a page of its own; `?tab=` opens a tab (settings, compliance, …). */
-export default async function Page({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { code } = await params
-  const sp = await searchParams
-  const tab = (Array.isArray(sp.tab) ? sp.tab[0] : sp.tab) as Tab | undefined
-  return <PartnerDetailScreen code={decodeURIComponent(code)} initialTab={tab && TABS.includes(tab) ? tab : 'details'} />
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
+  return (
+    <Suspense>
+      <ClientPage />
+    </Suspense>
+  )
 }

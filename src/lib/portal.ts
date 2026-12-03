@@ -1,16 +1,14 @@
 /**
  * The web panel's three portals, each with its own sign-in page, session cookie
  * and access token: the KDC+ Admin console (team), the Partner portal (pharmacy
- * owners and staff) and the patient portal. Shared by the proxy, the /session
- * route handler and the client, so it imports nothing.
+ * owners and staff) and the patient portal. Imports nothing.
  */
 
 /** The account type each portal signs in (as the session store names it). */
 export type PortalKind = 'admin' | 'pharmacy' | 'patient'
 
-/** The portal's name in /session/<segment>/… and in its cookie names. */
+/** The portal's name in the API's /web-session/<segment>/… (and its cookie name, kdc_rt_<segment>). */
 export const SEGMENT: Record<PortalKind, 'admin' | 'partner' | 'patient'> = { admin: 'admin', pharmacy: 'partner', patient: 'patient' }
-export const KIND_OF_SEGMENT: Record<string, PortalKind | undefined> = { admin: 'admin', partner: 'pharmacy', patient: 'patient' }
 
 /**
  * Each portal's sign-in page, home and forgot-password page. Everyone signs in on
@@ -25,17 +23,14 @@ export const PORTAL_HOME: Record<PortalKind, string> = { admin: '/dashboard', ph
 export const FORGOT: Partial<Record<PortalKind, string>> = { admin: '/forgot-password', pharmacy: '/partner/forgot-password' }
 export const PORTAL_NAME: Record<PortalKind, string> = { admin: 'KDC+ Admin console', pharmacy: 'KDC+ Partner portal', patient: 'My KDC+' }
 
-/** The httpOnly refresh-token cookie, scoped to that portal's /session path. */
-export const refreshCookie = (k: PortalKind) => `kdc_rt_${SEGMENT[k]}`
-/** A secret-free "signed in" marker on path /, so the proxy can send signed-out visitors to sign in before rendering. */
-export const presenceCookie = (k: PortalKind) => `kdc_in_${SEGMENT[k]}`
 
 const under = (p: string, base: string) => p === base || p.startsWith(base + '/')
 
 /** Pages anyone may open: the sign-in, forgot-password and invitation pages, and the public legal pages. */
-export function isPublicPath(pathname: string): boolean {
+function isPublicPath(pathname: string): boolean {
   return ['/login', '/forgot-password', '/partner/login', '/partner/forgot-password', '/partner/invite', '/my/login', '/legal'].some((p) => under(pathname, p))
 }
+
 
 /** The portal a page belongs to. Anything not partner or patient is the Admin console. */
 export function portalOfPath(pathname: string): PortalKind {

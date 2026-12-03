@@ -1,18 +1,17 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
-import { LIVE } from '@/lib/api/config'
-import { PartnerScreen } from '@/features/labs/PartnerScreen'
-import { NeedsServer } from '@/features/labs/shared'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Partner lab' }
 
-/** `?tab=prices|signatories|areas|capacity` opens a tab. */
-export default async function Page({ params }: { params: Promise<{ code: string }> }) {
-  const { code } = await params
-  if (!LIVE) return <NeedsServer what="Partner lab set-up" />
+export const generateStaticParams = shellParams('code')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
   return (
     <Suspense>
-      <PartnerScreen code={decodeURIComponent(code)} />
+      <ClientPage />
     </Suspense>
   )
 }

@@ -1,15 +1,17 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
-import { TemplateEditorScreen } from '@/features/notifications/TemplateEditorScreen'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Edit template' }
 
-/** ?channel= keeps the open channel in the URL. */
-export default async function Page({ params }: { params: Promise<{ event: string }> }) {
-  const { event } = await params
+export const generateStaticParams = shellParams('event')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
   return (
     <Suspense>
-      <TemplateEditorScreen event={decodeURIComponent(event)} />
+      <ClientPage />
     </Suspense>
   )
 }

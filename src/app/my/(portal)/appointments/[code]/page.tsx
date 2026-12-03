@@ -1,10 +1,17 @@
 import type { Metadata } from 'next'
-import { PatientAppointmentDetailScreen } from '@/features/patient-portal/AppointmentDetailScreen'
+import { Suspense } from 'react'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Appointment' }
 
-/** `?booked=1` right after booking: the success ticket first (a reload keeps it). */
-export default async function Page({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ booked?: string | string[] }> }) {
-  const [{ code }, { booked }] = await Promise.all([params, searchParams])
-  return <PatientAppointmentDetailScreen key={`${code}-${booked ?? ''}`} code={code} booked={booked === '1'} />
+export const generateStaticParams = shellParams('code')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
+  return (
+    <Suspense>
+      <ClientPage />
+    </Suspense>
+  )
 }

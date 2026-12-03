@@ -1,9 +1,17 @@
 import type { Metadata } from 'next'
-import { PurchaseOrderEditorScreen } from '@/features/kdc-store/PurchaseOrderEditor'
+import { Suspense } from 'react'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Edit purchase order' }
 
-export default async function Page({ params }: { params: Promise<{ code: string }> }) {
-  const { code } = await params
-  return <PurchaseOrderEditorScreen code={code} />
+export const generateStaticParams = shellParams('code')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
+  return (
+    <Suspense>
+      <ClientPage />
+    </Suspense>
+  )
 }

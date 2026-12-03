@@ -58,7 +58,7 @@ async function send(method: string, path: string, opts: Options, token: string |
 
 /**
  * Calls the backend with the session's access token. On 401 it refreshes once
- * (through this app's /session/<portal>/refresh) and retries; if that fails the session
+ * (through the API's /web-session/<portal>/refresh) and retries; if that fails the session
  * has ended and the admin is sent to sign in. The `{code, message, data, errors}`
  * envelope is unwrapped; failures become an ApiError with the server's message
  * and field errors.

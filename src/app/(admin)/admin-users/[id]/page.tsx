@@ -1,15 +1,17 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
-import { AdminUserScreen } from '@/features/admin-users/AdminUserScreen'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Admin user' }
 
-/** ?tab=access opens the access matrix (useSearchParams needs the Suspense boundary). */
-export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
+export const generateStaticParams = shellParams('id')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
   return (
     <Suspense>
-      <AdminUserScreen id={decodeURIComponent(id)} />
+      <ClientPage />
     </Suspense>
   )
 }

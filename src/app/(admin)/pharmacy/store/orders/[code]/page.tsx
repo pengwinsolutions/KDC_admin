@@ -1,9 +1,17 @@
 import type { Metadata } from 'next'
-import { PharmacyOrderDetailScreen } from '@/features/pharmacy-portal/OrderDetailScreen'
+import { Suspense } from 'react'
+import { shellParams } from '@/lib/static-params'
+import { ClientPage } from './client-page'
 
 export const metadata: Metadata = { title: 'Order' }
 
-export default async function Page({ params }: { params: Promise<{ code: string }> }) {
-  const { code } = await params
-  return <PharmacyOrderDetailScreen code={code} />
+export const generateStaticParams = shellParams('code')
+
+/** Rendered in the browser: the route and query come from the address (see client-page.tsx). */
+export default function Page() {
+  return (
+    <Suspense>
+      <ClientPage />
+    </Suspense>
+  )
 }
