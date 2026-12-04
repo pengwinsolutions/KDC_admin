@@ -120,7 +120,13 @@ export const PROVIDERS: Record<string, ProviderMeta> = {
     config: [
       { name: 'senderId', label: 'Sender ID', placeholder: 'KDCPLS', hint: 'The sender ID registered on DLT. Any value is accepted; leave blank to use the template’s sender.' },
       { name: 'otpTemplateId', label: 'OTP template ID' },
-      { name: 'otpVariable', label: 'Code variable in the template', placeholder: 'otp', advanced: true },
+      { name: 'otpApi', label: 'This is an MSG91 OTP template (MSG91 → OTP), sent with the SendOTP API', kind: 'switch' },
+      {
+        name: 'otpVariable',
+        label: 'Code variable name in the template',
+        placeholder: 'otp',
+        hint: 'Exactly as written in your MSG91 OTP template, without the ## and with the same capitals: OTP for ##OTP##, var1 for ##var1##. Wrong name = the SMS arrives without the code. Leave as otp to try the common names automatically.',
+      },
       { name: 'baseUrl', label: 'API address', kind: 'url', placeholder: 'https://control.msg91.com', advanced: true },
     ],
     secrets: [{ name: 'authKey', label: 'Auth key' }],
