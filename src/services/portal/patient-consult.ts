@@ -26,10 +26,12 @@ export interface CareRules {
   freeFollowUpDays: number
   /** False when the server has no payment gateway set up (`payments: null` in /config/public). */
   paymentsOnline: boolean
+  /** KDC+ Plus members book consultations free, with nothing to pay (Settings → healthcare). */
+  memberFreeConsultations: boolean
 }
 
 /** The app's defaults until the server's rules load. */
-export const DEFAULT_RULES: CareRules = { platformFee: 49, freeCancelMinutes: 60, lateCancelFeePercent: 50, bookingHorizonDays: 60, waitingRoomOpensMinutes: 10, slotHoldMinutes: 10, doctorLateRefundMinutes: 15, freeFollowUpDays: 7, paymentsOnline: true }
+export const DEFAULT_RULES: CareRules = { platformFee: 49, freeCancelMinutes: 60, lateCancelFeePercent: 50, bookingHorizonDays: 60, waitingRoomOpensMinutes: 10, slotHoldMinutes: 10, doctorLateRefundMinutes: 15, freeFollowUpDays: 7, paymentsOnline: true, memberFreeConsultations: false }
 
 /**
  * Minutes after the start when the doctor (or KDC+) may mark an unattended appointment missed
@@ -46,8 +48,9 @@ export function loadCareRules(): Promise<CareRules> {
       const r = { ...DEFAULT_RULES }
       for (const k of Object.keys(r) as (keyof CareRules)[]) {
         const v = cfg?.rules?.[k]
-        if (typeof v === 'number' && k !== 'paymentsOnline') r[k] = v
+        if (typeof v === 'number' && k !== 'paymentsOnline') (r as Record<string, unknown>)[k] = v
       }
+      if (typeof cfg?.rules?.memberFreeConsultations === 'boolean') r.memberFreeConsultations = cfg.rules.memberFreeConsultations
       // `payments` is null until Cashfree is set up (Admin → Settings → Integrations).
       if (cfg && 'payments' in cfg) r.paymentsOnline = cfg.payments !== null
       return r

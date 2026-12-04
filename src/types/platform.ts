@@ -178,6 +178,8 @@ export interface SystemSettings {
   tdsThreshold: number
   payoutCycle: string
   gstOnPlatformFee: number
+  /** KDC+ Plus members book consultations free (Settings → healthcare.memberFreeConsultations). */
+  memberFreeConsultations: boolean
   sessionTimeoutMin: number
   enforce2fa: boolean
   ipAllowlist: string

@@ -16,6 +16,7 @@ interface Sections {
   notifications: { channels: { push: boolean; sms: boolean; email: boolean } }
   healthcare: {
     platformFee: number
+    memberFreeConsultations: boolean
     freeCancelMinutes: number
     consultMinutes: { video: number; audio: number; clinic: number }
     commissionPercent: { consultation: number }
@@ -52,6 +53,7 @@ export async function getSettings(): Promise<SystemSettings> {
     tdsThreshold: s.healthcare.tds.annualThreshold,
     payoutCycle: title(s.healthcare.payout.cycle),
     gstOnPlatformFee: s.healthcare.gstPercent.platformFee,
+    memberFreeConsultations: s.healthcare.memberFreeConsultations,
     sessionTimeoutMin: s.auth.session.accessTtlMinutes.admin,
     enforce2fa: false,
     ipAllowlist: '',
@@ -99,6 +101,7 @@ export async function updateSettings(input: Partial<SystemSettings>, section: st
   if (has(input, 'tdsRate') || has(input, 'tdsThreshold')) {
     add('healthcare', { tds: { ...(has(input, 'tdsRate') ? { percent: num(input.tdsRate) } : {}), ...(has(input, 'tdsThreshold') ? { annualThreshold: num(input.tdsThreshold) } : {}) } })
   }
+  if (has(input, 'memberFreeConsultations')) add('healthcare', { memberFreeConsultations: Boolean(input.memberFreeConsultations) })
   if (has(input, 'gstOnPlatformFee')) add('healthcare', { gstPercent: { platformFee: num(input.gstOnPlatformFee) } })
   if (has(input, 'payoutCycle')) add('healthcare', { payout: { cycle: String(input.payoutCycle).toLowerCase() } })
 

@@ -118,7 +118,7 @@ export const PROVIDERS: Record<string, ProviderMeta> = {
     purpose: 'Sign-in codes by SMS, with DLT-registered templates.',
     docs: 'https://control.msg91.com',
     config: [
-      { name: 'senderId', label: 'Sender ID', placeholder: 'KDCPLS', hint: 'The 6-letter sender ID registered on DLT.' },
+      { name: 'senderId', label: 'Sender ID', placeholder: 'KDCPLS', hint: 'The sender ID registered on DLT. Any value is accepted; leave blank to use the template’s sender.' },
       { name: 'otpTemplateId', label: 'OTP template ID' },
       { name: 'otpVariable', label: 'Code variable in the template', placeholder: 'otp', advanced: true },
       { name: 'baseUrl', label: 'API address', kind: 'url', placeholder: 'https://control.msg91.com', advanced: true },

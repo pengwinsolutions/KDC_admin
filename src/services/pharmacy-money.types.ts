@@ -48,7 +48,8 @@ export interface PharmacyReturn {
   code: string
   orderCode: string
   pharmacy: { code: string; name: string }
-  patient?: { code: string; name: string }
+  /** userId (the patient's account id, which /patients/[id] takes) only once the API sends it. */
+  patient?: { code: string; name: string; userId?: number }
   source: 'patient' | 'admin'
   reason: ReturnReason
   reasonLabel: string

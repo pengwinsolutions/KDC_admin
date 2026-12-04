@@ -132,7 +132,7 @@ export function generateAdminUsers(): AdminUser[] {
 
 export const DEFAULT_SETTINGS: SystemSettings = {
   id: 'settings', companyName: 'KDC+ Healthcare Pvt. Ltd.', supportEmail: 'support@kdcplus.in', supportPhone: '+91 40 4000 1234', gstin: '36AAACK1234M1Z5', timezone: 'Asia/Kolkata (IST)',
-  platformFee: 49, cancellationHours: 2, videoMinutes: 15, audioMinutes: 12, clinicMinutes: 20, defaultCommission: 12, tdsRate: 10, tdsThreshold: 50000, payoutCycle: 'Weekly', gstOnPlatformFee: 18,
+  platformFee: 49, cancellationHours: 2, videoMinutes: 15, audioMinutes: 12, clinicMinutes: 20, defaultCommission: 12, tdsRate: 10, tdsThreshold: 50000, payoutCycle: 'Weekly', gstOnPlatformFee: 18, memberFreeConsultations: true,
   sessionTimeoutMin: 30, enforce2fa: true, ipAllowlist: '', notifyPush: true, notifyEmail: true, notifySms: true, notifyWhatsapp: false, maintenanceMode: false,
 }
 

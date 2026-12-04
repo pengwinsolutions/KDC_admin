@@ -151,7 +151,7 @@ export function ReturnDetailScreen({ code }: { code: string }) {
             <KV
               className="sm:grid-cols-1"
               items={[
-                ['Patient', r.patient ? <Link key="p" href={`/patients/${encodeURIComponent(r.patient.code)}`} className="text-brand-700 hover:underline">{r.patient.name}</Link> : '—'],
+                ['Patient', r.patient ? (r.patient.userId ? <Link key="p" href={`/patients/${r.patient.userId}`} className="text-brand-700 hover:underline">{r.patient.name}</Link> : r.patient.name) : '—'],
                 ['Order', <Link key="o" href={`/pharmacy?order=${encodeURIComponent(r.orderCode)}`} className="tnum text-brand-700 hover:underline">{r.orderCode}</Link>],
                 ['Pharmacy', <Link key="ph" href={partnerHref(r.pharmacy.code)} className="text-brand-700 hover:underline">{r.pharmacy.name}</Link>],
                 ['Payment', PAYMENT_LABEL[r.paymentMethod] ?? r.paymentMethod],

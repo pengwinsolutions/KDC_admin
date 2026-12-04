@@ -60,8 +60,9 @@ const SECTIONS: Section[] = [
       { name: 'videoMinutes', label: 'Video slot (min)', type: 'number', required: true, min: 5, max: 60 },
       { name: 'audioMinutes', label: 'Audio slot (min)', type: 'number', required: true, min: 5, max: 60 },
       { name: 'clinicMinutes', label: 'In-person slot (min)', type: 'number', required: true, min: 5, max: 90 },
+      { name: 'memberFreeConsultations', label: 'Free consultations for KDC+ Plus members (no payment; KDC+ pays the doctor’s fee)', type: 'switch', full: true },
     ],
-    rows: (s) => [['Platform fee', rupee(s.platformFee)], ['Free cancellation', `${s.cancellationHours} ${s.cancellationHours === 1 ? 'hour' : 'hours'} before`], ['Video slot', `${s.videoMinutes} min`], ['Audio slot', `${s.audioMinutes} min`], ['In-person slot', `${s.clinicMinutes} min`]],
+    rows: (s) => [['Platform fee', rupee(s.platformFee)], ['Free cancellation', `${s.cancellationHours} ${s.cancellationHours === 1 ? 'hour' : 'hours'} before`], ['Video slot', `${s.videoMinutes} min`], ['Audio slot', `${s.audioMinutes} min`], ['In-person slot', `${s.clinicMinutes} min`], ['KDC+ Plus consultations', s.memberFreeConsultations ? 'Free' : 'Plan discount']],
   },
   {
     id: 'finance', title: 'Finance and tax', description: 'Commission, TDS and settlement cycle.', icon: Landmark,

@@ -189,9 +189,13 @@ export function BookingScreen({ code }: { code: string }) {
   /* -------------------------------------------------- the bill: the server's once it holds the slot */
   const fee = d && mode ? (d.fees[mode] ?? 0) : 0
   const rate = plus?.rate ?? 0
+  // A KDC+ Plus member's consultation is free (Settings → healthcare.memberFreeConsultations); the server confirms it.
+  const memberFree = Boolean(plus?.active && rules.memberFreeConsultations)
   const estimate = followUp
     ? { fee: 0, platformFee: 0, discount: 0, label: 'Free follow-up', total: 0 }
-    : { fee, platformFee: rules.platformFee, discount: memberSaving(fee, rate), label: `KDC+ Plus · ${rate}% off`, total: fee + rules.platformFee - memberSaving(fee, rate) }
+    : memberFree
+      ? { fee, platformFee: 0, discount: fee, label: 'KDC+ Plus: free consultation', total: 0 }
+      : { fee, platformFee: rules.platformFee, discount: memberSaving(fee, rate), label: `KDC+ Plus · ${rate}% off`, total: fee + rules.platformFee - memberSaving(fee, rate) }
   const bill = held
     ? { fee: Number(held.hold.bill.fee), platformFee: Number(held.hold.bill.platformFee), discount: Number(held.hold.bill.memberDiscount), label: held.hold.bill.discountLabel ?? 'KDC+ Plus discount', total: Number(held.hold.bill.total) }
     : estimate
