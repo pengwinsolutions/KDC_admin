@@ -28,6 +28,7 @@ import {
   setDoctorNotePinned,
 } from '@/services/doctors.service'
 import { confirmAction } from '@/store/overlay.store'
+import { ApolloToggle } from './ApolloToggle'
 import { can } from '@/store/session.store'
 import type { Appointment, ConsultMode, DoctorDetail, DoctorPerformanceWindow, ListParams, PatientNote, PatientTimelineEntry } from '@/types'
 import { TimelineItem } from '../patients/PatientDetailScreen'
@@ -93,6 +94,7 @@ export function DoctorProfile({ id }: { id: string }) {
               <h1 className="truncate font-display text-title-md text-ink-900">{d.name}</h1>
               <DoctorStatusBadge d={d} />
               <StatusBadge status={d.verificationStatus} label={VERIFICATION_LABEL[d.verificationStatus]} />
+              {d.isApollo ? <StatusBadge label="Apollo" tone="info" /> : null}
               {practising ? <Duty duty={d.duty} className="ml-1" /> : null}
             </div>
             <p className="mt-0.5 text-body-sm text-ink-500">
@@ -104,6 +106,7 @@ export function DoctorProfile({ id }: { id: string }) {
               <Rating rating={d.rating} reviews={d.reviews} />
               {d.hospital ? <span>· {d.hospital}{d.city ? `, ${d.city}` : ''}</span> : null}
             </p>
+            <ApolloToggle userId={d.id} value={Boolean(d.isApollo)} onChanged={reload} className="mt-3 max-w-md" />
             {d.statusReason && d.status !== 'active' ? <p className={cn('mt-2 rounded-chip px-3 py-2 text-caption', d.status === 'suspended' ? 'bg-critical-50 text-critical-700' : 'bg-ink-50 text-ink-600')}>{humanize(d.status)}: {d.statusReason}</p> : null}
           </div>
           <div className="flex w-full flex-wrap gap-2 pt-3 sm:w-auto">

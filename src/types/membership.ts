@@ -11,7 +11,12 @@ export interface Plan {
   name: string
   price: number
   months: number
+  /** Off consultations (and pharmacy / lab tests when those aren't set apart). */
   discount: number
+  /** Off medicine orders; undefined: the same as discount. */
+  pharmacyDiscount?: number
+  /** Off lab tests; undefined: the same as discount. */
+  diagnosticsDiscount?: number
   tag?: string
   best?: boolean
   active: boolean

@@ -2,10 +2,10 @@ import { api } from '@/lib/api/http'
 import { ApiError } from '@/lib/api/errors'
 import { listQuery, mapPage, pagedList } from '@/lib/api/list'
 import type { BenefitArea, ListParams, Member, Paged, Plan, PlanChange, PlanConfig } from '@/types'
-import { effectiveRate } from '../mock/membership.service'
+import { effectiveRate, planCode, planRate, MAX_DISCOUNT } from '../mock/membership.service'
 import type { PlanInput } from '../mock/membership.service'
 
-export { effectiveRate }
+export { effectiveRate, planCode, planRate, MAX_DISCOUNT }
 
 /* ---------------------------------------------------------------- members */
 
@@ -66,12 +66,14 @@ interface PlanRow {
   price: number
   months: number
   discountPct: number
+  pharmacyPct: number | null
+  diagnosticsPct: number | null
   tag: string | null
   isBest: boolean
   active: boolean
 }
 
-const toPlan = (p: PlanRow): Plan => ({ id: p.code, name: p.name, price: p.price, months: p.months, discount: p.discountPct, tag: p.tag ?? undefined, best: p.isBest, active: p.active })
+const toPlan = (p: PlanRow): Plan => ({ id: p.code, name: p.name, price: p.price, months: p.months, discount: p.discountPct, pharmacyDiscount: p.pharmacyPct ?? undefined, diagnosticsDiscount: p.diagnosticsPct ?? undefined, tag: p.tag ?? undefined, best: p.isBest, active: p.active })
 
 /** GET /admin/members/stats, with the plan names for the per-plan chart. */
 export async function getMembershipStats() {
@@ -124,7 +126,7 @@ const shown = (v: unknown): string => (v === null || v === undefined || v === ''
 const changeText = (changes: unknown): string => {
   if (!changes || typeof changes !== 'object') return 'Updated'
   const parts = Object.entries(changes as Record<string, unknown>).map(([k, v]) => {
-    const label = k === 'discountPct' ? 'discount' : k === 'isBest' ? 'best value' : k
+    const label = k === 'discountPct' ? 'consultation discount' : k === 'pharmacyPct' ? 'pharmacy discount' : k === 'diagnosticsPct' ? 'lab tests discount' : k === 'isBest' ? 'best value' : k
     if (v && typeof v === 'object' && 'from' in v && 'to' in v) return `${label} ${shown((v as { from: unknown }).from)} → ${shown((v as { to: unknown }).to)}`
     return `${label} ${shown(v)}`
   })
@@ -155,11 +157,38 @@ export async function updatePlan(id: string, input: PlanInput): Promise<Plan> {
     price: Number(input.price),
     months: Number(input.months),
     discountPct: Number(input.discount),
+    pharmacyPct: input.pharmacyDiscount === undefined ? null : Number(input.pharmacyDiscount),
+    diagnosticsPct: input.diagnosticsDiscount === undefined ? null : Number(input.diagnosticsDiscount),
     tag: input.tag ?? '',
     isBest: Boolean(input.best),
     active: Boolean(input.active),
   }
   return toPlan(await api.patch<PlanRow>(`/admin/membership/plans/${encodeURIComponent(id)}`, body))
+}
+
+/**
+ * POST /admin/membership/plans. The code (used in links and records) comes from the name; if another
+ * plan already has it, a short suffix is added once.
+ */
+export async function createPlan(input: PlanInput): Promise<Plan> {
+  const body = {
+    name: input.name,
+    price: Number(input.price),
+    months: Number(input.months),
+    discountPct: Number(input.discount),
+    pharmacyPct: input.pharmacyDiscount === undefined ? null : Number(input.pharmacyDiscount),
+    diagnosticsPct: input.diagnosticsDiscount === undefined ? null : Number(input.diagnosticsDiscount),
+    tag: input.tag ?? '',
+    isBest: Boolean(input.best),
+    active: Boolean(input.active),
+  }
+  const code = planCode(input.name)
+  try {
+    return toPlan(await api.post<PlanRow>('/admin/membership/plans', { ...body, code }))
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 409) throw e
+    return toPlan(await api.post<PlanRow>('/admin/membership/plans', { ...body, code: `${code}-${Date.now().toString(36).slice(-4)}` }))
+  }
 }
 
 /** PUT /admin/membership/config: the cap per category (the member rate is min(plan discount, cap)). */

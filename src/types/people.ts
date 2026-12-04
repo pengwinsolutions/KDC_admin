@@ -167,6 +167,7 @@ export interface Doctor {
   bank: BankDetails
   about: string
   statusReason?: string
+  isApollo?: boolean
 }
 
 export type ApplicationStatus = 'submitted' | 'in_review' | 'docs_requested' | 'ready' | 'approved' | 'rejected'
@@ -205,6 +206,10 @@ export interface Decision {
 
 export interface DoctorApplication {
   id: string
+  /** Live: the doctor's user id (for PATCH /admin/doctors/:id). */
+  doctorUserId?: string
+  /** An Apollo doctor (set on review or on the profile). */
+  isApollo?: boolean
   /** The doctor's KDC+ code (live), shown under the name. */
   doctorCode?: string
   name: string
@@ -265,6 +270,8 @@ export interface DoctorRow {
   fees: Record<ConsultMode, number | null>
   modes: Record<ConsultMode, boolean>
   commission: DoctorCommission
+  /** An Apollo doctor: shown on their own card in the patient apps. */
+  isApollo?: boolean
   rating: number
   reviews: number
   consults: number

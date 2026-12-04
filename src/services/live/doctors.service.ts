@@ -52,6 +52,7 @@ interface Row {
   fees: Record<ConsultMode, number | null>
   modes: Record<ConsultMode, boolean>
   commission: DoctorCommission
+  isApollo?: boolean
   rating: number
   reviews: number
   consults: number
@@ -130,6 +131,7 @@ function toRow(r: Row): DoctorRow {
     fees: r.fees,
     modes: r.modes,
     commission: r.commission,
+    isApollo: Boolean(r.isApollo),
     rating: r.rating,
     reviews: r.reviews,
     consults: r.consults,
@@ -314,6 +316,7 @@ export async function updateDoctor(id: string, input: DoctorUpdate): Promise<Doc
     ...(input.email !== undefined ? { email: input.email || null } : {}),
     ...(input.mobile !== undefined ? { mobile: input.mobile } : {}),
     ...(input.commissionPct !== undefined ? { commissionPct: input.commissionPct } : {}),
+    ...(input.isApollo !== undefined ? { isApollo: input.isApollo } : {}),
     ...(input.fees && Object.keys(input.fees).length ? { fees: input.fees } : {}),
   }
   return toDetail(await api.patch<Detail>(`/admin/doctors/${encodeURIComponent(id)}`, body))

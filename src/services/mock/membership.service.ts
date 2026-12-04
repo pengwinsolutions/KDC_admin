@@ -90,10 +90,13 @@ export const getPlans = () =>
     }
   })
 
-export type PlanInput = Pick<Plan, 'name' | 'price' | 'months' | 'discount' | 'tag' | 'best' | 'active'>
+export type PlanInput = Pick<Plan, 'name' | 'price' | 'months' | 'discount' | 'pharmacyDiscount' | 'diagnosticsDiscount' | 'tag' | 'best' | 'active'>
+
+/** Discounts run 0–100%: 100% makes that category free for subscribers. */
+export const MAX_DISCOUNT = 100
 
 const validateDiscount = (n: number, label: string) => {
-  if (!Number.isFinite(n) || n < 0 || n > 60) throw new ApiError(`${label} must be between 0% and 60%.`, 422)
+  if (!Number.isFinite(n) || n < 0 || n > MAX_DISCOUNT) throw new ApiError(`${label} must be between 0% and ${MAX_DISCOUNT}%.`, 422)
 }
 
 /** PATCH /v1/membership/plans/:id */
@@ -103,11 +106,34 @@ export const updatePlan = (id: string, input: PlanInput) =>
     const row = byId(d.plans, id)
     if (input.price <= 0) throw new ApiError('Price must be above ₹0.', 422)
     validateDiscount(input.discount, 'Discount')
-    const changes = (['price', 'discount', 'months', 'name'] as const).filter((k) => row[k] !== input[k]).map((k) => `${k} ${row[k]} → ${input[k]}`)
+    if (input.pharmacyDiscount !== undefined) validateDiscount(input.pharmacyDiscount, 'Pharmacy discount')
+    if (input.diagnosticsDiscount !== undefined) validateDiscount(input.diagnosticsDiscount, 'Lab tests discount')
+    const changes = (['price', 'discount', 'pharmacyDiscount', 'diagnosticsDiscount', 'months', 'name'] as const).filter((k) => row[k] !== input[k]).map((k) => `${k} ${row[k]} → ${input[k]}`)
     if (input.best) d.plans.forEach((p) => (p.best = false))
     Object.assign(row, input)
     commit('plans')
     logPlan(row.name, changes.join(', ') || 'Plan details updated')
+    return { ...row }
+  })
+
+/** A plan's code from its name ("6 months plus" → "6-months-plus"), as the server accepts it. */
+export const planCode = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '') || 'plan'
+
+/** POST /v1/membership/plans */
+export const createPlan = (input: PlanInput) =>
+  respond(() => {
+    const d = db()
+    if (input.price <= 0) throw new ApiError('Price must be above ₹0.', 422)
+    validateDiscount(input.discount, 'Discount')
+    if (input.pharmacyDiscount !== undefined) validateDiscount(input.pharmacyDiscount, 'Pharmacy discount')
+    if (input.diagnosticsDiscount !== undefined) validateDiscount(input.diagnosticsDiscount, 'Lab tests discount')
+    let id = planCode(input.name)
+    if (d.plans.some((p) => p.id === id)) id = `${id}-${nowMs().toString(36).slice(-4)}`
+    if (input.best) d.plans.forEach((p) => (p.best = false))
+    const row: Plan = { ...input, id }
+    d.plans.push(row)
+    commit('plans')
+    logPlan(row.name, `Plan created: ₹${row.price} for ${row.months} months, ${row.discount}% off`)
     return { ...row }
   })
 
@@ -128,5 +154,8 @@ export const updatePlanConfig = (config: PlanConfig) =>
   })
 
 /** The rate a member on this plan pays in a category: the plan's own rate, capped by what operations set for that stream. */
-export const effectiveRate = (plan: Pick<Plan, 'discount'>, config: PlanConfig, area: BenefitArea) => Math.min(plan.discount, config.discount[area])
+export const planRate = (plan: Pick<Plan, 'discount' | 'pharmacyDiscount' | 'diagnosticsDiscount'>, area: BenefitArea) =>
+  area === 'pharmacy' ? (plan.pharmacyDiscount ?? plan.discount) : area === 'diagnostics' ? (plan.diagnosticsDiscount ?? plan.discount) : plan.discount
+
+export const effectiveRate = (plan: Pick<Plan, 'discount' | 'pharmacyDiscount' | 'diagnosticsDiscount'>, config: PlanConfig, area: BenefitArea) => Math.min(planRate(plan, area), config.discount[area])
 

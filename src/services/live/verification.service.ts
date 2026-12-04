@@ -52,6 +52,7 @@ interface Detail extends QueueRow {
     locality: string | null
     languages: string[]
     fees: { video: number | null; audio: number | null; clinic: number | null }
+    isApollo?: boolean
   }
   documents: { type: string; label: string; required: boolean; state: 'missing' | 'review' | 'verified' | 'rejected'; note: string | null; file: { id: number; name: string; mime: string; sizeBytes: number } | null }[]
   qualifications: { id: number; degree: string; institution: string; yearFrom: number; yearTo: number | null; state: 'pending' | 'verified' | 'rejected'; note: string | null }[]
@@ -85,6 +86,8 @@ function toApplication(r: QueueRow, d?: Detail): DoctorApplication {
   return {
     id: String(r.id),
     doctorCode: r.doctorCode,
+    doctorUserId: String(r.doctorUserId),
+    isApollo: Boolean(d?.doctor.isApollo),
     name: r.name,
     gender: (g ? g.charAt(0).toUpperCase() + g.slice(1) : '') as Gender,
     specialty: r.specialty ?? '',

@@ -1,6 +1,6 @@
 'use client'
 import { useState } from 'react'
-import { Crown, History, Pencil, RotateCcw, Save, Stethoscope, Pill, FlaskConical } from 'lucide-react'
+import { Crown, History, Pencil, Plus, RotateCcw, Save, Stethoscope, Pill, FlaskConical } from 'lucide-react'
 import { EmptyState, ErrorState, PageHeader, Panel, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
@@ -9,7 +9,7 @@ import { useResource } from '@/hooks/useResource'
 import { count, dateTime, rupee } from '@/lib/format'
 import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
-import { effectiveRate, getPlans, updatePlan, updatePlanConfig, type PlanInput } from '@/services/membership.service'
+import { MAX_DISCOUNT, createPlan, effectiveRate, getPlans, planRate, updatePlan, updatePlanConfig, type PlanInput } from '@/services/membership.service'
 import { openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { BenefitArea, Plan, PlanConfig } from '@/types'
@@ -26,20 +26,37 @@ export function PlansScreen() {
   if (error) return <Panel><ErrorState message={error} onRetry={reload} /></Panel>
   if (!data) return <div aria-busy><Skeleton className="mb-4 h-10 w-72" /><div className="grid grid-cols-1 gap-3 lg:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-60 rounded-card" />)}</div></div>
 
+  const fields = [
+        { name: 'name', label: 'Plan name', required: true },
+        { name: 'months', label: 'Billing period (months)', type: 'number', required: true, min: 1, max: 36 },
+        { name: 'price', label: 'Price (₹)', type: 'number', required: true, min: 1, max: 100000 },
+        { name: 'discount', label: 'Consultation discount (%)', type: 'number', required: true, min: 0, max: MAX_DISCOUNT, hint: '100% makes video, audio and in-person consultations free' },
+        { name: 'pharmacyDiscount', label: 'Pharmacy discount (%)', type: 'number', required: true, min: 0, max: MAX_DISCOUNT, hint: 'Off medicine orders (delivery fee still applies)' },
+        { name: 'diagnosticsDiscount', label: 'Lab tests discount (%)', type: 'number', required: true, min: 0, max: MAX_DISCOUNT, hint: 'Off lab tests (home collection fee still applies)' },
+        { name: 'tag', label: 'Card tag', placeholder: 'Best value' },
+        { name: 'best', label: 'Highlight as best value', type: 'switch' },
+        { name: 'active', label: 'On sale in the app', type: 'switch', full: true },
+      ] as const
+
+  const create = () =>
+    openForm<PlanInput>({
+      title: 'New subscription plan',
+      description: 'Patients can buy it in the app as soon as it is on sale. Each discount is limited by that category’s maximum under “Discount by category”.',
+      fields: [...fields],
+      initial: { name: '', months: 12, price: 0, discount: 10, pharmacyDiscount: 10, diagnosticsDiscount: 10, tag: '', best: false, active: true },
+      submitLabel: 'Create plan',
+      onSubmit: async (v) => {
+        await act(() => createPlan({ ...v, tag: v.tag || undefined }), `${v.name} plan created`)
+        reload()
+      },
+    })
+
   const edit = (p: Plan) =>
     openForm<PlanInput>({
       title: `Edit ${p.name} plan`,
       description: 'Applies to new purchases and renewals. Existing subscribers keep their current period.',
-      fields: [
-        { name: 'name', label: 'Plan name', required: true },
-        { name: 'months', label: 'Billing period (months)', type: 'number', required: true, min: 1, max: 36 },
-        { name: 'price', label: 'Price (₹)', type: 'number', required: true, min: 1, max: 100000 },
-        { name: 'discount', label: 'Discount (%)', type: 'number', required: true, min: 0, max: 60 },
-        { name: 'tag', label: 'Card tag', placeholder: 'Best value' },
-        { name: 'best', label: 'Highlight as best value', type: 'switch' },
-        { name: 'active', label: 'On sale in the app', type: 'switch', full: true },
-      ],
-      initial: { ...p, tag: p.tag ?? '' },
+      fields: [...fields],
+      initial: { ...p, pharmacyDiscount: planRate(p, 'pharmacy'), diagnosticsDiscount: planRate(p, 'diagnostics'), tag: p.tag ?? '' },
       submitLabel: 'Save plan',
       onSubmit: async (v) => {
         await act(() => updatePlan(p.id, { ...v, tag: v.tag || undefined }), `${v.name} plan saved`)
@@ -49,7 +66,11 @@ export function PlansScreen() {
 
   return (
     <>
-      <PageHeader title="Subscription plans" description="Pricing and discounts for KDC+ Plus. The patient app reflects whatever is set here." />
+      <PageHeader
+        title="Subscription plans"
+        description="Pricing and discounts for KDC+ Plus. The patient app reflects whatever is set here."
+        actions={can('membership.edit') ? <Button onClick={create}><Plus />New plan</Button> : undefined}
+      />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         {data.plans.map((p) => (
           <article key={p.id} data-plan={p.id} className={cn('rounded-card bg-white p-5 shadow-tile', p.best && 'ring-2 ring-gold-400')}>
@@ -65,9 +86,20 @@ export function PlansScreen() {
             </div>
             <p className="tnum mt-4 font-display text-title-xl text-ink-900" data-testid="plan-price">{rupee(p.price)}</p>
             <p className="tnum text-caption text-ink-500">{rupee(Math.round(p.price / p.months))} per month, billed every {p.months} months</p>
-            <div className="mt-4 flex items-center justify-between rounded-tile bg-gold-50 px-3.5 py-2.5">
-              <span className="text-body-sm text-ink-600">Subscriber discount</span>
-              <span className="tnum font-display text-title-md text-gold-700" data-testid="plan-discount">{p.discount}%</span>
+            <div className="mt-4 divide-y divide-gold-100 rounded-tile bg-gold-50 px-3.5">
+              {AREAS.map(({ area, label, icon: Icon }) => {
+                const pct = planRate(p, area)
+                const capped = effectiveRate(p, data.config, area)
+                return (
+                  <div key={area} className="flex items-center justify-between gap-2 py-2">
+                    <span className="flex items-center gap-1.5 text-body-sm text-ink-600"><Icon className="size-3.5 text-gold-600" />{label}</span>
+                    <span className="text-right">
+                      <span className="tnum font-display text-title-sm text-gold-700" data-testid={area === 'consultations' ? 'plan-discount' : `plan-discount-${area}`}>{pct === 100 ? 'Free' : `${pct}%`}</span>
+                      {capped < pct ? <span className="block text-caption text-caution-700">{capped}% after category limit</span> : null}
+                    </span>
+                  </div>
+                )
+              })}
             </div>
             {can('membership.edit') ? <Button variant="secondary" className="mt-4 w-full" onClick={() => edit(p)} aria-label={`Edit ${p.name} plan`}><Pencil />Edit plan</Button> : null}
           </article>
@@ -97,28 +129,28 @@ function ConfigEditor({ config, plans, onSaved }: { config: PlanConfig; plans: P
   const dirty = JSON.stringify(draft) !== JSON.stringify(config)
 
   const setArea = (area: BenefitArea, value: number) => setDraft((d) => ({ ...d, discount: { ...d.discount, [area]: value } }))
-  const clamp = (v: string) => Math.max(0, Math.min(60, Number(v) || 0))
+  const clamp = (v: string) => Math.max(0, Math.min(MAX_DISCOUNT, Number(v) || 0))
 
   return (
     <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
-      <Panel title="Discount by category" description="planConfig: set per stream so operations can discount one harder than another">
+      <Panel title="Discount by category" description="The most any plan can take off each category (up to 100%). A plan’s own discount above this is limited to it.">
         <div className="space-y-4">
           {AREAS.map(({ area, label, detail, icon: Icon }) => (
             <div key={area}>
               <div className="flex items-center justify-between gap-3">
                 <label htmlFor={`rate-${area}`} className="flex min-w-0 items-center gap-2 font-medium text-ink-800"><Icon className="size-4 shrink-0 text-gold-600" />{label}</label>
                 <div className="flex items-center gap-1.5">
-                  <Input id={`rate-${area}`} aria-label={`${label} discount percent`} type="number" min={0} max={60} value={draft.discount[area]} onChange={(e) => setArea(area, clamp(e.target.value))} className="tnum h-8 w-16 text-right" />
+                  <Input id={`rate-${area}`} aria-label={`${label} discount percent`} type="number" min={0} max={MAX_DISCOUNT} value={draft.discount[area]} onChange={(e) => setArea(area, clamp(e.target.value))} className="tnum h-8 w-16 text-right" />
                   <span className="text-ink-400">%</span>
                 </div>
               </div>
               <p className="text-caption text-ink-400">{detail}</p>
-              <input type="range" min={0} max={60} value={draft.discount[area]} onChange={(e) => setArea(area, clamp(e.target.value))} aria-label={`${label} discount slider`} className="kdc-range mt-1.5 w-full" style={{ ["--fill" as string]: `${(draft.discount[area] / 60) * 100}%` }} />
+              <input type="range" min={0} max={MAX_DISCOUNT} value={draft.discount[area]} onChange={(e) => setArea(area, clamp(e.target.value))} aria-label={`${label} discount slider`} className="kdc-range mt-1.5 w-full" style={{ ["--fill" as string]: `${(draft.discount[area] / MAX_DISCOUNT) * 100}%` }} />
             </div>
           ))}
           <div>
             <Label htmlFor="headline">Headline discount (%)</Label>
-            <Input id="headline" type="number" min={0} max={60} value={draft.headlineDiscount} onChange={(e) => setDraft((d) => ({ ...d, headlineDiscount: clamp(e.target.value) }))} className="tnum w-32" />
+            <Input id="headline" type="number" min={0} max={MAX_DISCOUNT} value={draft.headlineDiscount} onChange={(e) => setDraft((d) => ({ ...d, headlineDiscount: clamp(e.target.value) }))} className="tnum w-32" />
             <p className="mt-1 text-caption text-ink-400">Shown wherever the subscriber rate is explained.</p>
           </div>
         </div>

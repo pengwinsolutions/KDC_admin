@@ -18,6 +18,7 @@ import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { ApplicationDocument, DoctorApplication } from '@/types'
 import { DecisionDialog } from './DecisionDialog'
+import { ApolloToggle } from '../doctors/ApolloToggle'
 
 const REJECT_REASONS = ['Document is blurred', 'Expired — upload current copy', 'Name does not match registration', 'Wrong document uploaded'].map((value) => ({ value, label: value }))
 
@@ -226,6 +227,11 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
               </>
             ) : <p className="flex items-center gap-2 text-body-sm text-vital-700"><CheckCircle2 className="size-4" />All required checks have passed.</p>}
           </Panel>
+          {app.doctorUserId ? (
+            <Panel title="Hospital network">
+              <ApolloToggle userId={app.doctorUserId} value={Boolean(app.isApollo)} onChanged={reload} />
+            </Panel>
+          ) : null}
           <Panel title="Applicant">
             <KV className="sm:grid-cols-1" items={[['Qualification', app.qualification], ['Experience', `${app.experience} years`], ['Practice', `${app.hospital}, ${app.locality}`], ['Mobile', app.mobile], ['Email', app.email], ['Languages', app.languages.join(', ')], ['Proposed fees', `Video ${rupee(app.fees.video)} · Audio ${rupee(app.fees.audio)} · In-person ${rupee(app.fees.clinic)}`], ['Reviewer', app.reviewer ?? 'Unassigned'], ['Review due', dateTime(app.slaDueAt)]]} />
           </Panel>

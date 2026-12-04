@@ -78,6 +78,7 @@ function fromDoctor(d: Doctor): DoctorRow {
     fees,
     modes,
     commission: override !== null ? { override, effective: override, source: 'override' } : { override: null, effective: DEFAULT_COMMISSION, source: 'default' },
+    isApollo: Boolean(d.isApollo),
     rating: d.rating,
     reviews: d.reviews,
     consults: d.consults,
@@ -517,6 +518,7 @@ export type DoctorUpdate = {
   mobile?: string
   commissionPct?: number | null
   fees?: Partial<Record<ConsultMode, number | null>>
+  isApollo?: boolean
 }
 
 /** PATCH /admin/doctors/:id */
@@ -531,6 +533,7 @@ export const updateDoctor = (id: string, input: DoctorUpdate) =>
     if (input.mobile !== undefined) row.mobile = input.mobile
     if (input.specialty) row.specialty = input.specialty
     if (input.commissionPct !== undefined) row.commissionPct = input.commissionPct ?? DEFAULT_COMMISSION
+    if (input.isApollo !== undefined) row.isApollo = input.isApollo
     for (const m of MODES) if (input.fees?.[m] !== undefined && input.fees[m] !== null) row.fees[m] = input.fees[m]!
     commit('doctors')
     audit('Updated doctor profile', id)
