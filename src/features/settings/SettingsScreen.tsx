@@ -1,6 +1,6 @@
 'use client'
 import { LIVE } from '@/lib/api/config'
-import { Bell, Building2, ChevronRight, CreditCard, Database, FlaskConical, FlaskRound, HardDrive, Landmark, Mail, MapPin, MessageSquare, Pencil, RotateCcw, ScrollText, ShieldCheck, Smartphone, Stethoscope, ToggleRight, Video, Wallet, type LucideIcon } from 'lucide-react'
+import { BadgeCheck, Bell, Building2, CalendarClock, KeyRound, Pill, ChevronRight, CreditCard, Database, FlaskConical, FlaskRound, HardDrive, Landmark, Mail, MapPin, MessageSquare, Pencil, RotateCcw, ScrollText, ShieldCheck, Smartphone, Stethoscope, ToggleRight, Video, Wallet, type LucideIcon } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { DataTable, type Column, type FilterDef } from '@/components/data/data-table'
 import { ErrorState, KV, PageHeader, Panel, StatTile, StatusBadge } from '@/components/data/primitives'
@@ -36,9 +36,79 @@ interface Section {
   icon: typeof Bell
   fields: FormField[]
   rows: (s: SystemSettings) => [string, React.ReactNode][]
+  /** Who can edit it; settings.edit unless said. */
+  permission?: 'settings.approve'
 }
 
 const onOff = (v: boolean) => (v ? 'On' : 'Off')
+/** A card's summary straight from its fields: each label with the value as the form shows it. */
+const rowsFrom = (fields: FormField[]) => (s: SystemSettings): [string, React.ReactNode][] =>
+  fields.map((f) => {
+    const v = (s as unknown as Record<string, unknown>)[f.name]
+    return [f.label, f.type === 'switch' ? onOff(Boolean(v)) : f.type === 'select' ? (f.options?.find((o) => o.value === String(v))?.label ?? String(v)) : v === '' || v == null ? '—' : String(v)]
+  })
+const int = (name: string, label: string, min: number, max?: number, hint?: string): FormField => ({ name, label, type: 'number', required: true, min, max, hint })
+const sw = (name: string, label: string): FormField => ({ name, label, type: 'switch', full: true })
+const SEMVER = (v: unknown) => (/^\d+\.\d+\.\d+$/.test(String(v).trim()) ? undefined : 'Enter a version like 1.0.0.')
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((label, i) => ({ value: String(i), label }))
+
+const ORG_EXTRA: FormField[] = [
+  { name: 'appName', label: 'App name', required: true },
+  { name: 'websiteUrl', label: 'Website', required: true, placeholder: 'https://kdcplus.com', validate: (v) => (/^https?:\/\/\S+$/.test(String(v).trim()) ? undefined : 'Enter an address starting with https://.') },
+  { name: 'logoUrl', label: 'Logo address (https, optional)', full: true, placeholder: 'https://cdn.kdcplus.com/logo.png', validate: (v) => (!String(v ?? '').trim() || /^https:\/\/\S+$/.test(String(v).trim()) ? undefined : 'Enter an https:// address, or leave it blank.') },
+]
+const APP_FIELDS: FormField[] = [
+  { name: 'minAppPatient', label: 'Patient app: lowest version allowed', required: true, placeholder: '1.0.0', validate: SEMVER },
+  { name: 'minAppDoctor', label: 'Doctor app: lowest version allowed', required: true, placeholder: '1.0.0', validate: SEMVER },
+  { name: 'minAppAgent', label: 'Agent app: lowest version allowed', required: true, placeholder: '1.0.0', validate: SEMVER },
+  { name: 'maintenanceMessage', label: 'Message shown during maintenance', type: 'textarea', required: true, full: true },
+]
+const SIGN_IN_FIELDS: FormField[] = [
+  int('otpLengthPatient', 'Code digits: patients', 4, 8), int('otpLengthDoctor', 'Code digits: doctors', 4, 8),
+  int('otpLengthAgent', 'Code digits: agents', 4, 8), int('otpLengthAdmin', 'Code digits: admins', 4, 8),
+  int('otpTtlSeconds', 'Code valid for (seconds)', 60, 900), int('otpMaxAttempts', 'Wrong tries per code', 3, 10),
+  int('otpResendSeconds', 'Wait before resending (seconds)', 15, 300), int('otpMaxSendsPerHour', 'Codes per number per hour', 3, 20),
+  int('passwordMinLength', 'Password: minimum length', 8, 64), int('passwordMaxFailedAttempts', 'Password: wrong tries before lock', 3, 20),
+  int('passwordLockMinutes', 'Password: lock for (minutes)', 1, 1440), int('doctorChallengeMinutes', 'Doctor sign-in: code step valid for (minutes)', 2, 60),
+  int('sessionPatientMin', 'Patients: access lasts (minutes)', 5, 1440), int('refreshPatientDays', 'Patients: stay signed in (days)', 1, 365),
+  int('sessionDoctorMin', 'Doctors: access lasts (minutes)', 5, 1440), int('refreshDoctorDays', 'Doctors: stay signed in (days)', 1, 365),
+  int('sessionAgentMin', 'Agents: access lasts (minutes)', 5, 1440), int('refreshAgentDays', 'Agents: stay signed in (days)', 1, 365),
+  int('refreshAdminDays', 'Admins: stay signed in (days)', 1, 365, 'Admins’ access time is under Security.'),
+]
+const CONSULT_FIELDS: FormField[] = [
+  int('bookingHorizonDays', 'Book up to (days ahead)', 1, 365), int('lateCancelFeePercent', 'Late cancellation fee (%)', 0, 100),
+  int('slotHoldMinutes', 'Slot held while booking (minutes)', 2, 30), int('paymentHoldMinutes', 'Wait for payment (minutes)', 5, 60, 'Medicine orders, lab bookings and subscriptions.'),
+  int('waitingRoomOpensMinutes', 'Waiting room opens (minutes before)', 0, 60), int('noShowAfterMinutes', 'No-show after (minutes)', 0, 60),
+  int('doctorLateRefundMinutes', 'Refund if the doctor hasn’t joined after (minutes)', 5, 120), int('freeFollowUpDays', 'Free follow-up within (days)', 0, 60),
+  int('recordAccessDays', 'Doctor sees records for (days after the consultation)', 1, 365), int('prescriptionValidityDays', 'Prescriptions valid for (days)', 1, 365),
+  int('doctorFeeMin', 'Doctor fee: lowest (₹)', 0), { ...int('doctorFeeMax', 'Doctor fee: highest (₹)', 0), validate: (v, all) => (Number(v) >= Number(all.doctorFeeMin) ? undefined : 'Must be at least the lowest fee.') },
+]
+const PHARMACY_LAB_FIELDS: FormField[] = [
+  int('pharmacyDeliveryFee', 'Medicine delivery fee (₹)', 0, 500), int('pharmacyFreeDeliveryAbove', 'Free delivery above (₹)', 0, 100000),
+  int('pharmacyAcceptMinutes', 'Pharmacy must accept within (minutes)', 1, 1440), int('pharmacyPackLeadMinutes', 'Packed before the delivery window (minutes)', 0, 720),
+  int('pharmacyCommission', 'Pharmacy commission (%)', 0, 100), int('diagnosticsCommission', 'Lab test commission (%)', 0, 100),
+  int('homeCollectionFee', 'Home sample collection fee (₹)', 0, 1000), int('labVisitDiscount', 'Discount for visiting the lab (₹)', 0, 5000),
+  { ...sw('pharmacyAutoRoute', 'Send medicine orders to the best pharmacy automatically'), hint: 'Off: operations assign every order.' },
+]
+const ONBOARDING_FIELDS: FormField[] = [
+  int('verificationSlaHours', 'Review doctor applications within (hours)', 1, 720),
+  sw('verifyRegistration', 'Require: medical registration'), sw('verifyQualification', 'Require: qualification'),
+  sw('verifyPhoto', 'Require: photo'), sw('verifyGovernmentId', 'Require: government ID'),
+]
+const FINANCE_EXTRA: FormField[] = [
+  int('membershipGst', 'GST on subscriptions (%)', 0, 100),
+  { name: 'payoutWeekday', label: 'Payout day', type: 'select', required: true, options: WEEKDAYS },
+  int('payoutClearanceHours', 'Hold earnings before payout (hours)', 0, 720),
+]
+const UPLOAD_FIELDS: FormField[] = [
+  int('maxFileSizeMb', 'Largest file (MB)', 1, 50),
+  sw('uploadPdf', 'Allow PDF'), sw('uploadJpeg', 'Allow JPEG'), sw('uploadPng', 'Allow PNG'), sw('uploadHeic', 'Allow HEIC (iPhone photos)'), sw('uploadWebp', 'Allow WebP'),
+]
+
+const STORAGE_OPTIONS = [
+  { value: 'storage.s3', label: 'S3-compatible storage (Cloudflare R2, Amazon S3)' },
+  { value: 'storage.local', label: 'Local disk (development only)' },
+]
 
 const SECTIONS: Section[] = [
   {
@@ -49,8 +119,9 @@ const SECTIONS: Section[] = [
       { name: 'supportPhone', label: 'Support phone', type: 'tel', required: true, placeholder: '+91 40 4000 1234', validate: (v) => (/^[+\d][\d\s-]{6,19}$/.test(String(v).trim()) ? undefined : 'Enter a phone number: digits, spaces or dashes, optionally starting with +.') },
       { name: 'gstin', label: 'GSTIN', required: true, placeholder: '36AAACK1234M1Z5', validate: (v) => (GSTIN_STRICT.test(String(v).trim().toUpperCase()) ? undefined : 'Enter a valid 15-character GSTIN, e.g. 36AAACK1234M1Z5.') },
       { name: 'timezone', label: 'Time zone', type: 'select', required: true, options: plainOpts(['Asia/Kolkata (IST)']) },
+      ...ORG_EXTRA,
     ],
-    rows: (s) => [['Legal name', s.companyName], ['GSTIN', s.gstin], ['Support email', s.supportEmail], ['Support phone', s.supportPhone], ['Time zone', s.timezone]],
+    rows: (s) => [['Legal name', s.companyName], ['GSTIN', s.gstin], ['Support email', s.supportEmail], ['Support phone', s.supportPhone], ['Time zone', s.timezone], ...rowsFrom(ORG_EXTRA)(s)],
   },
   {
     id: 'booking', title: 'Booking and fees', description: 'Applied to new bookings.', icon: Stethoscope,
@@ -72,8 +143,9 @@ const SECTIONS: Section[] = [
       { name: 'tdsThreshold', label: 'TDS threshold (₹)', type: 'number', required: true, min: 0 },
       { name: 'gstOnPlatformFee', label: 'GST on platform fee (%)', type: 'number', required: true, min: 0, max: 28 },
       { name: 'payoutCycle', label: 'Payout cycle', type: 'select', required: true, options: plainOpts(['Weekly', 'Fortnightly', 'Monthly']) },
+      ...FINANCE_EXTRA,
     ],
-    rows: (s) => [['Default commission', `${s.defaultCommission}%`], ['TDS, Section 194J', `${s.tdsRate}%`], ['TDS threshold', rupee(s.tdsThreshold)], ['GST on platform fee', `${s.gstOnPlatformFee}%`], ['Payout cycle', s.payoutCycle]],
+    rows: (s) => [['Default commission', `${s.defaultCommission}%`], ['TDS, Section 194J', `${s.tdsRate}%`], ['TDS threshold', rupee(s.tdsThreshold)], ['GST on platform fee', `${s.gstOnPlatformFee}%`], ['Payout cycle', s.payoutCycle], ...rowsFrom(FINANCE_EXTRA)(s)],
   },
   {
     id: 'security', title: 'Security', description: 'Access rules for this console.', icon: ShieldCheck,
@@ -98,6 +170,34 @@ const SECTIONS: Section[] = [
       ...(LIVE ? [] : [{ name: 'notifyWhatsapp', label: 'WhatsApp', type: 'switch' as const, full: true }]),
     ],
     rows: (s) => [['Push', onOff(s.notifyPush)], ['Email', onOff(s.notifyEmail)], ['SMS', onOff(s.notifySms)], ...(LIVE ? [] : [['WhatsApp', onOff(s.notifyWhatsapp)]] as [string, string][])],
+  },
+  {
+    id: 'consultations', title: 'Consultation rules', description: 'Booking window, holds, no-shows, follow-ups and fees doctors can set.', icon: CalendarClock,
+    fields: CONSULT_FIELDS, rows: rowsFrom(CONSULT_FIELDS),
+  },
+  {
+    id: 'pharmacy-labs', title: 'Medicines and lab tests', description: 'Delivery and collection fees, pharmacy timings and commissions.', icon: Pill,
+    fields: PHARMACY_LAB_FIELDS, rows: rowsFrom(PHARMACY_LAB_FIELDS),
+  },
+  {
+    id: 'onboarding', title: 'Doctor verification', description: 'Documents doctors must upload, and how fast applications are reviewed.', icon: BadgeCheck,
+    fields: ONBOARDING_FIELDS, rows: rowsFrom(ONBOARDING_FIELDS),
+  },
+  {
+    id: 'sign-in', title: 'Sign-in rules', description: 'Sign-in codes, passwords and how long people stay signed in. Needs settings approval rights.', icon: KeyRound,
+    fields: SIGN_IN_FIELDS, rows: rowsFrom(SIGN_IN_FIELDS), permission: 'settings.approve',
+  },
+  {
+    id: 'apps', title: 'Apps and maintenance', description: 'Lowest app versions allowed, and the maintenance message.', icon: Smartphone,
+    fields: APP_FIELDS, rows: rowsFrom(APP_FIELDS),
+  },
+  {
+    id: 'uploads', title: 'File uploads', description: 'Where new prescriptions, reports and documents are stored, and what may be uploaded. Set up the storage itself under File storage.', icon: HardDrive,
+    fields: [
+      { name: 'storageProvider', label: 'Store new uploads in', type: 'select', required: true, full: true, options: STORAGE_OPTIONS, hint: 'The choice must be switched on and verified under File storage, or uploads fail. Files already uploaded stay where they are.' },
+      ...UPLOAD_FIELDS,
+    ],
+    rows: (s) => [['New uploads go to', STORAGE_OPTIONS.find((o) => o.value === s.storageProvider)?.label ?? s.storageProvider], ...rowsFrom(UPLOAD_FIELDS)(s)],
   },
 ]
 
@@ -133,7 +233,7 @@ const INTEGRATION_CARDS: (CardDef & { category: Integration['category'] })[] = [
   { id: 'storage', category: 'storage', title: 'File storage', description: 'Local disk or S3: prescriptions, lab reports and documents.', icon: HardDrive, tint: 'from-slate-500 to-slate-700' },
 ]
 
-const CONFIG_TINTS: Record<string, string> = { general: 'from-blue-500 to-blue-600', booking: 'from-cyan-500 to-cyan-600', finance: 'from-indigo-500 to-indigo-600', security: 'from-violet-500 to-violet-600', notifications: 'from-fuchsia-500 to-fuchsia-600' }
+const CONFIG_TINTS: Record<string, string> = { general: 'from-blue-500 to-blue-600', booking: 'from-cyan-500 to-cyan-600', finance: 'from-indigo-500 to-indigo-600', security: 'from-violet-500 to-violet-600', notifications: 'from-fuchsia-500 to-fuchsia-600', uploads: 'from-slate-500 to-slate-700', consultations: 'from-teal-500 to-teal-600', 'pharmacy-labs': 'from-emerald-500 to-emerald-600', onboarding: 'from-amber-500 to-amber-600', 'sign-in': 'from-rose-500 to-rose-600', apps: 'from-sky-500 to-sky-600' }
 
 /** ?tab= links from before the cards (e.g. a "payments aren't set up" notice) open the matching card. */
 const LEGACY_TABS: Record<string, CardId> = { integrations: 'payments', features: 'features', audit: 'audit', demo: 'demo', config: '' }
@@ -273,7 +373,7 @@ export function SettingsScreen() {
             title={<span className="flex items-center gap-2.5"><IconBadge icon={current.icon} tint={current.tint} />{current.title}</span>}
             description={current.description}
             className={current.wide ? 'max-w-[960px]' : 'max-w-[720px]'}
-            footer={section && data && can('settings.edit') ? <Button onClick={() => edit(section, data)}><Pencil />Edit {section.title.toLowerCase()}</Button> : undefined}
+            footer={section && data && can(section.permission ?? 'settings.edit') ? <Button onClick={() => edit(section, data)}><Pencil />Edit {section.title.toLowerCase()}</Button> : undefined}
           >
             {section ? (
               data ? <KV items={section.rows(data)} /> : <Skeleton className="h-40" />

@@ -161,7 +161,7 @@ export interface AdminAccess {
   readOnlyReason: string | null
 }
 
-export interface SystemSettings {
+export interface SystemSettings extends ExtraSettings {
   id: string
   companyName: string
   supportEmail: string
@@ -188,6 +188,73 @@ export interface SystemSettings {
   notifySms: boolean
   notifyWhatsapp: boolean
   maintenanceMode: boolean
+  /** Where new uploads are stored (server setting uploads.storageProvider). Its credentials are under Integrations → File storage. */
+  storageProvider: 'storage.local' | 'storage.s3'
+}
+
+/** Server settings shown as they are stored (one field per server value; see EXTRA_PATHS in services/live/settings.service.ts). */
+export interface ExtraSettings {
+  appName: string
+  websiteUrl: string
+  logoUrl: string
+  maintenanceMessage: string
+  minAppPatient: string
+  minAppDoctor: string
+  minAppAgent: string
+  otpLengthPatient: number
+  otpLengthDoctor: number
+  otpLengthAgent: number
+  otpLengthAdmin: number
+  otpTtlSeconds: number
+  otpMaxAttempts: number
+  otpResendSeconds: number
+  otpMaxSendsPerHour: number
+  passwordMinLength: number
+  passwordMaxFailedAttempts: number
+  passwordLockMinutes: number
+  sessionPatientMin: number
+  sessionDoctorMin: number
+  sessionAgentMin: number
+  refreshPatientDays: number
+  refreshDoctorDays: number
+  refreshAgentDays: number
+  refreshAdminDays: number
+  doctorChallengeMinutes: number
+  lateCancelFeePercent: number
+  bookingHorizonDays: number
+  slotHoldMinutes: number
+  paymentHoldMinutes: number
+  noShowAfterMinutes: number
+  waitingRoomOpensMinutes: number
+  doctorLateRefundMinutes: number
+  freeFollowUpDays: number
+  recordAccessDays: number
+  prescriptionValidityDays: number
+  doctorFeeMin: number
+  doctorFeeMax: number
+  membershipGst: number
+  payoutWeekday: string
+  payoutClearanceHours: number
+  pharmacyDeliveryFee: number
+  pharmacyFreeDeliveryAbove: number
+  pharmacyAcceptMinutes: number
+  pharmacyPackLeadMinutes: number
+  pharmacyAutoRoute: boolean
+  pharmacyCommission: number
+  homeCollectionFee: number
+  labVisitDiscount: number
+  diagnosticsCommission: number
+  verificationSlaHours: number
+  verifyRegistration: boolean
+  verifyQualification: boolean
+  verifyPhoto: boolean
+  verifyGovernmentId: boolean
+  maxFileSizeMb: number
+  uploadJpeg: boolean
+  uploadPng: boolean
+  uploadHeic: boolean
+  uploadWebp: boolean
+  uploadPdf: boolean
 }
 
 export interface AuditEntry {

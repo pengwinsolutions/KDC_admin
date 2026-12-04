@@ -133,7 +133,18 @@ export function generateAdminUsers(): AdminUser[] {
 export const DEFAULT_SETTINGS: SystemSettings = {
   id: 'settings', companyName: 'KDC+ Healthcare Pvt. Ltd.', supportEmail: 'support@kdcplus.in', supportPhone: '+91 40 4000 1234', gstin: '36AAACK1234M1Z5', timezone: 'Asia/Kolkata (IST)',
   platformFee: 49, cancellationHours: 2, videoMinutes: 15, audioMinutes: 12, clinicMinutes: 20, defaultCommission: 12, tdsRate: 10, tdsThreshold: 50000, payoutCycle: 'Weekly', gstOnPlatformFee: 18, memberFreeConsultations: true,
-  sessionTimeoutMin: 30, enforce2fa: true, ipAllowlist: '', notifyPush: true, notifyEmail: true, notifySms: true, notifyWhatsapp: false, maintenanceMode: false,
+  sessionTimeoutMin: 30, enforce2fa: true, ipAllowlist: '', notifyPush: true, notifyEmail: true, notifySms: true, notifyWhatsapp: false, maintenanceMode: false, storageProvider: 'storage.local',
+  appName: 'KDC+', websiteUrl: 'https://kdcplus.com', logoUrl: '', maintenanceMessage: 'KDC+ is undergoing scheduled maintenance. Please try again shortly.',
+  minAppPatient: '1.0.0', minAppDoctor: '1.0.0', minAppAgent: '1.0.0',
+  otpLengthPatient: 6, otpLengthDoctor: 6, otpLengthAgent: 4, otpLengthAdmin: 6, otpTtlSeconds: 300, otpMaxAttempts: 5, otpResendSeconds: 30, otpMaxSendsPerHour: 5,
+  passwordMinLength: 8, passwordMaxFailedAttempts: 5, passwordLockMinutes: 15,
+  sessionPatientMin: 60, sessionDoctorMin: 60, sessionAgentMin: 60, refreshPatientDays: 30, refreshDoctorDays: 30, refreshAgentDays: 30, refreshAdminDays: 1, doctorChallengeMinutes: 10,
+  lateCancelFeePercent: 50, bookingHorizonDays: 60, slotHoldMinutes: 10, paymentHoldMinutes: 15, noShowAfterMinutes: 10, waitingRoomOpensMinutes: 10, doctorLateRefundMinutes: 15,
+  freeFollowUpDays: 7, recordAccessDays: 90, prescriptionValidityDays: 30, doctorFeeMin: 100, doctorFeeMax: 10000, membershipGst: 18, payoutWeekday: '3', payoutClearanceHours: 48,
+  pharmacyDeliveryFee: 39, pharmacyFreeDeliveryAbove: 300, pharmacyAcceptMinutes: 15, pharmacyPackLeadMinutes: 60, pharmacyAutoRoute: true, pharmacyCommission: 8,
+  homeCollectionFee: 0, labVisitDiscount: 50, diagnosticsCommission: 15,
+  verificationSlaHours: 48, verifyRegistration: true, verifyQualification: true, verifyPhoto: true, verifyGovernmentId: true,
+  maxFileSizeMb: 10, uploadJpeg: true, uploadPng: true, uploadHeic: true, uploadWebp: false, uploadPdf: true,
 }
 
 export function generateAudit(): AuditEntry[] {
