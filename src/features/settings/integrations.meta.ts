@@ -111,7 +111,7 @@ export const PROVIDERS: Record<string, ProviderMeta> = {
         file: { accept: 'application/json,.json', label: 'Upload JSON file' },
       },
     ],
-    testTo: { label: 'Device token (optional)', placeholder: 'FCM registration token of a test phone', hint: 'Leave blank to check only the service account. With a token, a test push is sent to that phone.' },
+    testTo: { label: 'Send a test notification to (optional)', placeholder: '98765 43210', hint: 'A mobile number signed in to any KDC+ app (patient, doctor or agent) with notifications allowed: every such phone gets a test notification. Leave blank to check only the service account. A device token also works.' },
   },
   'sms.msg91': {
     title: 'MSG91',
@@ -130,7 +130,7 @@ export const PROVIDERS: Record<string, ProviderMeta> = {
       { name: 'baseUrl', label: 'API address', kind: 'url', placeholder: 'https://control.msg91.com', advanced: true },
     ],
     secrets: [{ name: 'authKey', label: 'Auth key' }],
-    testTo: { label: 'Mobile number', placeholder: '98765 43210', hint: 'A real SMS is sent to this number.' },
+    testTo: { label: 'Send a test SMS to', placeholder: '98765 43210', hint: 'A real SMS with a sample sign-in code is sent to this number through your MSG91 template, exactly as patients and doctors get it.' },
   },
   'email.smtp': {
     title: 'SMTP email',

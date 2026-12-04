@@ -325,6 +325,8 @@ function TestDialog({ item, onClose }: { item: Integration; onClose: () => void 
   const [to, setTo] = React.useState('')
   const [running, setRunning] = React.useState(false)
   const [result, setResult] = React.useState<IntegrationTestResult | null>(null)
+  /* SMS can only be tested by sending one: wait for a 10-digit number. */
+  const needsNumber = item.key === 'sms.msg91' && to.replace(/\D/g, '').length < 10
 
   const run = async () => {
     setRunning(true)
@@ -345,7 +347,7 @@ function TestDialog({ item, onClose }: { item: Integration; onClose: () => void 
         <DialogBody className="space-y-4">
           {meta?.testTo ? (
             <Field label={meta.testTo.label} hint={meta.testTo.hint}>
-              <Input value={to} onChange={(e) => setTo(e.target.value)} placeholder={meta.testTo.placeholder} autoComplete="off" spellCheck={false} />
+              <Input value={to} onChange={(e) => setTo(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !running && !needsNumber) void run() }} placeholder={meta.testTo.placeholder} autoComplete="off" spellCheck={false} inputMode={item.key === 'email.smtp' ? 'email' : 'text'} />
             </Field>
           ) : null}
           {item.note ? <p className="text-caption text-ink-400">{item.note}</p> : null}
@@ -353,7 +355,7 @@ function TestDialog({ item, onClose }: { item: Integration; onClose: () => void 
         </DialogBody>
         <DialogFooter>
           <Button variant="secondary" onClick={onClose}>{result ? 'Done' : 'Cancel'}</Button>
-          <Button onClick={() => void run()} disabled={running}><FlaskConical />{running ? 'Testing…' : result ? 'Test again' : 'Run test'}</Button>
+          <Button onClick={() => void run()} disabled={running || needsNumber}><FlaskConical />{running ? 'Testing…' : result ? 'Test again' : item.key === 'sms.msg91' ? 'Send test SMS' : to.trim() ? 'Run test and send' : 'Run test'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
