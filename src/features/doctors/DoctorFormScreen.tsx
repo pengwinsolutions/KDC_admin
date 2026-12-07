@@ -3,18 +3,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { ArrowLeft, Info, Lock, Save, Send, Smartphone } from 'lucide-react'
+import { ArrowLeft, Info, Lock, Plus, Save, Send, Smartphone, Trash2 } from 'lucide-react'
 import { ErrorState, PageHeader, Panel } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Input, Label, Textarea } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Select } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useResource } from '@/hooks/useResource'
 import { LIVE } from '@/lib/api/config'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { date } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { getDoctor, listSpecialtyOptions, updateDoctor, type DoctorUpdate } from '@/services/doctors.service'
+import { getDoctor, listSpecialtyOptions, replaceDoctorQualifications, updateDoctor, type DoctorUpdate, type QualificationInput } from '@/services/doctors.service'
 import { CITIES, SPECIALTIES } from '@/services/reference.service'
 import { inviteDoctor, listCouncilOptions } from '@/services/verification.service'
 import { can } from '@/store/session.store'
@@ -25,6 +27,8 @@ import { MODE_LABEL } from './shared'
 const MODES: ConsultMode[] = ['video', 'clinic']
 const digits = (s: string) => s.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const LANGUAGES = ['English', 'Hindi', 'Telugu', 'Tamil', 'Kannada', 'Marathi', 'Malayalam']
+const GENDERS = [{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }, { value: 'other', label: 'Other' }]
 const REG_NO = /^[A-Za-z]{2,6}\/[A-Za-z]{2,6}\/\d{3,8}$|^[A-Za-z0-9/-]{5,20}$/
 
 type Errors = Record<string, string | undefined>
@@ -85,6 +89,21 @@ function SaveBar({ dirty, busy, label, onCancel, disabled }: { dirty: boolean; b
 // ---------------------------------------------------------------- edit
 
 interface EditValues {
+  name: string
+  gender: string
+  regNo: string
+  council: string
+  qualification: string
+  experience: string
+  subSpecialty: string
+  languages: string
+  clinicName: string
+  clinicAddress: string
+  pincode: string
+  clinicPhone: string
+  modeVideo: string
+  modeClinic: string
+  freeFollowUp: string
   title: string
   specialty: string
   hospital: string
@@ -99,7 +118,23 @@ interface EditValues {
   clinic: string
 }
 
+const on = (b: boolean) => (b ? '1' : '')
 const fromDoctor = (d: DoctorDetail): EditValues => ({
+  name: d.name,
+  gender: d.gender.toLowerCase(),
+  regNo: d.regNo,
+  council: d.council,
+  qualification: d.qualification,
+  experience: d.experience === null ? '' : String(d.experience),
+  subSpecialty: d.subSpecialty ?? '',
+  languages: d.languages.join('|'),
+  clinicName: d.clinic.name ?? '',
+  clinicAddress: d.clinic.address ?? '',
+  pincode: d.clinic.pincode ?? '',
+  clinicPhone: d.clinic.phone ?? '',
+  modeVideo: on(d.modes.video),
+  modeClinic: on(d.modes.clinic),
+  freeFollowUp: on(d.freeFollowUp),
   title: d.title ?? '',
   specialty: d.specialty,
   hospital: d.hospital,
@@ -119,6 +154,7 @@ function EditForm({ d }: { d: DoctorDetail }) {
   const readOnly = !can('doctors.edit')
   const canCommission = can('commissions.edit')
   const specialties = useResource(listSpecialtyOptions, 'specialties')
+  const councils = useResource(listCouncilOptions, 'councils')
   const initial = useMemo(() => fromDoctor(d), [d])
   const [v, setV] = useState<EditValues>(initial)
   const [errors, setErrors] = useState<Errors>({})
@@ -135,8 +171,23 @@ function EditForm({ d }: { d: DoctorDetail }) {
     setGeneral(null)
   }
 
+  const offers = (m: ConsultMode) => (m === 'video' ? v.modeVideo : m === 'clinic' ? v.modeClinic : on(d.modes[m])) === '1'
+  const langs = v.languages ? v.languages.split('|') : []
+
   function validate(): Errors {
     const e: Errors = {}
+    if (v.name.trim().length < 3 || v.name.length > 120) e.name = '3 to 120 characters.'
+    if (v.regNo.trim() && !REG_NO.test(v.regNo.trim())) e.regNo = 'As printed on the certificate, e.g. TSMC/FMR/12345.'
+    if (v.qualification.trim() && v.qualification.trim().length < 2) e.qualification = 'At least 2 characters.'
+    if (v.experience.trim() && !(/^\d{1,2}$/.test(v.experience.trim()) && Number(v.experience) <= 70)) e.experience = 'Whole years, 0 to 70.'
+    if (v.subSpecialty.trim() && v.subSpecialty.trim().length < 2) e.subSpecialty = 'At least 2 characters, or leave empty.'
+    if (!langs.length) e.languages = 'Select at least one language.'
+    if (v.clinicName.trim() && v.clinicName.trim().length < 2) e.clinicName = 'At least 2 characters, or leave empty.'
+    if (v.clinicAddress.trim() && v.clinicAddress.trim().length < 5) e.clinicAddress = 'At least 5 characters, or leave empty.'
+    if (v.modeClinic && (!v.clinicAddress.trim() || !v.city)) e.clinicAddress = 'Clinic visits need the clinic address and city.'
+    if (v.pincode.trim() && !/^[1-9]\d{5}$/.test(v.pincode.trim())) e.pincode = 'A 6-digit PIN code.'
+    if (v.clinicPhone.trim() && digits(v.clinicPhone).length !== 10) e.clinicPhone = 'A 10-digit number (landline with STD code).'
+    if (d.verifiedAt && d.status !== 'inactive' && !v.modeVideo && !v.modeClinic && !d.modes.audio) e.modeVideo = 'A verified doctor must offer at least one consultation type.'
     if (v.title && (v.title.trim().length < 2 || v.title.length > 80)) e.title = '2 to 80 characters, or leave empty.'
     if (v.hospital && v.hospital.trim().length < 2) e.hospital = 'At least 2 characters, or leave empty.'
     if (v.locality && v.locality.trim().length < 2) e.locality = 'At least 2 characters, or leave empty.'
@@ -144,7 +195,7 @@ function EditForm({ d }: { d: DoctorDetail }) {
     if (!/^[6-9]\d{9}$/.test(digits(v.mobile))) e.mobile = 'A 10-digit Indian mobile number.'
     if (v.email.trim() && !EMAIL.test(v.email.trim())) e.email = 'Enter a valid email, or leave it empty.'
     if (v.commission.trim() && !(/^\d+(\.\d{1,2})?$/.test(v.commission.trim()) && Number(v.commission) <= 100)) e.commission = 'A number from 0 to 100, up to 2 decimals, or empty for the default.'
-    for (const m of MODES) if (d.modes[m] && !(/^\d+(\.\d{1,2})?$/.test(v[m].trim()) && Number(v[m]) > 0)) e[m] = 'Enter the fee in rupees.'
+    for (const m of MODES) if (offers(m) && !(/^\d+(\.\d{1,2})?$/.test(v[m].trim()) && Number(v[m]) > 0)) e[m] = 'Enter the fee in rupees.'
     return e
   }
 
@@ -160,6 +211,23 @@ function EditForm({ d }: { d: DoctorDetail }) {
     }
     const input: DoctorUpdate = {}
     const has = (k: keyof EditValues) => changed.includes(k)
+    if (has('name')) input.name = v.name.trim()
+    if (has('gender') && v.gender) input.gender = v.gender as DoctorUpdate['gender']
+    if (has('regNo') && v.regNo.trim()) input.regNo = v.regNo.trim().toUpperCase()
+    if (has('council') && v.council) input.council = v.council
+    if (has('qualification') && v.qualification.trim()) input.qualification = v.qualification.trim()
+    if (has('experience') && v.experience.trim()) input.experienceYears = Number(v.experience)
+    if (has('subSpecialty')) input.subSpecialty = v.subSpecialty.trim() || null
+    if (has('languages')) input.languages = langs
+    if (has('clinicName')) input.clinicName = v.clinicName.trim() || null
+    if (has('clinicAddress')) input.clinicAddress = v.clinicAddress.trim() || null
+    if (has('pincode')) input.pincode = v.pincode.trim() || null
+    if (has('clinicPhone')) input.clinicPhone = digits(v.clinicPhone) || null
+    if (has('freeFollowUp')) input.freeFollowUp = v.freeFollowUp === '1'
+    const modes: DoctorUpdate['modes'] = {}
+    if (has('modeVideo')) modes.video = v.modeVideo === '1'
+    if (has('modeClinic')) modes.clinic = v.modeClinic === '1'
+    if (Object.keys(modes).length) input.modes = modes
     if (has('title')) input.title = v.title.trim() || null
     if (has('specialty')) input.specialty = v.specialty
     if (has('hospital')) input.hospital = v.hospital.trim() || null
@@ -169,7 +237,7 @@ function EditForm({ d }: { d: DoctorDetail }) {
     if (has('mobile')) input.mobile = digits(v.mobile)
     if (has('email')) input.email = v.email.trim() || null
     if (has('commission') && canCommission) input.commissionPct = v.commission.trim() ? Number(v.commission) : null
-    const fees = Object.fromEntries(MODES.filter((m) => has(m) && d.modes[m]).map((m) => [m, Number(v[m])]))
+    const fees = Object.fromEntries(MODES.filter((m) => offers(m) && (has(m) || (m === 'video' ? has('modeVideo') : has('modeClinic')))).map((m) => [m, Number(v[m])]))
     if (Object.keys(fees).length) input.fees = fees
     setBusy(true)
     try {
@@ -178,7 +246,7 @@ function EditForm({ d }: { d: DoctorDetail }) {
       toast.success(`${r.name} updated`)
       router.push(back)
     } catch (e) {
-      const fields = serverErrors(e, { primarySpecialtyId: 'specialty', commissionPct: 'commission' })
+      const fields = serverErrors(e, { primarySpecialtyId: 'specialty', commissionPct: 'commission', councilId: 'council', experienceYears: 'experience', modes: 'modeVideo' })
       setErrors(fields)
       setGeneral(Object.keys(fields).length ? 'The server found problems: see the highlighted fields.' : errorText(e))
       toast.error(errorText(e))
@@ -199,6 +267,17 @@ function EditForm({ d }: { d: DoctorDetail }) {
   const specialtyNames = specialties.data?.map((s) => s.name) ?? SPECIALTIES.map((s) => s.name)
   const specialtyOptions = (v.specialty && !specialtyNames.includes(v.specialty) ? [v.specialty, ...specialtyNames] : specialtyNames).map((s) => ({ value: s, label: s }))
   const cities: string[] = CITIES.map((c) => c.city)
+  const councilNames = councils.data ?? []
+  const councilOptions = [...(v.council && !councilNames.includes(v.council) ? [v.council] : []), ...councilNames].map((c) => ({ value: c, label: c }))
+  const toggle = (k: 'modeVideo' | 'modeClinic' | 'freeFollowUp', label: string, hint: string) => (
+    <label className="flex items-start justify-between gap-3 rounded-chip border border-ink-100 px-3 py-2.5">
+      <span>
+        <span className="block text-body-sm font-medium text-ink-800">{label}</span>
+        <span className="block text-caption text-ink-400">{hint}</span>
+      </span>
+      <Switch checked={v[k] === '1'} onCheckedChange={(x) => { set(k, on(x)); if (k !== 'freeFollowUp') setErrors((er) => ({ ...er, modeVideo: undefined })) }} disabled={readOnly || busy} aria-label={label} />
+    </label>
+  )
   const cityOptions = [{ value: '', label: 'Not set' }, ...(v.city && !cities.includes(v.city) ? [v.city, ...cities] : cities).map((c) => ({ value: c, label: c }))]
 
   return (
@@ -213,16 +292,46 @@ function EditForm({ d }: { d: DoctorDetail }) {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
+          <Panel title="Identity and registration" description="Verified at approval. Correct these only with evidence; the old values are kept in the audit log.">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {text('name', 'Full name', { required: true, maxLength: 120, placeholder: 'Dr. Ananya Rao' })}
+              <Field id="doctor-gender" label="Gender" error={errors.gender}>
+                <Select id="doctor-gender" value={v.gender} onValueChange={(x) => set('gender', x)} options={GENDERS} ariaLabel="Gender" placeholder="Not given" disabled={readOnly || busy} />
+              </Field>
+              {text('regNo', 'Registration number', { maxLength: 30, placeholder: 'TSMC/FMR/12345', className: 'uppercase' })}
+              <Field id="doctor-council" label="Medical council" error={errors.council}>
+                <Select id="doctor-council" value={v.council} onValueChange={(x) => set('council', x)} options={councilOptions} ariaLabel="Medical council" placeholder="Not set" disabled={readOnly || busy || !councilOptions.length} invalid={Boolean(errors.council)} />
+              </Field>
+              {text('qualification', 'Qualification summary', { maxLength: 160, placeholder: 'MBBS, MD (General Medicine)' })}
+              {text('experience', 'Experience (years)', { inputMode: 'numeric', maxLength: 2, className: 'tnum' })}
+            </div>
+          </Panel>
+
           <Panel title="Practice" description="Shown to patients in the directory.">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {text('title', 'Title', { maxLength: 80, placeholder: 'e.g. Senior Consultant' })}
               <Field id="doctor-specialty" label="Primary specialty" error={errors.specialty} hint="Verified at approval; change only with a reason on record.">
                 <Select id="doctor-specialty" value={v.specialty} onValueChange={(x) => set('specialty', x)} options={specialtyOptions} ariaLabel="Primary specialty" disabled={readOnly || busy} invalid={Boolean(errors.specialty)} />
               </Field>
+              {text('subSpecialty', 'Sub-specialty', { maxLength: 80, placeholder: 'Optional' })}
               {text('hospital', 'Hospital', { maxLength: 160 })}
               {text('locality', 'Locality', { maxLength: 120 })}
               <Field id="doctor-city" label="City" error={errors.city}>
                 <Select id="doctor-city" value={v.city} onValueChange={(x) => set('city', x)} options={cityOptions} ariaLabel="City" placeholder="Not set" disabled={readOnly || busy} />
+              </Field>
+              <Field id="doctor-languages" label="Languages spoken" error={errors.languages} span required>
+                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-2" role="group" aria-label="Languages spoken">
+                  {LANGUAGES.map((l) => (
+                    <label key={l} className="inline-flex items-center gap-2 text-body-sm text-ink-700">
+                      <Checkbox
+                        checked={langs.includes(l)}
+                        onCheckedChange={(x) => set('languages', (x ? [...langs, l] : langs.filter((y) => y !== l)).sort((a, b) => LANGUAGES.indexOf(a) - LANGUAGES.indexOf(b)).join('|'))}
+                        disabled={readOnly || busy}
+                      />
+                      {l}
+                    </label>
+                  ))}
+                </div>
               </Field>
               <Field id="doctor-about" label="About" error={errors.about} hint={`${600 - v.about.length} characters left`} span>
                 <Textarea id="doctor-about" value={v.about} onChange={(e) => set('about', e.target.value)} rows={4} maxLength={700} disabled={readOnly || busy} aria-invalid={Boolean(errors.about)} />
@@ -230,13 +339,31 @@ function EditForm({ d }: { d: DoctorDetail }) {
             </div>
           </Panel>
 
+          <Panel title="Clinic" description="Needed for in-person visits. Shown to patients with the booking.">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {text('clinicName', 'Clinic name', { maxLength: 160, placeholder: 'Optional' })}
+              {text('clinicPhone', 'Clinic phone', { type: 'tel', inputMode: 'tel', maxLength: 16, className: 'tnum', placeholder: 'Optional' })}
+              {text('clinicAddress', 'Clinic address', { maxLength: 255, span: true })}
+              {text('pincode', 'PIN code', { inputMode: 'numeric', maxLength: 6, className: 'tnum' })}
+            </div>
+          </Panel>
+
+          <Panel title="Consultation types" description="What patients can book. Switching a type on needs its fee below.">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {toggle('modeVideo', 'Video consultations', 'Online, from the app')}
+              {toggle('modeClinic', 'Clinic visits', 'In person at the clinic address')}
+              <div className="sm:col-span-2">{toggle('freeFollowUp', 'Free follow-up', 'Patients get one free follow-up after a consultation')}</div>
+              {errors.modeVideo ? <p role="alert" className="text-caption text-critical-700 sm:col-span-2">{errors.modeVideo}</p> : null}
+            </div>
+          </Panel>
+
           <Panel title="Fees and commission" description="Apply to new bookings only.">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {MODES.map((m) =>
-                d.modes[m] ? (
+                offers(m) ? (
                   <div key={m}>{text(m, `${MODE_LABEL[m]} fee (₹)`, { required: true, inputMode: 'decimal', className: 'tnum' })}</div>
                 ) : (
-                  <Field key={m} id={`doctor-${m}`} label={`${MODE_LABEL[m]} fee`} locked hint="Not offered: the doctor switches types on in the app.">
+                  <Field key={m} id={`doctor-${m}`} label={`${MODE_LABEL[m]} fee`} locked hint="Not offered: switch it on under Consultation types.">
                     <Input id={`doctor-${m}`} value="Not offered" disabled readOnly />
                   </Field>
                 ),
@@ -263,8 +390,8 @@ function EditForm({ d }: { d: DoctorDetail }) {
         <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
           <Panel title="Managed elsewhere">
             <ul className="space-y-2 text-body-sm text-ink-600">
-              <li className="flex gap-2"><Smartphone className="mt-0.5 size-4 shrink-0 text-ink-400" />Consultation types, schedule, time off, languages, clinic address and photo are the doctor’s to set in the app.</li>
-              <li className="flex gap-2"><Lock className="mt-0.5 size-4 shrink-0 text-ink-400" />Name, registration, council and qualifications change through re-verification.</li>
+              <li className="flex gap-2"><Smartphone className="mt-0.5 size-4 shrink-0 text-ink-400" />Schedule, time off and profile photo are set by the doctor in the app.</li>
+              <li className="flex gap-2"><Lock className="mt-0.5 size-4 shrink-0 text-ink-400" />Status, sign-in blocks and Apollo listing are on the doctor’s page.</li>
             </ul>
           </Panel>
           <p className="flex gap-2 rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-500"><Info className="mt-0.5 size-3.5 shrink-0" />Every change is recorded in the doctor’s activity log with your name.</p>
@@ -272,6 +399,99 @@ function EditForm({ d }: { d: DoctorDetail }) {
       </div>
       {!readOnly ? <SaveBar dirty={dirty} busy={busy} label="Save changes" disabled={!dirty} onCancel={() => { if (leave()) router.push(back) }} /> : null}
     </form>
+  )
+}
+
+type QualRow = { degree: string; institution: string; yearFrom: string; yearTo: string }
+const toRows = (d: DoctorDetail): QualRow[] => d.qualifications.map((q) => ({ degree: q.degree, institution: q.institution, yearFrom: String(q.yearFrom), yearTo: q.yearTo === null ? '' : String(q.yearTo) }))
+
+/** The itemised degrees. Saved on their own (PUT …/qualifications); works after approval too. */
+function QualificationsPanel({ d }: { d: DoctorDetail }) {
+  const readOnly = !can('doctors.edit')
+  const [saved, setSaved] = useState(() => toRows(d))
+  const [rows, setRows] = useState(saved)
+  const [errors, setErrors] = useState<Errors>({})
+  const [busy, setBusy] = useState(false)
+  const dirty = JSON.stringify(rows) !== JSON.stringify(saved)
+  const year = new Date().getFullYear()
+  const edit = (i: number, k: keyof QualRow, value: string) => {
+    setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: value } : x)))
+    setErrors((e) => ({ ...e, [`${i}.${k}`]: undefined, list: undefined }))
+  }
+
+  async function save() {
+    const e: Errors = {}
+    if (!rows.length) e.list = 'Add at least one qualification.'
+    rows.forEach((q, i) => {
+      if (q.degree.trim().length < 2) e[`${i}.degree`] = 'Required'
+      if (q.institution.trim().length < 2) e[`${i}.institution`] = 'Required'
+      const from = Number(q.yearFrom)
+      if (!/^\d{4}$/.test(q.yearFrom) || from < 1950 || from > year) e[`${i}.yearFrom`] = `1950–${year}`
+      if (q.yearTo && (!/^\d{4}$/.test(q.yearTo) || Number(q.yearTo) < from || Number(q.yearTo) > 2100)) e[`${i}.yearTo`] = 'After the start year, or empty'
+    })
+    setErrors(e)
+    if (Object.keys(e).length) return
+    const items: QualificationInput[] = rows.map((q) => ({ degree: q.degree.trim(), institution: q.institution.trim(), yearFrom: Number(q.yearFrom), yearTo: q.yearTo ? Number(q.yearTo) : null }))
+    setBusy(true)
+    try {
+      const next = toRows(await replaceDoctorQualifications(d.id, items))
+      setSaved(next)
+      setRows(next)
+      toast.success('Qualifications updated')
+    } catch (err) {
+      const fields: Errors = {}
+      if (err instanceof ApiError) for (const [k, m] of Object.entries(err.fields)) if (m?.[0]) fields[k.replace(/^items\./, '')] = m[0]
+      setErrors(Object.keys(fields).length ? fields : { list: errorText(err) })
+      toast.error(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const cell = (i: number, k: keyof QualRow, label: string, o: React.ComponentProps<'input'> = {}) => (
+    <div>
+      <Label htmlFor={`q-${i}-${k}`} className="sr-only">{label}</Label>
+      <Input id={`q-${i}-${k}`} placeholder={label} value={rows[i]![k]} onChange={(e) => edit(i, k, e.target.value)} disabled={readOnly || busy} aria-invalid={Boolean(errors[`${i}.${k}`])} {...o} />
+      {errors[`${i}.${k}`] ? <p className="mt-1 text-caption text-critical-700">{errors[`${i}.${k}`]}</p> : null}
+    </div>
+  )
+
+  return (
+    <Panel title="Qualifications" description="The itemised degrees patients see. Saved separately from the form above; changes are audited.">
+      <div className="space-y-2">
+        {rows.length ? (
+          <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_90px_90px_36px] gap-2 px-0.5 text-caption text-ink-400 sm:grid">
+            <span>Degree</span><span>Institution</span><span>From</span><span>To</span><span />
+          </div>
+        ) : null}
+        {rows.map((_, i) => (
+          <div key={i} className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_90px_90px_36px]">
+            {cell(i, 'degree', 'Degree', { maxLength: 80 })}
+            {cell(i, 'institution', 'Institution', { maxLength: 160 })}
+            {cell(i, 'yearFrom', 'From', { inputMode: 'numeric', maxLength: 4, className: 'tnum' })}
+            {cell(i, 'yearTo', 'To (empty: studying)', { inputMode: 'numeric', maxLength: 4, className: 'tnum' })}
+            <Button type="button" variant="ghost" size="icon" aria-label={`Remove qualification ${i + 1}`} disabled={readOnly || busy} onClick={() => setRows((r) => r.filter((__, j) => j !== i))}>
+              <Trash2 />
+            </Button>
+          </div>
+        ))}
+        {errors.list ? <p role="alert" className="text-caption text-critical-700">{errors.list}</p> : null}
+        {!readOnly ? (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button type="button" variant="secondary" disabled={busy || rows.length >= 10} onClick={() => setRows((r) => [...r, { degree: '', institution: '', yearFrom: '', yearTo: '' }])}>
+              <Plus />
+              Add qualification
+            </Button>
+            <span className="ml-auto text-caption text-ink-400">{dirty ? 'Unsaved changes' : ''}</span>
+            {dirty ? <Button type="button" variant="secondary" disabled={busy} onClick={() => { setRows(saved); setErrors({}) }}>Reset</Button> : null}
+            <Button type="button" disabled={busy || !dirty} onClick={save}>
+              <Save />
+              {busy ? 'Saving…' : 'Save qualifications'}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </Panel>
   )
 }
 
@@ -286,7 +506,14 @@ export function EditDoctorScreen({ id }: { id: string }) {
         {[0, 1, 2].map((i) => <Skeleton key={i} className="h-40 w-full" />)}
       </div>
     )
-  return <EditForm key={res.data.id} d={res.data} />
+  return (
+    <>
+      <EditForm key={res.data.id} d={res.data} />
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <QualificationsPanel key={`q-${res.data.id}`} d={res.data} />
+      </div>
+    </>
+  )
 }
 
 // ---------------------------------------------------------------- invite

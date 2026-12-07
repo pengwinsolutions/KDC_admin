@@ -222,6 +222,11 @@ function referenceIds() {
   return lookups
 }
 
+/** A council's id from its name (the admin doctor edit sends the id). */
+export async function councilIdOf(name: string): Promise<number | undefined> {
+  return (await referenceIds()).councils.get(name)
+}
+
 /** GET /public/councils: the councils the server knows (names; the invite sends the matching id). */
 export async function listCouncilOptions(): Promise<string[]> {
   return [...(await referenceIds()).councils.keys()]

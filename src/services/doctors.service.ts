@@ -26,5 +26,6 @@ export const {
   setDoctorAccountBlocked,
   setDoctorReviewPublished,
   listSpecialtyOptions,
+  replaceDoctorQualifications,
 } = impl
-export type { DoctorUpdate } from './mock/doctors.service'
+export type { DoctorUpdate, QualificationInput } from './mock/doctors.service'

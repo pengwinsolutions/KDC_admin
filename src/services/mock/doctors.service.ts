@@ -529,7 +529,23 @@ export type DoctorUpdate = {
   commissionPct?: number | null
   fees?: Partial<Record<ConsultMode, number | null>>
   isApollo?: boolean
+  name?: string
+  gender?: 'male' | 'female' | 'other'
+  regNo?: string
+  council?: string
+  qualification?: string
+  subSpecialty?: string | null
+  experienceYears?: number
+  languages?: string[]
+  clinicName?: string | null
+  clinicAddress?: string | null
+  pincode?: string | null
+  clinicPhone?: string | null
+  modes?: Partial<Record<ConsultMode, boolean>>
+  freeFollowUp?: boolean
 }
+
+export type QualificationInput = { degree: string; institution: string; yearFrom: number; yearTo: number | null }
 
 /** PATCH /admin/doctors/:id */
 export const updateDoctor = (id: string, input: DoctorUpdate) =>
@@ -544,9 +560,22 @@ export const updateDoctor = (id: string, input: DoctorUpdate) =>
     if (input.specialty) row.specialty = input.specialty
     if (input.commissionPct !== undefined) row.commissionPct = input.commissionPct ?? DEFAULT_COMMISSION
     if (input.isApollo !== undefined) row.isApollo = input.isApollo
+    if (input.name !== undefined) row.name = input.name
+    if (input.regNo !== undefined) row.regNo = input.regNo.toUpperCase()
+    if (input.council !== undefined) row.council = input.council
+    if (input.qualification !== undefined) row.qualification = input.qualification
+    if (input.experienceYears !== undefined) row.experience = input.experienceYears
     for (const m of MODES) if (input.fees?.[m] !== undefined && input.fees[m] !== null) row.fees[m] = input.fees[m]!
     commit('doctors')
     audit('Updated doctor profile', id)
+    return detailOf(id)
+  })
+
+/** PUT /admin/doctors/:id/qualifications (the demo keeps its sample list) */
+export const replaceDoctorQualifications = (id: string, items: QualificationInput[]) =>
+  respond<DoctorDetail>(() => {
+    if (!items.length) throw new ApiError('Add at least one qualification', 422)
+    audit('Updated doctor qualifications', id)
     return detailOf(id)
   })
 

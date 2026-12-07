@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api/errors'
 import { api, saveBlob } from '@/lib/api/http'
 import { listQuery, mapPage, pagedList, type ListMapping } from '@/lib/api/list'
 import type {
@@ -25,7 +26,8 @@ import type {
   PatientNote,
   PatientTimelineEntry,
 } from '@/types'
-import type { DoctorUpdate } from '../mock/doctors.service'
+import type { DoctorUpdate, QualificationInput } from '../mock/doctors.service'
+import { councilIdOf } from './verification.service'
 import { listAppointments } from './appointments.service'
 
 /**
@@ -315,6 +317,8 @@ export function listDoctorAppointments(doctor: Pick<DoctorRow, 'id' | 'code'>, p
 /** PATCH /admin/doctors/:id: practice details, contact, commission override and fees (null = not offered / default). */
 export async function updateDoctor(id: string, input: DoctorUpdate): Promise<DoctorDetail> {
   const specialtyId = input.specialty ? await specialtyIdOf(input.specialty) : undefined
+  const councilId = input.council ? await councilIdOf(input.council) : undefined
+  if (input.council && !councilId) throw new ApiError('Unknown council. Reload the page and choose again.', 422)
   const body = {
     ...(input.title !== undefined ? { title: input.title || null } : {}),
     ...(specialtyId ? { primarySpecialtyId: specialtyId } : {}),
@@ -327,8 +331,27 @@ export async function updateDoctor(id: string, input: DoctorUpdate): Promise<Doc
     ...(input.commissionPct !== undefined ? { commissionPct: input.commissionPct } : {}),
     ...(input.isApollo !== undefined ? { isApollo: input.isApollo } : {}),
     ...(input.fees && Object.keys(input.fees).length ? { fees: input.fees } : {}),
+    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.gender !== undefined ? { gender: input.gender } : {}),
+    ...(input.regNo !== undefined ? { regNo: input.regNo } : {}),
+    ...(councilId ? { councilId } : {}),
+    ...(input.qualification !== undefined ? { qualification: input.qualification } : {}),
+    ...(input.subSpecialty !== undefined ? { subSpecialty: input.subSpecialty || null } : {}),
+    ...(input.experienceYears !== undefined ? { experienceYears: input.experienceYears } : {}),
+    ...(input.languages !== undefined ? { languages: input.languages } : {}),
+    ...(input.clinicName !== undefined ? { clinicName: input.clinicName || null } : {}),
+    ...(input.clinicAddress !== undefined ? { clinicAddress: input.clinicAddress || null } : {}),
+    ...(input.pincode !== undefined ? { pincode: input.pincode || null } : {}),
+    ...(input.clinicPhone !== undefined ? { clinicPhone: input.clinicPhone || null } : {}),
+    ...(input.modes && Object.keys(input.modes).length ? { modes: input.modes } : {}),
+    ...(input.freeFollowUp !== undefined ? { freeFollowUp: input.freeFollowUp } : {}),
   }
   return toDetail(await api.patch<Detail>(`/admin/doctors/${encodeURIComponent(id)}`, body))
+}
+
+/** PUT /admin/doctors/:id/qualifications: replaces the itemised list (also after approval; audited). */
+export async function replaceDoctorQualifications(id: string, items: QualificationInput[]): Promise<DoctorDetail> {
+  return toDetail(await api.put<Detail>(`/admin/doctors/${encodeURIComponent(id)}/qualifications`, { items }))
 }
 
 /** POST /admin/users/:id/block {reason} (signs the doctor out; audited), or /activate to lift a block. */
