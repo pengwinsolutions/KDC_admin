@@ -1,6 +1,6 @@
 'use client'
 import { useRouter } from 'next/navigation'
-import { AlarmClock, ClipboardList, FileWarning, ScanSearch, UserCheck, UserPlus, Users } from 'lucide-react'
+import { AlarmClock, ArrowRight, ClipboardList, FileWarning, ScanSearch, UserCheck, UserPlus, Users } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { PageHeader, PersonCell, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
 import { useReloader } from '@/hooks/useReloader'
@@ -14,6 +14,8 @@ import { assignReviewer, getQueueStats, listQueue } from '@/services/verificatio
 import { listDoctors } from '@/services/doctors.service'
 import { openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
+import { Button } from '@/components/ui/button'
+import { openNextApplication } from './next-application'
 import type { DoctorApplication, DoctorRow, ListParams } from '@/types'
 
 /** Built on render: specialties and categories come from the server in live mode. */
@@ -74,7 +76,11 @@ export function VerificationQueueScreen({ initialSearch }: { initialSearch?: str
   const s = stats.data
   return (
     <>
-      <PageHeader title="Doctor verification queue" description="Applications awaiting credential review. Review target is 48 hours." />
+      <PageHeader
+        title="Doctor verification queue"
+        description="Applications awaiting credential review, oldest first. Each opens as a step-by-step review: documents, qualifications, council register, practice and fees, then the decision. Review target is 48 hours."
+        actions={<Button onClick={() => void openNextApplication(router)}>Review next application<ArrowRight /></Button>}
+      />
       <StatRow loading={!s} count={5}>
         {s ? (
           <>

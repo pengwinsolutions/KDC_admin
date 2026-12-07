@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { AlertTriangle, Ban, CalendarOff, CheckCircle2, ClipboardCheck, Copy, Eye, Percent, Pencil, RotateCcw, Send, ShieldCheck, Star, Stethoscope, UserPlus, XCircle } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Ban, CalendarOff, CheckCircle2, ClipboardCheck, Copy, Eye, Percent, Pencil, RotateCcw, Send, ShieldCheck, Star, Stethoscope, UserPlus, XCircle } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { PageHeader, StatTile } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -19,6 +19,7 @@ import { CITIES, SPECIALTIES } from '@/services/reference.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { DoctorBulkAction, DoctorRow, PatientBulkResult, SortDir } from '@/types'
+import { openDoctorOrReview, openNextApplication } from '../verification/next-application'
 import { changeDoctorStatus, editHref, markOnLeave, suspendDoctor } from './doctor-actions'
 import { Commission, ContactCell, DoctorCell, DoctorStatusBadge, Duty, Fees, NextSlot, Rating, When, commissionLabel, pct, useDoctorUrl } from './shared'
 
@@ -351,12 +352,16 @@ export function DoctorsScreen() {
         {view === null ? <span className="inline-flex shrink-0 items-center px-3 text-caption text-ink-400">Custom filters</span> : null}
       </div>
       {view === 'awaiting' ? (
-        <p className="mb-3 flex flex-wrap items-center gap-2 rounded-chip bg-caution-50 px-3 py-2 text-body-sm text-caution-800">
-          <ClipboardCheck className="size-4" />
-          Documents, council checks and decisions happen in the verification queue.
-          <Link href="/doctors/verification" className="font-medium underline">Open the queue</Link>
-          <Link href="/doctors/approvals" className="font-medium underline">Ready for a decision</Link>
-        </p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-tile bg-caution-50 px-4 py-3 text-body-sm text-caution-800">
+          <span className="flex items-center gap-2">
+            <ClipboardCheck className="size-4" />
+            Click a doctor to open their step-by-step review: documents, qualifications, council register, practice, decision.
+          </span>
+          <span className="flex flex-wrap items-center gap-2">
+            <Link href="/doctors/verification" className="font-medium underline">Open the queue</Link>
+            {can('verification.view') ? <Button size="sm" onClick={() => void openNextApplication(router)}>Start reviewing<ArrowRight /></Button> : null}
+          </span>
+        </div>
       ) : null}
 
       <DataTable
@@ -366,7 +371,8 @@ export function DoctorsScreen() {
         rowKey={(d) => d.id}
         filters={filterDefs()}
         searchPlaceholder="Search name, code, registration, mobile, email, hospital"
-        onRowClick={(d) => router.push(`/doctors/${d.id}`)}
+        // An applicant in review opens straight at their step-by-step review.
+        onRowClick={(d) => (can('verification.view') ? void openDoctorOrReview(router, d) : router.push(`/doctors/${d.id}`))}
         actions={actions}
         bulkActions={bulkActions}
         reloadSignal={signal}

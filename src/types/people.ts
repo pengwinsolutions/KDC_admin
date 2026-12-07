@@ -21,6 +21,10 @@ export interface Patient {
   mobile: string
   email: string
   city: string
+  /** State or union territory chosen at registration. */
+  state?: string
+  /** Mobile operator chosen at registration: jio, airtel, vi, bsnl or other. */
+  mobileNetwork?: string
   conditions: string[]
   allergies: string[]
   family: FamilyMember[]
@@ -283,6 +287,8 @@ export interface DoctorRow {
   status: DoctorPractice
   statusReason?: string
   verificationStatus: DoctorVerificationStatus
+  /** Why the patient app doesn't list the doctor; empty (or absent on older servers) when it does. */
+  hiddenReasons?: string[]
   duty: DoctorDuty
   onDuty: boolean
   nextSlotAt: string | null

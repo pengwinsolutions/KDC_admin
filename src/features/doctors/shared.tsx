@@ -34,11 +34,19 @@ export function Duty({ duty, className }: { duty: DoctorDuty; className?: string
 }
 
 /** Practising status, or the verification stage for applicants. */
-export function DoctorStatusBadge({ d }: { d: Pick<DoctorRow, 'status' | 'verificationStatus' | 'statusReason'> }) {
+export function DoctorStatusBadge({ d }: { d: Pick<DoctorRow, 'status' | 'verificationStatus' | 'statusReason' | 'hiddenReasons'> }) {
   if (d.status === 'applicant') return <StatusBadge status={d.verificationStatus} label={d.verificationStatus === 'draft' ? 'Not submitted' : undefined} />
   return (
-    <span title={d.statusReason ? `${d.status === 'suspended' ? 'Suspended' : 'Reason'}: ${d.statusReason}` : undefined}>
-      <StatusBadge status={d.status} />
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <span title={d.statusReason ? `${d.status === 'suspended' ? 'Suspended' : 'Reason'}: ${d.statusReason}` : undefined}>
+        <StatusBadge status={d.status} />
+      </span>
+      {/* A practising doctor the patient app still doesn't list: say so, and why on hover. */}
+      {d.hiddenReasons?.length ? (
+        <span className="inline-flex items-center gap-1 rounded-chip bg-caution-50 px-1.5 py-0.5 text-caption font-medium text-caution-700" title={`Not in the patient app: ${d.hiddenReasons.join('; ')}`}>
+          <EyeOff className="size-3" aria-hidden /> Hidden
+        </span>
+      ) : null}
     </span>
   )
 }

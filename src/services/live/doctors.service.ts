@@ -63,6 +63,7 @@ interface Row {
   status: DoctorPractice | null
   statusReason: string | null
   verificationStatus: DoctorVerificationStatus | null
+  hiddenReasons?: string[]
   onDuty: boolean
   duty: DoctorDuty
   nextSlotAt: string | null
@@ -142,6 +143,7 @@ function toRow(r: Row): DoctorRow {
     status: r.status ?? 'applicant',
     statusReason: r.statusReason ?? undefined,
     verificationStatus: r.verificationStatus ?? 'draft',
+    hiddenReasons: r.hiddenReasons,
     duty: r.duty,
     onDuty: r.onDuty,
     nextSlotAt: r.nextSlotAt,

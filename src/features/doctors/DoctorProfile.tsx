@@ -107,6 +107,16 @@ export function DoctorProfile({ id }: { id: string }) {
               {d.hospital ? <span>· {d.hospital}{d.city ? `, ${d.city}` : ''}</span> : null}
             </p>
             <ApolloToggle userId={d.id} value={Boolean(d.isApollo)} onChanged={reload} className="mt-3 max-w-md" />
+            {d.hiddenReasons?.length ? (
+              <div role="status" className="mt-2 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">
+                <p className="font-semibold">Not shown in the patient app</p>
+                <ul className="mt-0.5 list-disc pl-4">
+                  {d.hiddenReasons.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {d.statusReason && d.status !== 'active' ? <p className={cn('mt-2 rounded-chip px-3 py-2 text-caption', d.status === 'suspended' ? 'bg-critical-50 text-critical-700' : 'bg-ink-50 text-ink-600')}>{humanize(d.status)}: {d.statusReason}</p> : null}
           </div>
           <div className="flex w-full flex-wrap gap-2 pt-3 sm:w-auto">
@@ -127,8 +137,8 @@ export function DoctorProfile({ id }: { id: string }) {
               </>
             ) : null}
             {d.application && can('verification.view') ? (
-              <Button variant="ghost" size="sm" asChild>
-                <Link href={inQueue ? `/doctors/verification/${encodeURIComponent(d.application.id)}` : '/doctors/approvals'}><ShieldCheck />View in verification</Link>
+              <Button variant={inQueue ? 'primary' : 'ghost'} size="sm" asChild>
+                <Link href={inQueue ? `/doctors/verification/${encodeURIComponent(d.application.id)}` : '/doctors/approvals'}><ShieldCheck />{inQueue ? 'Review application' : 'View in verification'}</Link>
               </Button>
             ) : null}
             <Button variant="ghost" size="sm" onClick={() => copy(d.code)}><Copy />Copy ID</Button>

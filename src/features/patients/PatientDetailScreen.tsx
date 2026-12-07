@@ -22,7 +22,7 @@ import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { PatientDetail, PatientDocument, PatientNote, PatientTimelineEntry, PharmacyOrder } from '@/types'
 import { OrderLines } from '../pharmacy/OrderLines'
-import { editHref, reactivatePatient, sendPatientNotification, suspendPatient } from './patient-actions'
+import { changeMobileForm, editHref, reactivatePatient, sendPatientNotification, suspendPatient } from './patient-actions'
 import { PatientAvatar, When, relative, usePatientUrl } from './shared'
 
 const TABS = ['overview', 'appointments', 'orders', 'labs', 'payments', 'membership', 'addresses', 'documents', 'notes', 'activity'] as const
@@ -113,7 +113,7 @@ export function PatientDetailScreen({ id }: { id: string }) {
               {p.profileCompleted === false ? <StatusBadge label="Onboarding not finished" tone="pending" /> : null}
             </div>
             <p className="tnum mt-0.5 text-body-sm text-ink-500">
-              {[p.code ?? p.id, p.age ? `${p.age} yrs` : null, p.gender || null, p.blood ? `Blood ${p.blood}` : null, p.city || null].filter(Boolean).join(' · ')}
+              {[p.code ?? p.id, p.age ? `${p.age} yrs` : null, p.gender || null, p.blood ? `Blood ${p.blood}` : null, [p.city, p.state].filter(Boolean).join(', ') || null].filter(Boolean).join(' · ')}
             </p>
             <p className="tnum mt-0.5 break-all text-body-sm text-ink-600">
               {p.mobile || 'No mobile'}
@@ -137,6 +137,7 @@ export function PatientDetailScreen({ id }: { id: string }) {
                 <Link href={editHref(p)}><Pencil />Edit</Link>
               </Button>
             ) : null}
+            {canEdit ? <Button variant="secondary" size="sm" onClick={() => openForm(changeMobileForm(p, reload))}><Smartphone />Change mobile</Button> : null}
             {!LIVE ? <Button variant="secondary" size="sm" onClick={() => openForm(sendPatientNotification(p))}><Bell />Notify</Button> : null}
             {canEdit ? (
               p.status === 'suspended' ? (
@@ -296,8 +297,10 @@ function Overview({ p }: { p: PatientDetail }) {
               ['Patient code', p.code ?? p.id],
               ['Account ID', p.id],
               ['Mobile', p.mobile || '—'],
+              ['Mobile network', networkLabel(p.mobileNetwork)],
               ['Email', p.email || '—'],
               ['City', p.city || '—'],
+              ['State', p.state || '—'],
               ['Registered', dateTime(p.registeredAt)],
               ['Consent to store health data', p.consentAt ? dateTime(p.consentAt) : <span key="c" className="text-caution-700">Not given yet</span>],
               ['Family members', count(p.familyCount ?? family.length)],
@@ -595,4 +598,10 @@ export function TimelineItem({ e }: { e: PatientTimelineEntry }) {
       ) : null}
     </li>
   )
+}
+
+const NETWORKS: Record<string, string> = { jio: 'Jio', airtel: 'Airtel', vi: 'Vi (Vodafone Idea)', bsnl: 'BSNL', other: 'Other' }
+/** The operator as patients chose it at registration; — when they haven't. */
+function networkLabel(code?: string) {
+  return code ? (NETWORKS[code] ?? code) : '—'
 }

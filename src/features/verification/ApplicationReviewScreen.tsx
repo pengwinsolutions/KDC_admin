@@ -1,7 +1,8 @@
 'use client'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Check, CheckCircle2, Download, ExternalLink, FileText, GraduationCap, Landmark, MessageSquareWarning, ShieldCheck, X, XCircle } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Download, ExternalLink, FileText, GraduationCap, Landmark, MessageSquareWarning, ShieldCheck, X, XCircle } from 'lucide-react'
 import { EmptyState, ErrorState, KV, Panel, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -9,7 +10,7 @@ import { useResource } from '@/hooks/useResource'
 import { dateTime, rupee } from '@/lib/format'
 import { fire, act } from '@/lib/task'
 import { cn } from '@/lib/utils'
-import { getApplication, outstandingChecks, requestDocuments, reviewDocument, reviewQualification, runCouncilCheck } from '@/services/verification.service'
+import { getApplication, listQueue, outstandingChecks, requestDocuments, reviewDocument, reviewQualification, runCouncilCheck } from '@/services/verification.service'
 import { LIVE } from '@/lib/api/config'
 import { saveBlob } from '@/lib/api/http'
 import { errorText } from '@/lib/api/errors'
@@ -86,11 +87,68 @@ function DocumentPreview({ app, doc }: { app: DoctorApplication; doc: Applicatio
   )
 }
 
+type StepKey = 'documents' | 'qualifications' | 'council' | 'profile' | 'decision'
+type StepState = 'done' | 'attention' | 'todo'
+
+/** The review, one step at a time, in the order a reviewer works: files, degrees, the register, the practice, then the decision. */
+function stepsOf(app: DoctorApplication, profileSeen: boolean): { key: StepKey; title: string; hint: string; state: StepState }[] {
+  const required = app.documents.filter((d) => d.required)
+  const docsVerified = required.filter((d) => d.state === 'verified').length
+  const qualsVerified = app.qualifications.filter((q) => q.state === 'verified').length
+  const allChecked = outstandingChecks(app).length === 0
+  return [
+    {
+      key: 'documents',
+      title: 'Documents',
+      hint: `${docsVerified} of ${required.length} required verified`,
+      state: app.documents.some((d) => d.state === 'rejected') ? 'attention' : docsVerified === required.length ? 'done' : 'todo',
+    },
+    {
+      key: 'qualifications',
+      title: 'Qualifications',
+      hint: app.qualifications.length ? `${qualsVerified} of ${app.qualifications.length} verified` : 'None listed',
+      state: app.qualifications.some((q) => q.state === 'rejected') ? 'attention' : qualsVerified === app.qualifications.length ? 'done' : 'todo',
+    },
+    {
+      key: 'council',
+      title: 'Council register',
+      hint: app.councilCheck === 'matched' ? 'Matches' : app.councilCheck === 'mismatch' ? 'Doesn’t match' : 'Not checked',
+      state: app.councilCheck === 'matched' ? 'done' : app.councilCheck === 'mismatch' ? 'attention' : 'todo',
+    },
+    { key: 'profile', title: 'Practice & fees', hint: 'Confirm the details', state: profileSeen ? 'done' : 'todo' },
+    { key: 'decision', title: 'Decision', hint: allChecked ? 'Ready to approve' : 'Checks outstanding', state: app.status === 'approved' || app.status === 'rejected' ? 'done' : 'todo' },
+  ]
+}
+
+function StepMark({ n, state, active }: { n: number; state: StepState; active: boolean }) {
+  if (state === 'done') return <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-vital-600 text-white"><Check className="size-4" /></span>
+  if (state === 'attention') return <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-critical-600 text-white"><X className="size-4" /></span>
+  return <span className={cn('tnum flex size-7 shrink-0 items-center justify-center rounded-full text-caption font-bold', active ? 'bg-brand-600 text-white' : 'bg-ink-100 text-ink-500')}>{n}</span>
+}
+
 export function ApplicationReviewScreen({ id }: { id: string }) {
+  const router = useRouter()
   const fetcher = useCallback(() => getApplication(id), [id])
   const { data: app, error, reload } = useResource(fetcher, id)
   const [activeDoc, setActiveDoc] = useState('')
   const [decision, setDecision] = useState<'approved' | 'rejected' | null>(null)
+  const [step, setStep] = useState<StepKey | null>(null)
+  const [profileSeen, setProfileSeen] = useState(false)
+  const [nextId, setNextId] = useState<string | null | undefined>(undefined)
+
+  // After a decision: the next application waiting, oldest first, so the reviewer can carry on.
+  const decidedNow = app?.status === 'approved' || app?.status === 'rejected'
+  useEffect(() => {
+    if (!decidedNow) return
+    let alive = true
+    listQueue({ page: 1, pageSize: 5, sort: { key: 'submittedAt', dir: 'asc' } }).then(
+      (p) => alive && setNextId(p.rows.find((a) => a.id !== id)?.id ?? null),
+      () => alive && setNextId(null),
+    )
+    return () => {
+      alive = false
+    }
+  }, [decidedNow, id])
 
   if (error) return <Panel><ErrorState message={error} onRetry={reload} /></Panel>
   if (!app) return <Skeleton className="h-96 rounded-card" />
@@ -99,8 +157,21 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
   // Reviewing documents, qualifications and the register is verification.edit's; the decision is verification.approve's.
   const canReview = !decided && can('verification.edit')
   const canDecide = !decided && can('verification.approve')
-  const doc = app.documents.find((d) => d.id === activeDoc) ?? app.documents[0]
+  const steps = stepsOf(app, profileSeen || decided)
+  // Opens on the first step that still needs work.
+  const current: StepKey = step ?? (decided ? 'decision' : steps.find((s) => s.state !== 'done')?.key ?? 'decision')
+  const index = steps.findIndex((s) => s.key === current)
+  const done = steps.filter((s) => s.state === 'done').length
+  const go = (k: StepKey) => {
+    if (current === 'profile') setProfileSeen(true)
+    setStep(k)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const nextStep = steps[index + 1]
+  const prevStep = steps[index - 1]
   const blockers = outstandingChecks(app)
+  const doc = app.documents.find((d) => d.id === activeDoc) ?? app.documents.find((d) => d.required && d.state !== 'verified') ?? app.documents[0]
+
   // Live: there's no council API; the reviewer looks the registration up and records what they found.
   const recordCheck = () =>
     openForm<{ result: 'matched' | 'mismatch'; note: string }>({
@@ -114,7 +185,13 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
       onSubmit: async (v) => { await act(() => recordCouncilCheck(app.id, v.result, v.note), 'Council check recorded'); reload() },
     })
 
-  const verifyDoc = (d: ApplicationDocument) => fire(() => reviewDocument(app.id, d.id, 'verified'), `${d.label} verified`, reload)
+  // Verifying a document moves on to the next one still to check.
+  const verifyDoc = (d: ApplicationDocument) =>
+    fire(() => reviewDocument(app.id, d.id, 'verified'), `${d.label} verified`, () => {
+      const nextDoc = app.documents.find((x) => x.id !== d.id && x.file && x.state !== 'verified')
+      if (nextDoc) setActiveDoc(nextDoc.id)
+      reload()
+    })
   const rejectDoc = (d: ApplicationDocument) =>
     confirmAction({
       title: `Reject ${d.label}?`, description: 'The applicant will be asked to upload it again.', confirmLabel: 'Reject document', destructive: true,
@@ -124,116 +201,181 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
         reload()
       },
     })
+  const requestDocs = () =>
+    openForm<{ message: string }>({ title: 'Request documents', description: 'The applicant gets this message and the application moves to Docs requested.', fields: [{ name: 'message', label: 'What needs to change?', type: 'textarea', required: true, full: true }], submitLabel: 'Send request', onSubmit: async ({ message }) => { await act(() => requestDocuments(app.id, message), 'Documents requested'); reload() } })
 
   return (
     <>
       <Button variant="ghost" size="sm" asChild className="mb-2 -ml-2"><Link href="/doctors/verification"><ArrowLeft />Verification queue</Link></Button>
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-display text-title-lg text-ink-900">{app.name}</h1>
-          <p className="text-body-sm text-ink-500">{app.specialty} · <span className="tnum">{app.id}</span> · submitted {dateTime(app.submittedAt)}</p>
+          <p className="text-body-sm text-ink-500">{app.specialty} · {app.council} · <span className="tnum">{app.regNo}</span> · submitted {dateTime(app.submittedAt)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={app.status} />
-          {canReview ? <Button variant="secondary" onClick={() => openForm<{ message: string }>({ title: 'Request documents', description: 'The applicant gets this message and the application moves to Docs requested.', fields: [{ name: 'message', label: 'What needs to change?', type: 'textarea', required: true, full: true }], submitLabel: 'Send request', onSubmit: async ({ message }) => { await act(() => requestDocuments(app.id, message), 'Documents requested'); reload() } })}><MessageSquareWarning />Request documents</Button> : null}
-          {canDecide ? (
-            <>
-              <Button variant="destructive-soft" onClick={() => setDecision('rejected')}><XCircle />Reject</Button>
-              <Button onClick={() => setDecision('approved')}><CheckCircle2 />Approve</Button>
-            </>
-          ) : null}
+          {!decided ? <StatusBadge label={app.slaDueAt < new Date().toISOString() ? `Past review target (${dateTime(app.slaDueAt)})` : `Review by ${dateTime(app.slaDueAt)}`} tone={app.slaDueAt < new Date().toISOString() ? 'danger' : 'neutral'} /> : null}
+          {canReview ? <Button variant="secondary" size="sm" onClick={requestDocs}><MessageSquareWarning />Request documents</Button> : null}
         </div>
       </div>
 
       {decided && app.decision ? (
-        <div className={cn('mb-3 rounded-tile px-4 py-3 text-body-sm', app.decision.outcome === 'approved' ? 'bg-vital-50 text-vital-700' : 'bg-critical-50 text-critical-700')}>
-          <span className="font-medium">{app.decision.outcome === 'approved' ? 'Approved' : 'Rejected'}</span> by {app.decision.by} on {dateTime(app.decision.at)}. Reason: {app.decision.reason}{app.decision.note ? ` — ${app.decision.note}` : ''}.
-          {app.linkedDoctorId ? <> <Link className="underline" href={`/doctors/${app.linkedDoctorId}`}>View doctor</Link></> : null}
+        <div className={cn('mb-4 flex flex-wrap items-center justify-between gap-3 rounded-tile px-4 py-3 text-body-sm', app.decision.outcome === 'approved' ? 'bg-vital-50 text-vital-700' : 'bg-critical-50 text-critical-700')}>
+          <span>
+            <span className="font-medium">{app.decision.outcome === 'approved' ? 'Approved' : 'Rejected'}</span> by {app.decision.by} on {dateTime(app.decision.at)}. Reason: {app.decision.reason}{app.decision.note ? ` — ${app.decision.note}` : ''}.
+            {app.linkedDoctorId ? <> <Link className="underline" href={`/doctors/${app.linkedDoctorId}`}>View doctor</Link></> : null}
+          </span>
+          {nextId ? <Button size="sm" onClick={() => router.push(`/doctors/verification/${encodeURIComponent(nextId)}`)}>Next application<ArrowRight /></Button> : nextId === null ? <span className="text-caption">No more applications waiting.</span> : null}
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_380px]">
+      {/* Progress: every step, its state, and where the reviewer is. */}
+      <div className="mb-4 rounded-card bg-white p-3 shadow-tile ring-1 ring-ink-100">
+        <div className="mb-3 flex items-center justify-between px-1">
+          <p className="text-body-sm font-semibold text-ink-800">Step {index + 1} of {steps.length}: {steps[index].title}</p>
+          <p className="tnum text-caption text-ink-500">{done} of {steps.length} complete</p>
+        </div>
+        <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-ink-100"><div className="h-full rounded-full bg-vital-600 transition-all" style={{ width: `${(done / steps.length) * 100}%` }} /></div>
+        <ol className="grid grid-cols-1 gap-1.5 sm:grid-cols-5">
+          {steps.map((s, i) => (
+            <li key={s.key}>
+              <button type="button" onClick={() => go(s.key)} aria-current={s.key === current ? 'step' : undefined} className={cn('flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors', s.key === current ? 'bg-brand-50 ring-1 ring-brand-200' : 'hover:bg-ink-50')}>
+                <StepMark n={i + 1} state={s.state} active={s.key === current} />
+                <span className="min-w-0">
+                  <span className="block truncate text-body-sm font-semibold text-ink-900">{s.title}</span>
+                  <span className={cn('block truncate text-caption', s.state === 'attention' ? 'text-critical-700' : 'text-ink-500')}>{s.hint}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-3">
-          <Panel title="Documents" description={`${app.documents.filter((d) => d.state === 'verified').length} of ${app.documents.length} verified`} flush>
-            <div className="grid grid-cols-1 md:grid-cols-[280px_minmax(0,1fr)]">
-              <ul className="p-2">
-                {app.documents.map((d) => (
-                  <li key={d.id}>
-                    <button type="button" onClick={() => setActiveDoc(d.id)} aria-current={d.id === doc?.id} className={cn('flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left', d.id === doc?.id ? 'bg-brand-50' : 'hover:bg-ink-50')}>
-                      <FileText className="size-4 shrink-0 text-ink-300" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-body-sm font-medium text-ink-800">{d.label}{d.required ? '' : ' (optional)'}</span>
-                        <span className="mt-0.5 flex items-center justify-between gap-2">
-                          <span className="truncate text-caption text-ink-400">{d.file || 'Not uploaded'}</span>
-                          <StatusBadge status={d.state} />
+          {current === 'documents' ? (
+            <Panel title="1. Check each document" description="Open each file, compare it with the application, then verify it or reject it with a reason. Required documents must all be verified." flush>
+              <div className="grid grid-cols-1 md:grid-cols-[280px_minmax(0,1fr)]">
+                <ul className="p-2">
+                  {app.documents.map((d) => (
+                    <li key={d.id}>
+                      <button type="button" onClick={() => setActiveDoc(d.id)} aria-current={d.id === doc?.id} className={cn('flex w-full items-center gap-2 rounded-[10px] px-3 py-2 text-left', d.id === doc?.id ? 'bg-brand-50' : 'hover:bg-ink-50')}>
+                        <FileText className="size-4 shrink-0 text-ink-300" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-body-sm font-medium text-ink-800">{d.label}{d.required ? '' : ' (optional)'}</span>
+                          <span className="mt-0.5 flex items-center justify-between gap-2">
+                            <span className="truncate text-caption text-ink-400">{d.file || 'Not uploaded'}</span>
+                            <StatusBadge status={d.state} />
+                          </span>
                         </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="border-t border-ink-50 p-4 md:border-t-0 md:border-l">
+                  {!doc ? <EmptyState title="No documents" body="The applicant hasn’t uploaded any documents." /> : <>
+                  <DocumentPreview app={app} doc={doc} />
+                  {doc.note ? <p className="mt-3 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">Rejected: {doc.note}</p> : null}
+                  {canReview && doc.file ? (
+                    <div className="mt-3 flex flex-wrap justify-end gap-2">
+                      <Button variant="destructive-soft" size="sm" onClick={() => rejectDoc(doc)}><X />Reject document</Button>
+                      <Button variant="success" size="sm" onClick={() => verifyDoc(doc)} disabled={doc.state === 'verified'}><Check />{doc.state === 'verified' ? 'Verified' : 'Verify document'}</Button>
+                    </div>
+                  ) : null}
+                  </>}
+                </div>
+              </div>
+            </Panel>
+          ) : null}
+
+          {current === 'qualifications' ? (
+            <Panel title="2. Check the qualifications" description="Confirm each degree against the uploaded certificates.">
+              {app.qualifications.length ? null : <EmptyState title="No qualifications listed" body="The applicant hasn’t added any qualifications." />}
+              <ul className="divide-y divide-ink-50">
+                {app.qualifications.map((q) => (
+                  <li key={q.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <GraduationCap className="size-4 shrink-0 text-ink-300" />
+                      <span className="min-w-0">
+                        <span className="block font-medium text-ink-800">{q.degree}</span>
+                        <span className="tnum block text-caption text-ink-400">{q.org} · {q.years}</span>
+                        {q.note ? <span className="block text-caption text-critical-700">{q.note}</span> : null}
                       </span>
-                    </button>
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <StatusBadge status={q.state} />
+                      {canReview ? (
+                        <>
+                          <Button variant="destructive-soft" size="sm" onClick={() => confirmAction({ title: `Reject ${q.degree}?`, confirmLabel: 'Reject', destructive: true, reason: { label: 'Reason', placeholder: 'What is wrong with this qualification?' }, onConfirm: async (reason) => { await act(() => reviewQualification(app.id, q.id, 'rejected', reason), `${q.degree} rejected`); reload() } })}><X />Reject</Button>
+                          <Button variant="success" size="sm" disabled={q.state === 'verified'} onClick={() => fire(() => reviewQualification(app.id, q.id, 'verified'), `${q.degree} verified`, reload)}><Check />{q.state === 'verified' ? 'Verified' : 'Verify'}</Button>
+                        </>
+                      ) : null}
+                    </span>
                   </li>
                 ))}
               </ul>
-              <div className="border-t border-ink-50 p-4 md:border-t-0 md:border-l">
-                {!doc ? <EmptyState title="No documents" body="The applicant hasn’t uploaded any documents." /> : <>
-                <DocumentPreview app={app} doc={doc} />
-                {doc.note ? <p className="mt-3 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">Rejected: {doc.note}</p> : null}
-                {canReview && doc.file ? (
-                  <div className="mt-3 flex flex-wrap justify-end gap-2">
-                    <Button variant="destructive-soft" size="sm" onClick={() => rejectDoc(doc)}><X />Reject document</Button>
-                    <Button variant="success" size="sm" onClick={() => verifyDoc(doc)} disabled={doc.state === 'verified'}><Check />{doc.state === 'verified' ? 'Verified' : 'Verify document'}</Button>
-                  </div>
-                ) : null}
-                </>}
-              </div>
-            </div>
-          </Panel>
-          <Panel title="Qualifications">
-            {app.qualifications.length ? null : <EmptyState title="No qualifications listed" body="The applicant hasn’t added any qualifications." />}
-            <ul className="divide-y divide-ink-50">
-              {app.qualifications.map((q) => (
-                <li key={q.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <GraduationCap className="size-4 shrink-0 text-ink-300" />
-                    <span className="min-w-0">
-                      <span className="block font-medium text-ink-800">{q.degree}</span>
-                      <span className="tnum block text-caption text-ink-400">{q.org} · {q.years}</span>
-                      {q.note ? <span className="block text-caption text-critical-700">{q.note}</span> : null}
-                    </span>
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <StatusBadge status={q.state} />
-                    {canReview ? (
-                      <>
-                        <Button variant="ghost" size="icon-sm" aria-label={`Verify ${q.degree}`} disabled={q.state === 'verified'} onClick={() => fire(() => reviewQualification(app.id, q.id, 'verified'), `${q.degree} verified`, reload)}><Check /></Button>
-                        <Button variant="ghost" size="icon-sm" aria-label={`Reject ${q.degree}`} onClick={() => confirmAction({ title: `Reject ${q.degree}?`, confirmLabel: 'Reject', destructive: true, reason: { label: 'Reason', placeholder: 'What is wrong with this qualification?' }, onConfirm: async (reason) => { await act(() => reviewQualification(app.id, q.id, 'rejected', reason), `${q.degree} rejected`); reload() } })}><X /></Button>
-                      </>
-                    ) : null}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Panel>
-        </div>
-        <div className="space-y-3">
-          <Panel title="State medical council check">
-            <div className="flex items-center gap-2"><Landmark className="size-4 text-ink-300" /><span className="text-body-sm text-ink-700">{app.council}</span></div>
-            <KV className="mt-3" items={[['Registration number', app.regNo], ['Register result', <StatusBadge key="c" status={app.councilCheck} />]]} />
-            {canReview ? <Button variant="secondary" size="sm" className="mt-3" onClick={() => (LIVE ? recordCheck() : fire(() => runCouncilCheck(app.id), 'Council register checked', reload))}><ShieldCheck />{app.councilCheck === 'not_run' ? 'Run register check' : 'Re-run check'}</Button> : null}
-          </Panel>
-          <Panel title="Ready to approve?">
-            {blockers.length ? (
-              <>
-                <p className="text-body-sm text-ink-500">{blockers.length} {blockers.length === 1 ? 'check' : 'checks'} outstanding:</p>
-                <ul className="mt-2 space-y-1 text-body-sm text-ink-700">{blockers.map((b) => <li key={b} className="flex gap-2"><span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-caution-500" />{b}</li>)}</ul>
-              </>
-            ) : <p className="flex items-center gap-2 text-body-sm text-vital-700"><CheckCircle2 className="size-4" />All required checks have passed.</p>}
-          </Panel>
-          {app.doctorUserId ? (
-            <Panel title="Hospital network">
-              <ApolloToggle userId={app.doctorUserId} value={Boolean(app.isApollo)} onChanged={reload} />
             </Panel>
           ) : null}
+
+          {current === 'council' ? (
+            <Panel title="3. Check the medical council register" description="Look the registration up in the council’s online register and record whether it matches the application.">
+              <div className="flex items-center gap-2"><Landmark className="size-4 text-ink-300" /><span className="text-body-sm text-ink-700">{app.council}</span></div>
+              <KV className="mt-3" items={[['Registration number', app.regNo], ['Name on application', app.name], ['Register result', <StatusBadge key="c" status={app.councilCheck} />]]} />
+              {canReview ? <Button className="mt-4" onClick={() => (LIVE ? recordCheck() : fire(() => runCouncilCheck(app.id), 'Council register checked', reload))}><ShieldCheck />{app.councilCheck === 'not_run' ? 'Record register check' : 'Record again'}</Button> : null}
+            </Panel>
+          ) : null}
+
+          {current === 'profile' ? (
+            <Panel title="4. Confirm the practice and fees" description="What patients will see once the doctor is approved.">
+              <KV items={[['Qualification', app.qualification], ['Experience', `${app.experience} years`], ['Practice', `${app.hospital}, ${app.locality}`], ['City', app.city], ['Languages', app.languages.join(', ')], ['Video fee', rupee(app.fees.video)], ['In-person fee', rupee(app.fees.clinic)], ['Mobile', app.mobile], ['Email', app.email]]} />
+              {app.doctorUserId ? (
+                <div className="mt-4 border-t border-ink-50 pt-4">
+                  <p className="mb-2 text-body-sm font-semibold text-ink-800">Hospital network</p>
+                  <ApolloToggle userId={app.doctorUserId} value={Boolean(app.isApollo)} onChanged={reload} />
+                </div>
+              ) : null}
+            </Panel>
+          ) : null}
+
+          {current === 'decision' ? (
+            <Panel title="5. Make the decision" description="Approving takes the doctor live: they can sign in to the doctor app and patients can book them once their schedule is set.">
+              <ul className="space-y-2">
+                {steps.slice(0, 4).map((s) => (
+                  <li key={s.key} className="flex items-center gap-2.5 text-body-sm">
+                    {s.state === 'done' ? <CheckCircle2 className="size-4 text-vital-600" /> : s.state === 'attention' ? <XCircle className="size-4 text-critical-600" /> : <span className="size-4 rounded-full border-2 border-ink-200" />}
+                    <span className="font-medium text-ink-800">{s.title}</span>
+                    <span className="text-ink-500">· {s.hint}</span>
+                    {s.state !== 'done' && !decided ? <button type="button" onClick={() => go(s.key)} className="text-caption font-medium text-brand-700 underline">Go to step</button> : null}
+                  </li>
+                ))}
+              </ul>
+              {!decided ? (
+                blockers.length ? (
+                  <p className="mt-4 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">Approve unlocks when every check passes. Still to do: {blockers.join('; ')}.</p>
+                ) : (
+                  <p className="mt-4 flex items-center gap-2 rounded-chip bg-vital-50 px-3 py-2 text-caption text-vital-700"><CheckCircle2 className="size-4" />All required checks have passed.</p>
+                )
+              ) : null}
+              {canDecide ? (
+                <div className="mt-4 flex flex-wrap justify-end gap-2">
+                  {canReview ? <Button variant="secondary" onClick={requestDocs}><MessageSquareWarning />Request documents</Button> : null}
+                  <Button variant="destructive-soft" onClick={() => setDecision('rejected')}><XCircle />Reject</Button>
+                  <Button variant="success" onClick={() => setDecision('approved')} disabled={blockers.length > 0}><CheckCircle2 />Approve doctor</Button>
+                </div>
+              ) : !decided ? <p className="mt-4 text-caption text-ink-500">You can review this application; approving or rejecting needs the verification approver role.</p> : null}
+            </Panel>
+          ) : null}
+
+          {/* Step navigation */}
+          <div className="flex items-center justify-between">
+            {prevStep ? <Button variant="ghost" onClick={() => go(prevStep.key)}><ArrowLeft />{prevStep.title}</Button> : <span />}
+            {nextStep ? <Button onClick={() => go(nextStep.key)}>Next: {nextStep.title}<ArrowRight /></Button> : null}
+          </div>
+        </div>
+
+        <div className="space-y-3">
           <Panel title="Applicant">
-            <KV className="sm:grid-cols-1" items={[['Qualification', app.qualification], ['Experience', `${app.experience} years`], ['Practice', `${app.hospital}, ${app.locality}`], ['Mobile', app.mobile], ['Email', app.email], ['Languages', app.languages.join(', ')], ['Proposed fees', `Video ${rupee(app.fees.video)} · Audio ${rupee(app.fees.audio)} · In-person ${rupee(app.fees.clinic)}`], ['Reviewer', app.reviewer ?? 'Unassigned'], ['Review due', dateTime(app.slaDueAt)]]} />
+            <KV className="sm:grid-cols-1" items={[['Specialty', app.specialty], ['Qualification', app.qualification], ['Experience', `${app.experience} years`], ['Practice', `${app.hospital}, ${app.locality}`], ['Mobile', app.mobile], ['Email', app.email], ['Reviewer', app.reviewer ?? 'Unassigned'], ['Review due', dateTime(app.slaDueAt)]]} />
           </Panel>
         </div>
       </div>

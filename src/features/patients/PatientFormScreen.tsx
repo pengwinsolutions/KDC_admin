@@ -208,7 +208,7 @@ function PatientForm({ patient }: { patient: PatientDetail | null }) {
 
           <Panel title="Contact" description={editing ? 'Changing the email asks the patient to verify it again.' : 'The mobile number is how they sign in.'}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {field('mobile', 'Mobile', { required: true, type: 'tel', inputMode: 'tel', maxLength: 14, placeholder: '98765 43210', className: 'tnum', hint: 'Indian mobile, 10 digits.' })}
+              {field('mobile', 'Mobile', { required: true, type: 'tel', inputMode: 'tel', maxLength: 14, placeholder: '98765 43210', className: 'tnum', hint: editing ? 'Their sign-in number: change it with “Change mobile” on the patient’s page.' : 'Indian mobile, 10 digits.' })}
               {field('email', 'Email', { type: 'email', inputMode: 'email', maxLength: 191, placeholder: 'Optional', autoComplete: 'off' })}
               {select('city', 'City', cityOptions, { placeholder: 'Not set' })}
             </div>

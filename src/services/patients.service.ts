@@ -20,6 +20,7 @@ export const {
   getPatientActivity,
   createPatient,
   updatePatient,
+  changePatientMobile,
   setPatientStatus,
   notifyPatient,
 } = impl

@@ -317,6 +317,18 @@ export const updatePatient = (id: string, input: PatientInput) =>
     return detailOf(id)
   })
 
+/** POST /admin/patients/:id/mobile: like the server, refuses the same number or one another patient uses. */
+export const changePatientMobile = (id: string, mobile: string, reason: string) =>
+  respond(() => {
+    const row = byId(db().patients, id)
+    if (row.mobile === mobile) throw new ApiError('This is already the patient’s mobile number', 422, { mobile: ['This is already the patient’s mobile number'] })
+    if (db().patients.some((x) => x.id !== id && x.mobile === mobile)) throw new ApiError('This mobile number is already used by another patient', 409)
+    row.mobile = mobile
+    commit('patients')
+    audit(`Changed mobile number (${reason.trim()})`, id)
+    return detailOf(id)
+  })
+
 /** POST /v1/patients/:id/status */
 export const setPatientStatus = (id: string, status: PatientStatus, reason?: string) =>
   respond(() => {

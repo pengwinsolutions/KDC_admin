@@ -29,6 +29,8 @@ interface Row {
   email: string | null
   contactMasked?: boolean
   city: string | null
+  state?: string | null
+  mobileNetwork?: string | null
   gender: string | null
   age: number | null
   bloodGroup: string | null
@@ -98,6 +100,8 @@ function toPatient(r: Row): Patient {
     email: r.email ?? '',
     contactMasked: Boolean(r.contactMasked),
     city: r.city ?? '',
+    state: r.state ?? undefined,
+    mobileNetwork: r.mobileNetwork ?? undefined,
     conditions: [],
     allergies: [],
     family: [],
@@ -277,6 +281,11 @@ export async function createPatient(input: PatientInput): Promise<PatientDetail>
 export async function updatePatient(id: string, input: PatientInput): Promise<PatientDetail> {
   const d = await api.patch<Detail>(`/admin/patients/${encodeURIComponent(id)}`, { name: input.name.trim(), email: input.email?.trim() || null, city: input.city || null })
   return toDetail(d)
+}
+
+/** POST /admin/patients/:id/mobile: moves sign-in to a new number and signs the patient out everywhere (audited). */
+export async function changePatientMobile(id: string, mobile: string, reason: string): Promise<PatientDetail> {
+  return toDetail(await api.post<Detail>(`/admin/patients/${encodeURIComponent(id)}/mobile`, { mobile, reason: reason.trim() }))
 }
 
 /** Suspend = POST /admin/users/:id/block (signs the patient out); active = /activate. */
