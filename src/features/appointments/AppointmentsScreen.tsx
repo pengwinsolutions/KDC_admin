@@ -9,9 +9,10 @@ import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
 import { dateTime, humanize, rupee, count, fromDateTimeInputs, toDateInput, toTimeInput } from '@/lib/format'
 import { opts, plainOpts } from '@/lib/options'
-import { act, fire } from '@/lib/task'
+import { act } from '@/lib/task'
 import { SPECIALTIES } from '@/services/reference.service'
-import { cancelAppointment, getAppointmentSummary, listAppointments, rescheduleAppointment, setAppointmentStatus } from '@/services/appointments.service'
+import { cancelAppointment, getAppointment, getAppointmentSummary, listAppointments, rescheduleAppointment, setAppointmentStatus } from '@/services/appointments.service'
+import { PrescriptionSheet } from '@/features/consultations/PrescriptionSheet'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { Appointment } from '@/types'
@@ -19,23 +20,39 @@ import type { Appointment } from '@/types'
 /** Built on render: specialties and categories come from the server in live mode. */
 const filters = (): FilterDef[] => [
   { key: 'status', label: 'Statuses', options: opts(['waiting', 'upcoming', 'in_progress', 'completed', 'cancelled', 'no_show']) },
-  { key: 'mode', label: 'Modes', options: [{ value: 'video', label: 'Video' }, { value: 'audio', label: 'Audio' }, { value: 'clinic', label: 'In-person' }] },
+  { key: 'mode', label: 'Modes', options: [{ value: 'video', label: 'Video' }, { value: 'clinic', label: 'In-person' }] },
   { key: 'window', label: 'Dates', options: [{ value: 'today', label: 'Today' }, { value: 'upcoming', label: 'Upcoming' }, { value: 'week', label: 'Last 7 days' }, { value: 'month', label: 'Last 30 days' }] },
   { key: 'specialty', label: 'Specialties', options: plainOpts(SPECIALTIES.map((s) => s.name)) },
 ]
 const modeLabel = (m: Appointment['mode']) => (m === 'clinic' ? 'In-person' : humanize(m))
-// Reschedule, status and cancel are appointments.edit's.
-const canChange = (a: Appointment) => can('appointments.edit') && ['upcoming', 'waiting'].includes(a.status)
+// Reschedule, status and cancel are appointments.edit's. The server's own status decides what it accepts
+// (the demo has only the panel status, where "upcoming" stands for confirmed).
+const raw = (a: Appointment) => a.rawStatus ?? (a.status === 'upcoming' ? 'confirmed' : a.status)
+const started = (a: Appointment) => new Date(a.scheduledAt).getTime() <= Date.now()
+const allowed = (a: Appointment) => {
+  if (!can('appointments.edit')) return { reschedule: false, complete: false, noShow: false, cancel: false }
+  const r = raw(a)
+  return {
+    reschedule: ['confirmed', 'waiting'].includes(r),
+    complete: started(a) && ['confirmed', 'waiting', 'in_progress'].includes(r),
+    // A patient in the waiting room was there: the server refuses a no-show.
+    noShow: started(a) && r === 'confirmed',
+    cancel: ['pending_payment', 'requested', 'confirmed', 'waiting'].includes(r),
+  }
+}
+const paid = (a: Appointment) => (a.paymentStatus ? a.paymentStatus === 'paid' : true)
+const payable = (a: Appointment) => a.total ?? a.fee + a.platformFee - a.memberDiscount
 
 export function AppointmentsScreen() {
   const [selected, setSelected] = useState<Appointment | null>(null)
+  const [rxCode, setRxCode] = useState<string | null>(null)
   const [signal, reload] = useReloader()
   const summary = useResource(getAppointmentSummary, String(signal))
 
   const columns: Column<Appointment>[] = [
-    { key: 'id', header: 'Booking', sortable: true, cell: (a) => <span className="tnum font-medium whitespace-nowrap text-ink-700">{a.id}</span>, csv: (a) => a.id },
-    { key: 'patientName', header: 'Patient', sortable: true, cell: (a) => <PersonCell name={a.patientName} />, csv: (a) => a.patientName },
-    { key: 'doctorName', header: 'Doctor', sortable: true, hideBelow: 'md', cell: (a) => <div className="min-w-0"><div className="truncate">{a.doctorName}</div><div className="truncate text-caption text-ink-400">{a.specialty}</div></div>, csv: (a) => a.doctorName },
+    { key: 'id', header: 'Booking', cell: (a) => <span className="tnum font-medium whitespace-nowrap text-ink-700">{a.id}</span>, csv: (a) => a.id },
+    { key: 'patientName', header: 'Patient', cell: (a) => <PersonCell name={a.patientName} />, csv: (a) => a.patientName },
+    { key: 'doctorName', header: 'Doctor', hideBelow: 'md', cell: (a) => <div className="min-w-0"><div className="truncate">{a.doctorName}</div><div className="truncate text-caption text-ink-400">{a.specialty}</div></div>, csv: (a) => a.doctorName },
     { key: 'mode', header: 'Mode', hideBelow: 'lg', cell: (a) => modeLabel(a.mode), csv: (a) => modeLabel(a.mode) },
     { key: 'scheduledAt', header: 'When', sortable: true, cell: (a) => <span className="whitespace-nowrap">{dateTime(a.scheduledAt)}</span>, csv: (a) => dateTime(a.scheduledAt) },
     { key: 'fee', header: 'Fee', sortable: true, align: 'right', hideBelow: 'lg', cell: (a) => rupee(a.fee), csv: (a) => a.fee },
@@ -64,28 +81,51 @@ export function AppointmentsScreen() {
 
   const cancel = (a: Appointment) =>
     confirmAction({
-      title: `Cancel ${a.id}?`, description: `${rupee(a.fee + a.platformFee - a.memberDiscount)} will be refunded to ${a.patientName}.`, confirmLabel: 'Cancel and refund', destructive: true,
+      title: `Cancel ${a.id}?`,
+      description: paid(a) ? `What ${a.patientName} paid (${rupee(payable(a))}) will be refunded in full.` : `Nothing was paid for this booking, so there is nothing to refund. ${a.patientName}'s booking is cancelled.`,
+      confirmLabel: paid(a) ? 'Cancel and refund' : 'Cancel booking', destructive: true,
       reason: { label: 'Reason', options: plainOpts(['Cancelled by patient', 'Doctor unavailable', 'Duplicate booking', 'Technical issue']) },
       onConfirm: async (reason) => {
-        await act(() => cancelAppointment(a.id, reason), 'Appointment cancelled and refunded')
+        await act(() => cancelAppointment(a.id, reason), paid(a) ? 'Appointment cancelled and refunded' : 'Appointment cancelled')
         refresh(a)
       },
     })
 
-  const actions = (a: Appointment): RowAction[] => [
-    { label: 'View details', icon: Eye, onSelect: () => setSelected(a) },
-    ...(canChange(a) ? [
-      { label: 'Reschedule', icon: CalendarClock, onSelect: () => reschedule(a) },
-      { label: 'Mark completed', icon: CheckCircle2, onSelect: () => fire(() => setAppointmentStatus(a.id, 'completed'), 'Marked completed', reload) },
-      { label: 'Mark no-show', icon: UserX, onSelect: () => fire(() => setAppointmentStatus(a.id, 'no_show'), 'Marked no-show', reload) },
-      { label: 'Cancel and refund', icon: Ban, destructive: true, onSelect: () => cancel(a) },
-    ] : []),
-  ]
+  const markCompleted = (a: Appointment) =>
+    confirmAction({
+      title: `Mark ${a.id} completed?`, description: `Closes the visit between ${a.patientName} and ${a.doctorName} and opens record access. This can't be undone.`, confirmLabel: 'Mark completed',
+      reason: { label: 'Reason', placeholder: 'Why is an admin completing this visit?' },
+      onConfirm: async (reason) => {
+        await act(() => setAppointmentStatus(a.id, 'completed', reason), 'Marked completed')
+        refresh(a)
+      },
+    })
+
+  const markNoShow = (a: Appointment) =>
+    confirmAction({
+      title: `Mark ${a.id} as a no-show?`, description: `${a.patientName} didn't attend. The booking closes without a refund. This can't be undone.`, confirmLabel: 'Mark no-show', destructive: true,
+      reason: { label: 'Reason', placeholder: 'For example: patient didn’t join and couldn’t be reached' },
+      onConfirm: async (reason) => {
+        await act(() => setAppointmentStatus(a.id, 'no_show', reason), 'Marked no-show')
+        refresh(a)
+      },
+    })
+
+  const actions = (a: Appointment): RowAction[] => {
+    const ok = allowed(a)
+    return [
+      { label: 'View details', icon: Eye, onSelect: () => setSelected(a) },
+      ...(ok.reschedule ? [{ label: 'Reschedule', icon: CalendarClock, onSelect: () => reschedule(a) }] : []),
+      ...(ok.complete ? [{ label: 'Mark completed', icon: CheckCircle2, onSelect: () => markCompleted(a) }] : []),
+      ...(ok.noShow ? [{ label: 'Mark no-show', icon: UserX, onSelect: () => markNoShow(a) }] : []),
+      ...(ok.cancel ? [{ label: paid(a) ? 'Cancel and refund' : 'Cancel booking', icon: Ban, destructive: true, onSelect: () => cancel(a) }] : []),
+    ]
+  }
 
   const s = summary.data
   return (
     <>
-      <PageHeader title="Appointments" description="Every consultation booking across video, audio and in-person." />
+      <PageHeader title="Appointments" description="Every consultation booking, video and in-person." />
       <StatRow loading={!s} count={5}>
         {s ? (
           <>
@@ -99,25 +139,56 @@ export function AppointmentsScreen() {
       </StatRow>
       <DataTable fetcher={listAppointments} columns={columns} rowKey={(a) => a.id} filters={filters()} searchPlaceholder="Search booking, patient, doctor" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'scheduledAt', dir: 'desc' }} exportName="kdc-appointments" emptyTitle="No appointments" />
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
-        {selected ? (
-          <SheetContent title={selected.id} description={dateTime(selected.scheduledAt)} badge={<StatusBadge status={selected.status} />} footer={canChange(selected) ? (
-            <>
-              <Button variant="destructive-soft" onClick={() => cancel(selected)}><Ban />Cancel and refund</Button>
-              <Button onClick={() => reschedule(selected)}><CalendarClock />Reschedule</Button>
-            </>
-          ) : undefined}>
-            <KV items={[
-              ['Patient', selected.patientName], ['Doctor', selected.doctorName], ['Specialty', selected.specialty], ['Mode', modeLabel(selected.mode)], ['Duration', `${selected.durationMin} min`], ['Follow-up', selected.isFollowUp ? 'Yes' : 'No'],
-              ['Consultation fee', rupee(selected.fee)], ['Platform fee', rupee(selected.platformFee)], ['Subscriber discount', selected.memberDiscount ? `−${rupee(selected.memberDiscount)}` : 'None'], ['Patient pays', rupee(selected.total ?? selected.fee + selected.platformFee - selected.memberDiscount)], ['Payment', selected.paymentStatus ? `${humanize(selected.paymentStatus)}${selected.paidVia ? ` · ${selected.paidVia}` : ''}` : selected.paidVia], ...(selected.prescriptionCode ? [['Prescription', selected.prescriptionCode] as [string, string]] : []), ['Location', selected.location ?? 'Online'],
-            ]} />
-            <div className="mt-4 rounded-chip bg-ink-50 p-3">
-              <p className="text-caption text-ink-400">Reason for visit</p>
-              <p className="text-body-sm text-ink-800">{selected.reason}</p>
-              {selected.cancelReason ? <p className="mt-2 text-caption text-ink-500">Cancellation: {selected.cancelReason}</p> : null}
-            </div>
-          </SheetContent>
-        ) : null}
+        {selected ? <AppointmentSheet row={selected} signal={signal} onCancel={cancel} onReschedule={reschedule} onPrescription={(code) => { setSelected(null); setRxCode(code) }} /> : null}
       </Sheet>
+      <PrescriptionSheet code={rxCode} onClose={() => setRxCode(null)} />
     </>
+  )
+}
+
+/** The list row, then the full record (status history, cancellation and refund) once it loads. */
+function AppointmentSheet({ row, signal, onCancel, onReschedule, onPrescription }: { row: Appointment; signal: number | string; onCancel: (a: Appointment) => void; onReschedule: (a: Appointment) => void; onPrescription: (code: string) => void }) {
+  const detail = useResource(() => getAppointment(row.id), `${row.id}#${signal}`)
+  const a = detail.data ?? row
+  const ok = allowed(a)
+  const c = a.cancellation
+  return (
+    <SheetContent title={a.id} description={dateTime(a.scheduledAt)} badge={<span className="inline-flex items-center gap-1.5"><StatusBadge status={a.status} />{a.awaitingNotes ? <StatusBadge tone="pending" label="Awaiting doctor notes" /> : null}</span>} footer={ok.cancel || ok.reschedule ? (
+      <>
+        {ok.cancel ? <Button variant="destructive-soft" onClick={() => onCancel(a)}><Ban />{paid(a) ? 'Cancel and refund' : 'Cancel booking'}</Button> : null}
+        {ok.reschedule ? <Button onClick={() => onReschedule(a)}><CalendarClock />Reschedule</Button> : null}
+      </>
+    ) : undefined}>
+      <KV items={[
+        ['Patient', a.patientName], ['Doctor', a.doctorName], ['Specialty', a.specialty], ['Mode', modeLabel(a.mode)], ['Duration', `${a.durationMin} min`], ['Follow-up', a.isFollowUp ? 'Yes' : 'No'],
+        ['Consultation fee', rupee(a.fee)], ['Platform fee', rupee(a.platformFee)], ['Subscriber discount', a.memberDiscount ? `−${rupee(a.memberDiscount)}` : 'None'], ['Patient pays', rupee(payable(a))], ['Payment', a.paymentStatus ? `${humanize(a.paymentStatus)}${a.paidVia ? ` · ${a.paidVia}` : ''}` : a.paidVia],
+        ...(a.prescriptionCode ? [['Prescription', <button key="rx" type="button" className="font-medium text-brand-700 underline-offset-2 hover:underline" onClick={() => onPrescription(a.prescriptionCode!)}>{a.prescriptionCode}</button>] as [string, React.ReactNode]] : []),
+        ['Location', a.location ?? 'Online'],
+        ...(a.lateMinutes ? [['Doctor running late', `${a.lateMinutes} min`] as [string, string]] : []),
+      ]} />
+      <div className="mt-4 rounded-chip bg-ink-50 p-3">
+        <p className="text-caption text-ink-400">Reason for visit</p>
+        <p className="text-body-sm text-ink-800">{a.reason}</p>
+        {a.cancelReason ? <p className="mt-2 text-caption text-ink-500">{a.status === 'no_show' ? 'No-show' : 'Cancellation'}: {a.cancelReason}</p> : null}
+        {c ? (
+          <p className="mt-1 text-caption text-ink-500">
+            {[c.by ? `By ${humanize(c.by)}` : null, c.at ? dateTime(c.at) : null, c.refundAmount !== null ? `Refunded ${rupee(c.refundAmount)}` : null, c.lateFee ? `Late fee ${rupee(c.lateFee)}` : null].filter(Boolean).join(' · ')}
+          </p>
+        ) : null}
+      </div>
+      {a.history?.length ? (
+        <div className="mt-4">
+          <p className="mb-2 text-caption text-ink-400">Status history</p>
+          <ol className="space-y-2">
+            {a.history.map((h, i) => (
+              <li key={i} className="text-body-sm text-ink-800">
+                <span className="font-medium">{h.from ? `${humanize(h.from)} → ` : ''}{humanize(h.to)}</span>
+                <span className="block text-caption text-ink-500">{[humanize(h.by), dateTime(h.at), h.reason].filter(Boolean).join(' · ')}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+    </SheetContent>
   )
 }

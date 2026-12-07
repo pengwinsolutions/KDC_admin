@@ -30,15 +30,17 @@ export const getPaymentStats = () =>
 export const getTransaction = (id: string) => respond(() => byId(db().transactions, id))
 
 /** POST /v1/payments/:id/refund */
-export const refundTransaction = (id: string, reason: string) =>
+export const refundTransaction = (id: string, reason: string, opts: { reverseDoctorEarning?: boolean } = {}) =>
   respond(() => {
     const row = byId(db().transactions, id)
-    if (row.status !== 'paid') throw new ApiError('Only paid transactions can be refunded.', 409)
+    if (row.status !== 'paid' && row.status !== 'partially_refunded') throw new ApiError('Only paid transactions can be refunded.', 409)
+    if (opts.reverseDoctorEarning && row.type !== 'Consultation') throw new ApiError('Only consultations have doctor earnings.', 422)
     row.status = 'refunded'
     row.refundedAt = nowIso()
     row.refundReason = reason
+    row.refundedAmount = row.amount
     commit('transactions')
-    audit('Refunded transaction', id)
+    audit(opts.reverseDoctorEarning ? 'Refunded transaction and reversed doctor earning' : 'Refunded transaction', id)
     return row
   })
 

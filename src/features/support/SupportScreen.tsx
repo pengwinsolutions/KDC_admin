@@ -31,7 +31,7 @@ const PRIORITIES = plainOpts(['Low', 'Medium', 'High', 'Urgent'])
 const filters: FilterDef[] = [
   { key: 'status', label: 'Statuses', options: STATUSES },
   { key: 'priority', label: 'Priorities', options: PRIORITIES },
-  { key: 'requesterType', label: 'Requesters', options: plainOpts(['Patient', 'Doctor']) },
+  { key: 'requesterType', label: 'Requesters', options: plainOpts(['Patient', 'Doctor', 'Agent']) },
   { key: 'assigned', label: 'Assignment', options: [{ value: 'yes', label: 'Assigned' }, { value: 'no', label: 'Unassigned' }] },
 ]
 
@@ -164,7 +164,7 @@ function TicketDrawer({ id, onChanged }: { id: string; onChanged: () => void }) 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div><Label>Status</Label><Select ariaLabel="Status" value={t.status} onValueChange={(v) => change(() => setTicketStatus(id, v as TicketStatus), 'Status updated')} options={STATUSES} disabled={!canEdit} /></div>
         <div><Label>Priority</Label><Select ariaLabel="Priority" value={t.priority} onValueChange={(v) => change(() => setTicketPriority(id, v as TicketPriority), 'Priority updated')} options={PRIORITIES} disabled={!canEdit} /></div>
-        <div><Label>Assignee</Label><Select ariaLabel="Assignee" value={t.assignee ?? ''} placeholder="Unassigned" onValueChange={(v) => v && change(() => assignTicket(id, v), `Assigned to ${v}`)} options={plainOpts(SUPPORT_AGENTS)} disabled={!canEdit} /></div>
+        <div><Label>Assignee</Label><Select ariaLabel="Assignee" value={t.assignee ?? ''} placeholder="Unassigned" onValueChange={(v) => (v ? change(() => assignTicket(id, v), `Assigned to ${v}`) : t.assignee ? change(() => assignTicket(id, null), 'Back in the queue') : undefined)} options={[{ value: '', label: 'Unassigned' }, ...plainOpts(SUPPORT_AGENTS)]} disabled={!canEdit} /></div>
       </div>
       <p className="tnum mt-3 text-caption text-ink-400">Raised by {t.requesterName} ({t.requesterType}) on {dateTime(t.createdAt)}{t.bookingRef ? <> · about <span className="font-medium text-ink-600">{t.bookingRef}</span></> : null}</p>
       <ol className="mt-3 space-y-3">

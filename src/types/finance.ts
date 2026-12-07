@@ -1,7 +1,7 @@
 import type { ConsultMode } from './people'
 
 export type TxType = 'Consultation' | 'Pharmacy' | 'Diagnostics' | 'Membership'
-export type TxStatus = 'paid' | 'pending' | 'failed' | 'refunded'
+export type TxStatus = 'paid' | 'pending' | 'failed' | 'refunded' | 'partially_refunded' | 'cancelled'
 
 export interface Transaction {
   id: string
@@ -11,6 +11,8 @@ export interface Transaction {
   title: string
   ref: string
   amount: number
+  /** Rupees already refunded (live: a partial refund leaves the rest refundable). */
+  refundedAmount?: number
   method: string
   gatewayRef: string
   status: TxStatus

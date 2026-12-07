@@ -169,12 +169,14 @@ function Totals({ taxable, gst, total, className }: { taxable: number; gst: numb
 const inr2 = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const rupee2 = (n: number) => `₹${inr2.format(n)}`
 
-function Attachment({ id, name }: { id: string; name: string | null }) {
+/** `receiptCode`: the file is the saved receipt's attachment, so it is read through the receipt (any staff who can view it), not /files (uploader only). */
+function Attachment({ id, name, receiptCode }: { id: string; name: string | null; receiptCode?: string | null }) {
+  const { inv } = useStoreScope()
   const [busy, setBusy] = useState(false)
   const open = async () => {
     setBusy(true)
     try {
-      const f = await fileContent(id)
+      const f = receiptCode ? await inv.receiptAttachment(receiptCode) : await fileContent(id)
       saveBlob(f.blob, f.name ?? name ?? `supplier-invoice-${id}`)
     } catch (e) {
       toast.error(errorText(e))
@@ -211,7 +213,7 @@ function ReceiptView({ receipt: r }: { receipt: Receipt }) {
             ['Supplier', poView && r.supplierCode ? <Link key="s" href={href(`/suppliers/${encodeURIComponent(r.supplierCode)}`)} className="text-brand-700 hover:underline">{r.supplierName} <span className="tnum text-caption text-ink-400">{r.supplierCode}</span></Link> : r.supplierName],
             ['Supplier GSTIN', r.supplierGstin ?? '—'],
             ['Invoice', `${r.supplierInvoiceNo}, ${date(r.supplierInvoiceDate)}`],
-            ['Invoice file', r.attachmentFileId ? <Attachment key="a" id={r.attachmentFileId} name={r.attachmentName} /> : '—'],
+            ['Invoice file', r.attachmentFileId ? <Attachment key="a" id={r.attachmentFileId} name={r.attachmentName} receiptCode={r.code} /> : '—'],
             ['Created', [dateTime(r.createdAt), r.createdBy].filter((x) => x && x !== '—').join(' · ') || '—'],
             ...(r.status === 'posted' ? ([['Posted', [dateTime(r.postedAt), r.postedBy].filter((x) => x && x !== '—').join(' · ') || '—']] as [string, string][]) : []),
           ]}
@@ -558,7 +560,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
           {attachment ? (
             <>
               <span className="inline-flex items-center gap-1.5 text-body-sm text-ink-600"><Paperclip className="size-4 text-ink-400" aria-hidden />Invoice file:</span>
-              <Attachment id={attachment.id} name={attachment.name} />
+              <Attachment id={attachment.id} name={attachment.name} receiptCode={code && attachment.id === receipt?.attachmentFileId ? code : null} />
               <Button variant="ghost" size="sm" onClick={() => { setAttachment(null); touch() }} aria-label="Remove the invoice file"><X />Remove</Button>
             </>
           ) : (

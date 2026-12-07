@@ -156,17 +156,18 @@ export async function createRole(name: string, description: string): Promise<Rol
   return toRole(r, names)
 }
 
+/** PATCH /admin/roles/:id {name, description} (system roles are refused). */
+export async function updateRole(id: string, name: string, description: string): Promise<Role> {
+  const [r, names] = await Promise.all([api.patch<RoleRow>(`/admin/roles/${encodeURIComponent(id)}`, { name: name.trim(), description: description.trim() }), modules()])
+  return toRole(r, names)
+}
+
 /**
- * PATCH /admin/roles/:id with permission slugs. Permissions of modules the panel's
- * matrix doesn't show (field agents, audit log) are kept as they are.
+ * PATCH /admin/roles/:id with the role's full set of permission slugs, from the
+ * catalogue matrix (field agents, the audit log and extras such as `labs.report` included).
  */
-export async function saveRolePermissions(id: string, permissions: Record<string, Permission[]>): Promise<Role> {
-  const names = await modules()
-  const current = await api.get<RoleRow>(`/admin/roles/${encodeURIComponent(id)}`)
-  const shown = new Set(names.map(moduleSlug))
-  const kept = current.permissions.filter((slug) => !shown.has(slug.split('.')[0]))
-  const chosen = Object.entries(permissions).flatMap(([name, actions]) => actions.map((a) => `${moduleSlug(name)}.${a}`))
-  const r = await api.patch<RoleRow>(`/admin/roles/${encodeURIComponent(id)}`, { permissions: [...new Set([...kept, ...chosen])] })
+export async function saveRolePermissions(id: string, slugs: string[]): Promise<Role> {
+  const [r, names] = await Promise.all([api.patch<RoleRow>(`/admin/roles/${encodeURIComponent(id)}`, { permissions: [...new Set(slugs)] }), modules()])
   return toRole(r, names)
 }
 

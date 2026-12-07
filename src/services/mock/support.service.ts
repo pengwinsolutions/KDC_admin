@@ -43,7 +43,7 @@ export const replyTicket = (id: string, text: string, internal: boolean, attachm
 /** PATCH /v1/support/tickets/:id */
 export const setTicketStatus = (id: string, status: TicketStatus) => patch(id, `Set ticket status to ${status}`, (t) => { t.status = status })
 export const setTicketPriority = (id: string, priority: TicketPriority) => patch(id, `Set ticket priority to ${priority}`, (t) => { t.priority = priority })
-export const assignTicket = (id: string, assignee: string) => patch(id, `Assigned ticket to ${assignee}`, (t) => { t.assignee = assignee })
+export const assignTicket = (id: string, assignee: string | null) => patch(id, assignee ? `Assigned ticket to ${assignee}` : 'Unassigned ticket', (t) => { t.assignee = assignee ?? undefined })
 
 /** Demo data has no files: attaching and opening attachments need the live backend. */
 type Uploaded = { id: number; name: string; mime: string; sizeBytes: number }

@@ -84,6 +84,15 @@ export const holdPayout = (id: string, note: string) =>
     return row
   })
 
+/** GET /v1/payouts/:id/bank-details (demo: a made-up account number ending in the masked digits). */
+export const getPayoutBankDetails = (id: string) =>
+  respond(() => {
+    const row = byId(db().payouts, id)
+    const last4 = /(\d{4})\s*$/.exec(row.bank)?.[1] ?? '0000'
+    audit('Viewed payout bank account', id)
+    return { holder: row.doctorName, accountNumber: `50100${String(row.id.replace(/\D/g, '')).padStart(7, '0')}${last4}`, ifsc: row.ifsc, bankName: row.bank.replace(/\s*•+\s*\d*$/, '') || null, branch: null as string | null }
+  })
+
 /** POST /v1/payouts/cycles — builds the next weekly batch from doctors with an open scheduled run. */
 export const runPayoutCycle = () =>
   respond(() => {

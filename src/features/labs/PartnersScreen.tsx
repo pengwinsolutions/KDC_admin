@@ -64,10 +64,15 @@ type FormValues = Record<string, FieldValue>
 function body(v: FormValues, editing: LabDetail | null) {
   const s = (k: string) => String(v[k] ?? '').trim()
   const out: Record<string, unknown> = { name: s('name'), city: s('city'), locality: s('locality'), nablNo: s('nablNo'), nablExpiry: s('nablExpiry'), phone: s('phone'), status: s('status'), homeCollection: Boolean(v.homeCollection) }
-  for (const k of ['legalName', 'addressLine', 'pincode', 'state', 'contactPerson', 'invoicePrefix']) if (s(k)) out[k] = s(k)
-  for (const k of ['gstin', 'email']) if (s(k)) out[k] = s(k)
-  else if (editing?.[k as 'gstin' | 'email']) out[k] = null
-  for (const k of ['cutoffMinutes', 'defaultSlotCapacity', 'lat', 'lng']) if (s(k)) out[k] = Number(s(k))
+  // Blanked on edit: send null so the stored value is cleared (the server accepts null for these).
+  const before = (editing ?? {}) as unknown as Record<string, unknown>
+  const had = (k: string) => before[k] !== null && before[k] !== undefined && before[k] !== ''
+  if (s('invoicePrefix')) out.invoicePrefix = s('invoicePrefix')
+  for (const k of ['legalName', 'addressLine', 'pincode', 'state', 'contactPerson', 'gstin', 'email']) if (s(k)) out[k] = s(k)
+  else if (had(k)) out[k] = null
+  for (const k of ['cutoffMinutes', 'defaultSlotCapacity']) if (s(k)) out[k] = Number(s(k))
+  for (const k of ['lat', 'lng']) if (s(k)) out[k] = Number(s(k))
+  else if (had(k)) out[k] = null
   if (s('commissionPct')) out.commissionPct = Number(s('commissionPct'))
   else if (editing && editing.commissionPct !== null) out.commissionPct = null
   return out

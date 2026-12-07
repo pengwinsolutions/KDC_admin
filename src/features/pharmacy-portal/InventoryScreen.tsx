@@ -76,7 +76,8 @@ export function PharmacyInventoryScreen({ initial, initialSearch, initialPage }:
 
   const actions = (r: InventoryRow): RowAction[] => [
     { label: 'Open batches', icon: Eye, onSelect: () => router.push(href(r)) },
-    { label: 'Movements', icon: ArrowRightLeft, onSelect: () => router.push(at(`/movements?medicineCode=${encodeURIComponent(r.medicineCode)}`)) },
+    // The movements report needs reports.view (as on the item screen).
+    ...(caps.reports ? [{ label: 'Movements', icon: ArrowRightLeft, onSelect: () => router.push(at(`/movements?medicineCode=${encodeURIComponent(r.medicineCode)}`)) }] : []),
   ]
 
   const setLevels = (rows: InventoryRow[], clear: () => void) =>

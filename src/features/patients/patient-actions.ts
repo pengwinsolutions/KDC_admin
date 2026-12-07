@@ -56,14 +56,15 @@ export const reactivatePatient = (p: Patient, done: () => void) => fire(() => se
 
 export function sendPatientNotification(p: Patient): FormOptions<{ title: string; body: string }> {
   return {
-    title: `Notify ${p.name}`,
+    title: `Message ${p.name}`,
+    description: 'They get it in the KDC+ app’s inbox and as a notification on their phone. Recorded in the activity log.',
     fields: [
-      { name: 'title', label: 'Title', required: true, full: true },
-      { name: 'body', label: 'Message', type: 'textarea', required: true, full: true },
+      { name: 'title', label: 'Title', required: true, full: true, placeholder: 'e.g. Your report is ready', validate: (v) => (String(v).trim().length < 3 ? 'At least 3 characters' : String(v).trim().length > 80 ? 'At most 80 characters' : undefined) },
+      { name: 'body', label: 'Message', type: 'textarea', required: true, full: true, validate: (v) => (String(v).trim().length < 5 ? 'At least 5 characters' : String(v).trim().length > 500 ? 'At most 500 characters' : undefined) },
     ],
     submitLabel: 'Send',
     onSubmit: async (v) => {
-      await act(() => notifyPatient(p.id, v.title), 'Notification sent')
+      await act(() => notifyPatient(p.id, v.title, v.body), 'Message sent')
     },
   }
 }

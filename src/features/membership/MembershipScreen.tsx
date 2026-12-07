@@ -60,13 +60,15 @@ export function MembershipScreen() {
 
   // Extend, auto-renew and cancel are membership.edit's.
   const canEdit = can('membership.edit')
+  // Only a running subscription can be extended, renewed or cancelled.
+  const running = (m: Member) => m.status === 'active' || m.status === 'expiring'
   const actions = (m: Member): RowAction[] => [
     { label: 'View subscriber', icon: Eye, onSelect: () => setSelected(m) },
-    ...(canEdit ? [
+    ...(canEdit && running(m) ? [
       { label: 'Extend', icon: CalendarPlus, onSelect: () => extend(m) },
       { label: m.autoRenew ? 'Turn off auto-renew' : 'Turn on auto-renew', icon: RefreshCw, onSelect: () => toggleRenew(m) },
+      { label: 'Cancel subscription', icon: Ban, destructive: true, onSelect: () => cancel(m) },
     ] : []),
-    ...(canEdit && (m.status === 'active' || m.status === 'expiring') ? [{ label: 'Cancel subscription', icon: Ban, destructive: true, onSelect: () => cancel(m) }] : []),
   ]
 
   const s = stats.data
@@ -91,9 +93,9 @@ export function MembershipScreen() {
       </div>
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
         {selected ? (
-          <SheetContent title={selected.name} description={selected.id} badge={<StatusBadge status={selected.status} />} footer={canEdit ? <>
+          <SheetContent title={selected.name} description={selected.id} badge={<StatusBadge status={selected.status} />} footer={canEdit && running(selected) ? <>
             <Button variant="secondary" onClick={() => toggleRenew(selected)}><RefreshCw />{selected.autoRenew ? 'Turn off auto-renew' : 'Turn on auto-renew'}</Button>
-            {selected.status === 'active' || selected.status === 'expiring' ? <Button variant="destructive-soft" onClick={() => cancel(selected)}><Ban />Cancel</Button> : null}
+            <Button variant="destructive-soft" onClick={() => cancel(selected)}><Ban />Cancel</Button>
             <Button onClick={() => extend(selected)}><CalendarPlus />Extend</Button>
           </> : undefined}>
             <KV items={[['Plan', selected.planName], ['Subscriber rate', `${selected.discount}%`], ['Price paid', rupee(selected.pricePaid)], ['Mobile', selected.mobile], ['City', selected.city], ['Since', date(selected.startedAt)], ['Renews', date(selected.renewsAt)], ['Auto-renew', selected.autoRenew ? 'On' : 'Off']]} />

@@ -180,11 +180,29 @@ export const createRole = (name: string, description: string) =>
     return row
   })
 
-/** PUT /v1/roles/:id/permissions */
-export const saveRolePermissions = (id: string, permissions: Record<string, Permission[]>) =>
+/** PATCH /v1/roles/:id: name and description. */
+export const updateRole = (id: string, name: string, description: string) =>
   respond(() => {
     const row = byId(db().roles, id)
     if (row.system) throw new ApiError('System roles cannot be changed.', 409)
+    row.name = name.trim()
+    row.description = description.trim()
+    commit('roles')
+    audit('Renamed role', row.name)
+    return row
+  })
+
+/** PUT /v1/roles/:id/permissions: the role's full set of permission slugs (the demo keeps them as its matrix). */
+export const saveRolePermissions = (id: string, slugs: string[]) =>
+  respond(() => {
+    const row = byId(db().roles, id)
+    if (row.system) throw new ApiError('System roles cannot be changed.', 409)
+    const held = new Set(slugs)
+    const permissions: Record<string, Permission[]> = {}
+    for (const name of ADMIN_MODULES) {
+      const granted = ACCESS_ACTIONS.filter((a) => held.has(`${moduleSlug(name)}.${a}`))
+      if (granted.length) permissions[name] = granted
+    }
     row.permissions = permissions
     commit('roles')
     audit('Changed role permissions', row.name)

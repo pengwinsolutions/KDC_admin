@@ -12,16 +12,24 @@ import { LIVE } from '@/lib/api/config'
 import { count, date, dateTime, rupee, rupeeCompact } from '@/lib/format'
 import { opts } from '@/lib/options'
 import { act } from '@/lib/task'
-import { getPayoutStats, holdPayout, listPayoutCycles, listPayouts, markPayoutFailed, markPayoutPaid, releasePayout, releasePayouts, runPayoutCycle } from '@/services/payouts.service'
+import { getPayoutBankDetails, getPayoutStats, holdPayout, listPayoutCycles, listPayouts, markPayoutFailed, markPayoutPaid, releasePayout, releasePayouts, runPayoutCycle } from '@/services/payouts.service'
 import { countBankAccountsToVerify } from '@/services/finance-ops.service'
 import { confirmAction } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { Payout } from '@/types'
 
-const canRelease = (p: Payout) => p.status !== 'paid'
+type BankDetails = Awaited<ReturnType<typeof getPayoutBankDetails>>
+
+/** The statuses the server releases from (a processing payout is already sent). */
+const canRelease = (p: Payout) => p.status === 'scheduled' || p.status === 'on_hold' || p.status === 'failed'
 
 export function PayoutsScreen() {
-  const [selected, setSelected] = useState<Payout | null>(null)
+  const [selected, setSelectedRow] = useState<Payout | null>(null)
+  const [bankDetails, setBankDetails] = useState<{ id: string; details: BankDetails } | null>(null)
+  const setSelected = (p: Payout | null) => {
+    setSelectedRow(p)
+    setBankDetails(null)
+  }
   const [signal, reload] = useReloader()
   const stats = useResource(getPayoutStats, String(signal))
   const fetchCycles = useCallback(() => listPayoutCycles(), [])
@@ -44,6 +52,7 @@ export function PayoutsScreen() {
   const release = (p: Payout) => confirmAction({ title: `Release ${rupee(p.net)} to ${p.doctorName}?`, description: `Sent to ${p.bank}.`, confirmLabel: 'Release payout', onConfirm: async () => { await act(() => releasePayout(p.id), 'Payout released'); refresh() } })
   const paid = (p: Payout) => confirmAction({ title: `Mark ${p.id} paid?`, description: `${rupee(p.net)} to ${p.doctorName}. Enter the bank’s UTR for the transfer.`, confirmLabel: 'Mark paid', reason: { label: 'Bank UTR', placeholder: 'e.g. HDFCN52026111412345', validate: (v) => (/^[A-Za-z0-9]{8,30}$/.test(v) ? undefined : 'A UTR is 8–30 letters or digits, no spaces.') }, onConfirm: async (utr) => { await act(() => markPayoutPaid(p.id, utr.trim().toUpperCase()), 'Payout marked paid'); refresh() } })
   const failed = (p: Payout) => confirmAction({ title: `Mark ${p.id} failed?`, description: 'The bank returned the transfer. It can be released again.', confirmLabel: 'Mark failed', destructive: true, reason: { label: 'Reason', placeholder: 'e.g. Account closed' }, onConfirm: async (reason) => { await act(() => markPayoutFailed(p.id, reason), 'Payout marked failed'); refresh() } })
+  const showAccount = (p: Payout) => confirmAction({ title: `Show the full account for ${p.id}?`, description: 'For making the transfer by hand. Every view is recorded in the audit log.', confirmLabel: 'Show account', onConfirm: async () => { const details = await act(() => getPayoutBankDetails(p.id), 'Account shown. This view is in the audit log.'); setBankDetails({ id: p.id, details }) } })
   const hold = (p: Payout) => confirmAction({ title: `Hold payout ${p.id}?`, confirmLabel: 'Place on hold', reason: { label: 'Reason', placeholder: 'Why is this payout on hold?' }, onConfirm: async (reason) => { await act(() => holdPayout(p.id, reason), 'Payout on hold'); refresh() } })
 
   const columns: Column<Payout>[] = [
@@ -66,14 +75,14 @@ export function PayoutsScreen() {
   ]
 
   const runCycle = () =>
-    confirmAction({ title: 'Generate the next payout cycle?', description: 'Creates scheduled payouts for the next weekly cycle.', confirmLabel: 'Generate cycle', onConfirm: async () => { await act(() => runPayoutCycle(), (r) => `${r.count} payouts scheduled for ${date(r.cycle)}`); reload() } })
+    confirmAction({ title: 'Generate a payout cycle?', description: 'Builds a payout cycle dated today from cleared earnings. Doctors without a verified bank account are put on hold.', confirmLabel: 'Generate cycle', onConfirm: async () => { await act(() => runPayoutCycle(), (r) => `${r.count} payouts built for ${date(r.cycle)}. Any on hold need a verified bank account.`); reload() } })
 
   const s = stats.data
   return (
     <>
       <PageHeader title="Payouts" description="Weekly settlements to doctors, net of platform fee and TDS under Section 194J." actions={<>
         {LIVE ? <Button variant="secondary" asChild><Link href="/finance/bank-accounts"><Banknote />Bank accounts{toVerify.data ? ` · ${count(toVerify.data)} to verify` : ''}</Link></Button> : null}
-        {canEdit ? <Button onClick={runCycle}><CalendarPlus />Generate next cycle</Button> : null}
+        {canEdit ? <Button onClick={runCycle}><CalendarPlus />Generate cycle</Button> : null}
       </>} />
       <StatRow loading={!s}>
         {s ? (
@@ -112,8 +121,14 @@ export function PayoutsScreen() {
           <SheetContent title={selected.doctorName} description={`${selected.id} · cycle ${date(selected.cycle)}`} badge={<StatusBadge status={selected.status} />} footer={<>
             {canEdit && (selected.status === 'scheduled' || selected.status === 'failed') ? <Button variant="secondary" onClick={() => hold(selected)}><PauseCircle />Place on hold</Button> : null}
             {canApprove && canRelease(selected) ? <Button onClick={() => release(selected)}><Play />{selected.status === 'failed' ? 'Retry' : 'Release'}</Button> : null}
+            {canApprove && selected.status === 'processing' ? <><Button variant="secondary" onClick={() => failed(selected)}><XCircle />Mark failed</Button><Button onClick={() => paid(selected)}><CheckCircle2 />Mark paid</Button></> : null}
           </>}>
             <KV items={[['Consultations', count(selected.consults)], ['Gross fees', rupee(selected.gross)], ['Platform fee', `−${rupee(selected.commission)}`], ['TDS 194J', `−${rupee(selected.tds)}`], ['Net payout', rupee(selected.net)], ['Bank account', selected.bank], ['IFSC', selected.ifsc], ['UTR', selected.utr ?? '—'], ['Paid on', dateTime(selected.paidAt)]]} />
+            {canApprove && (selected.status === 'processing' || canRelease(selected)) ? (
+              bankDetails?.id === selected.id ? (
+                <div className="mt-3"><KV items={[['Account holder', bankDetails.details.holder], ['Account number', <span key="n" className="tnum select-all">{bankDetails.details.accountNumber}</span>], ['IFSC', bankDetails.details.ifsc], ['Bank', bankDetails.details.bankName ?? '—'], ['Branch', bankDetails.details.branch ?? '—']]} /></div>
+              ) : <Button className="mt-3" variant="secondary" size="sm" onClick={() => showAccount(selected)}><Landmark />Show full account</Button>
+            ) : null}
             {selected.note ? <p className="mt-3 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">{selected.note}</p> : null}
           </SheetContent>
         ) : null}

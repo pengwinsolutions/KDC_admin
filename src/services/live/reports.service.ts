@@ -1,6 +1,6 @@
 import { api } from '@/lib/api/http'
 import { listQuery, mapPage } from '@/lib/api/list'
-import type { ListParams, Paged, ScheduledReport } from '@/types'
+import type { ListParams, Paged, ScheduledReport, ScheduledReportPatch } from '@/types'
 import type * as mock from '../mock/reports.service'
 
 type Report = Awaited<ReturnType<typeof mock.getReport>>
@@ -18,8 +18,15 @@ interface ScheduleRow {
   frequencyText: string
   recipientsText: string
   nextRun: string | null
+  status: 'active' | 'paused'
+  lastRun: string | null
+  lastStatus: string | null
+  lastError: string | null
 }
-const toRow = (s: ScheduleRow): ScheduledReport => ({ id: s.id, name: s.name, kind: s.kind, report: s.report, frequency: s.frequencyText, recipients: s.recipientsText, nextRun: s.nextRun ?? '' })
+const toRow = (s: ScheduleRow): ScheduledReport => ({
+  id: s.id, name: s.name, kind: s.kind, report: s.report, frequency: s.frequencyText, recipients: s.recipientsText, nextRun: s.nextRun ?? '',
+  status: s.status, lastRun: s.lastRun, lastStatus: s.lastStatus, lastError: s.lastError,
+})
 
 /** GET /admin/reports/schedules. */
 export async function listScheduledReports(params: ListParams): Promise<Paged<ScheduledReport>> {
@@ -36,6 +43,17 @@ export async function listReportKinds(): Promise<{ value: string; label: string 
 /** POST /admin/reports/schedules {name, kind, frequency, recipients}. */
 export async function scheduleReport(input: Omit<ScheduledReport, 'id' | 'nextRun'>): Promise<ScheduledReport> {
   return toRow(await api.post<ScheduleRow>('/admin/reports/schedules', { name: input.name, kind: input.kind, frequency: input.frequency, recipients: input.recipients }))
+}
+
+/** PATCH /admin/reports/schedules/:code: edit, pause (status paused) or resume (active). */
+export async function updateScheduledReport(id: string, patch: ScheduledReportPatch): Promise<ScheduledReport> {
+  return toRow(await api.patch<ScheduleRow>(`/admin/reports/schedules/${encodeURIComponent(id)}`, patch))
+}
+
+/** POST /admin/reports/schedules/:code/run: sends it now (within a minute); the schedule carries on as before. */
+export async function runScheduledReport(id: string): Promise<boolean> {
+  await api.post(`/admin/reports/schedules/${encodeURIComponent(id)}/run`)
+  return true
 }
 
 /** DELETE /admin/reports/schedules/:code. */

@@ -13,7 +13,8 @@ import { can } from '@/store/session.store'
  */
 export const ADMIN_MODULES: string[] = [...MODULES]
 export const CITIES = CITY_LIST
-export const SPECIALTIES: { name: string; qual: string; fee: number }[] = []
+/** slug: the server's filter key, which survives a rename. */
+export const SPECIALTIES: { name: string; qual: string; fee: number; slug?: string }[] = []
 export const MEDICINE_CATEGORIES: string[] = []
 export const TEST_CATEGORIES: string[] = []
 export const REVIEWERS: string[] = []
@@ -31,14 +32,14 @@ export function loadReference(): Promise<void> {
   loaded ??= (async () => {
     const quiet = <T>(p: Promise<T>, fallback: T) => p.catch(() => fallback)
     const [specialties, medicineCategories, testCategories, reviewers, support] = await Promise.all([
-      quiet(api.get<{ name: string }[]>('/public/specialties'), []),
+      quiet(api.get<{ name: string; slug: string }[]>('/public/specialties'), []),
       quiet(api.get<{ name: string }[]>('/public/medicine-categories'), []),
       quiet(api.get<{ name: string }[]>('/public/test-categories'), []),
       // Only asked for when the admin works in that module; otherwise the list stays empty.
       can('verification.view') ? quiet(api.get<{ id: number; name: string }[]>('/admin/staff', { can: 'verification.edit' }), []) : [],
       can('support.view') ? quiet(api.get<{ id: number; name: string }[]>('/admin/staff', { can: 'support.view' }), []) : [],
     ])
-    fill(SPECIALTIES, specialties.map((s) => ({ name: s.name, qual: '', fee: 0 })))
+    fill(SPECIALTIES, specialties.map((s) => ({ name: s.name, qual: '', fee: 0, slug: s.slug })))
     fill(MEDICINE_CATEGORIES, medicineCategories.map((c) => c.name))
     fill(TEST_CATEGORIES, testCategories.map((c) => c.name))
     fill(REVIEWERS, reviewers.map((r) => r.name))

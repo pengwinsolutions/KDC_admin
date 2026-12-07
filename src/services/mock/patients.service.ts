@@ -307,11 +307,11 @@ export const createPatient = (input: PatientInput) =>
     return detailOf(row.id)
   })
 
-/** PATCH /v1/patients/:id: like the server, only name, email and city change. */
+/** PATCH /v1/patients/:id: name, email, city and the account holder's date of birth, gender and blood group. */
 export const updatePatient = (id: string, input: PatientInput) =>
   respond(() => {
     const row = byId(db().patients, id)
-    Object.assign(row, { name: input.name, email: input.email, city: input.city })
+    Object.assign(row, { name: input.name, email: input.email, city: input.city, blood: input.blood, ...(input.gender ? { gender: input.gender } : {}), ...(input.dob ? { age: ageFrom(input.dob) } : {}) })
     commit('patients')
     audit('Updated patient', id)
     return detailOf(id)
@@ -341,8 +341,8 @@ export const setPatientStatus = (id: string, status: PatientStatus, reason?: str
   })
 
 /** POST /v1/patients/:id/notify */
-export const notifyPatient = (id: string, title: string) =>
+export const notifyPatient = (id: string, title: string, body = '') =>
   respond(() => {
-    audit(`Sent notification "${title}"`, id)
+    audit(`Sent message "${title}"${body ? ` (${body.length} characters)` : ''}`, id)
     return true
   })

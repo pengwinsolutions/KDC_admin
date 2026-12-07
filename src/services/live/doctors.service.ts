@@ -64,6 +64,7 @@ interface Row {
   statusReason: string | null
   verificationStatus: DoctorVerificationStatus | null
   hiddenReasons?: string[]
+  accountStatus?: DoctorRow['accountStatus']
   onDuty: boolean
   duty: DoctorDuty
   nextSlotAt: string | null
@@ -144,6 +145,7 @@ function toRow(r: Row): DoctorRow {
     statusReason: r.statusReason ?? undefined,
     verificationStatus: r.verificationStatus ?? 'draft',
     hiddenReasons: r.hiddenReasons,
+    accountStatus: r.accountStatus,
     duty: r.duty,
     onDuty: r.onDuty,
     nextSlotAt: r.nextSlotAt,
@@ -262,6 +264,11 @@ export async function listDoctorReviews(id: string, page = 1, rating?: number): 
   return { ...r, rows: r.rows.map((x) => ({ ...x, id: String(x.id) })) }
 }
 
+/** PATCH /admin/doctors/:id/reviews/:reviewId: hide a review from patients, or show it again (audited). */
+export async function setDoctorReviewPublished(id: string, reviewId: string, published: boolean): Promise<void> {
+  await api.patch(`/admin/doctors/${encodeURIComponent(id)}/reviews/${encodeURIComponent(reviewId)}`, { published })
+}
+
 export async function getDoctorVerification(id: string): Promise<DoctorVerificationRecord> {
   const r = await api.get<{ status: DoctorVerificationStatus; verifiedAt: string | null; documents: Detail['documents']; qualifications: Detail['profile']['qualifications']; cycles: (DoctorVerificationRecord['cycles'][number] & { id: number })[] }>(`/admin/doctors/${encodeURIComponent(id)}/verification`)
   return {
@@ -322,6 +329,13 @@ export async function updateDoctor(id: string, input: DoctorUpdate): Promise<Doc
     ...(input.fees && Object.keys(input.fees).length ? { fees: input.fees } : {}),
   }
   return toDetail(await api.patch<Detail>(`/admin/doctors/${encodeURIComponent(id)}`, body))
+}
+
+/** POST /admin/users/:id/block {reason} (signs the doctor out; audited), or /activate to lift a block. */
+export async function setDoctorAccountBlocked(id: string, blocked: boolean, reason?: string): Promise<DoctorDetail> {
+  if (blocked) await api.post(`/admin/users/${encodeURIComponent(id)}/block`, { reason: reason?.trim() || 'Blocked by an administrator' })
+  else await api.post(`/admin/users/${encodeURIComponent(id)}/activate`)
+  return getDoctor(id)
 }
 
 /** POST /admin/doctors/:id/status. A reason is needed for anything but active; suspending cancels upcoming appointments with refunds. */

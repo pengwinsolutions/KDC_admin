@@ -8,10 +8,12 @@ import { useResource } from '@/hooks/useResource'
 import { count } from '@/lib/format'
 import { act, fire } from '@/lib/task'
 import { createCategory, listCategories, updateCategory, type CategoryInput } from '@/services/medicines.service'
-import { openForm } from '@/store/overlay.store'
+import { confirmAction, openForm } from '@/store/overlay.store'
 import type { MedicineCategory } from '@/types'
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+/** The server's limit for a category's sort order. */
+const MAX_SORT = 1000
 
 /** Admin → Medicines → Categories: what the patient app's shop is grouped by. */
 export function CategoriesPanel({ canEdit, onChanged }: { canEdit: boolean; onChanged: () => void }) {
@@ -30,12 +32,25 @@ export function CategoriesPanel({ canEdit, onChanged }: { canEdit: boolean; onCh
       fields: [
         { name: 'name', label: 'Name', required: true, full: true },
         { name: 'slug', label: 'Slug', placeholder: 'Made from the name', hint: 'Lowercase letters, digits and dashes. Used in links.', validate: (v) => (String(v).trim() && !SLUG.test(String(v).trim()) ? 'Use lowercase letters, digits and dashes.' : undefined) },
-        { name: 'sort', label: 'Sort order', type: 'number', min: 0, max: 30000, hint: 'Lower comes first.' },
+        { name: 'sort', label: 'Sort order', type: 'number', min: 0, max: MAX_SORT, hint: `0–${MAX_SORT}. Lower comes first.` },
       ],
-      initial: c ? { name: c.name, slug: c.slug, sort: c.sort } : { sort: rows?.length ? Math.max(...rows.map((r) => r.sort)) + 10 : 10 },
+      initial: c ? { name: c.name, slug: c.slug, sort: c.sort } : { sort: rows?.length ? Math.min(MAX_SORT, Math.max(...rows.map((r) => r.sort)) + 10) : 10 },
       submitLabel: c ? 'Save' : 'Add category',
       onSubmit: async (v) => {
         await act(() => (c ? updateCategory(c.id, { name: v.name, slug: v.slug || undefined, sort: Number(v.sort) }) : createCategory({ name: v.name, slug: v.slug || undefined, sort: Number(v.sort) })), c ? 'Category updated' : 'Category added')
+        done()
+      },
+    })
+
+  /** Hides the category and its medicines from the patient app's shop: asks first. */
+  const deactivate = (c: MedicineCategory) =>
+    confirmAction({
+      title: `Deactivate ${c.name}?`,
+      description: `${c.medicineCount === undefined ? 'Its medicines are' : c.medicineCount === 1 ? 'Its 1 medicine is' : `Its ${count(c.medicineCount)} medicines are`} hidden from the patient app’s shop until you activate it again.`,
+      confirmLabel: 'Deactivate',
+      destructive: true,
+      onConfirm: async () => {
+        await act(() => updateCategory(c.id, { active: false }), `${c.name} deactivated`)
         done()
       },
     })
@@ -47,7 +62,9 @@ export function CategoriesPanel({ canEdit, onChanged }: { canEdit: boolean; onCh
     if (j < 0 || j >= rows.length) return
     setBusy(true)
     try {
-      const sorted = rows.map((r, k) => ({ ...r, target: (k + 1) * 10 }))
+      // Steps of 10, closer together when that would pass the server's maximum.
+      const step = Math.max(1, Math.min(10, Math.floor(MAX_SORT / rows.length)))
+      const sorted = rows.map((r, k) => ({ ...r, target: (k + 1) * step }))
       ;[sorted[i].target, sorted[j].target] = [sorted[j].target, sorted[i].target]
       const changes = sorted.filter((r) => r.target !== r.sort)
       await act(async () => {
@@ -87,7 +104,7 @@ export function CategoriesPanel({ canEdit, onChanged }: { canEdit: boolean; onCh
                     <Button variant="ghost" size="icon-sm" aria-label={`Move ${c.name} up`} disabled={busy || i <= 0} onClick={() => void move(i, -1)}><ArrowUp /></Button>
                     <Button variant="ghost" size="icon-sm" aria-label={`Move ${c.name} down`} disabled={busy || i < 0 || i >= (rows?.length ?? 0) - 1} onClick={() => void move(i, 1)}><ArrowDown /></Button>
                     <Button variant="ghost" size="icon-sm" aria-label={`Edit ${c.name}`} onClick={() => form(c)}><Pencil /></Button>
-                    <Button variant="ghost" size="sm" aria-label={`${c.active ? 'Deactivate' : 'Activate'} ${c.name}`} onClick={() => fire(() => updateCategory(c.id, { active: !c.active }), c.active ? `${c.name} deactivated` : `${c.name} activated`, done)}>
+                    <Button variant="ghost" size="sm" aria-label={`${c.active ? 'Deactivate' : 'Activate'} ${c.name}`} onClick={() => (c.active ? deactivate(c) : fire(() => updateCategory(c.id, { active: true }), `${c.name} activated`, done))}>
                       <Power />
                       <span className="hidden sm:inline">{c.active ? 'Deactivate' : 'Activate'}</span>
                     </Button>

@@ -9,6 +9,8 @@ import { DOCUMENT_LABEL, downloadDocument, printDocument, type DocumentsBase, ty
 import type { PharmacyOrder } from '@/types'
 import { Section } from './order-detail-parts'
 import { useStoreScope, type StoreKind } from './store-scope'
+import { usePortalPermissions } from './usePortalPermissions'
+import { useSessionStore } from '@/store/session.store'
 
 /** Partner portal: its own routes; the KDC+ Store screens (admin): the admin documents routes. */
 export const documentsBase = (kind: StoreKind): DocumentsBase => (kind === 'admin' ? '/admin/pharmacy' : '/pharmacy-portal')
@@ -39,6 +41,10 @@ export function packingSlipAction(o: PharmacyOrder, kind: StoreKind): RowAction[
 export function OrderDocuments({ order }: { order: Pick<PharmacyOrder, 'id' | 'status' | 'rxRequired'> }) {
   const { kind } = useStoreScope()
   const base = documentsBase(kind)
+  // The tax invoice needs billing.view on the portal (slip and labels: orders.view); KDC+ Store admins read it with pharmacy.view.
+  const owner = useSessionStore((s) => s.session?.pharmacyRole === 'owner')
+  const permissions = usePortalPermissions()
+  const canInvoice = kind !== 'portal' || owner || Boolean(permissions?.includes('billing.view'))
   const [busy, setBusy] = useState<string | null>(null)
   if (order.status === 'cancelled') return null
   const go = (key: string, task: () => Promise<void>) => {
@@ -48,7 +54,7 @@ export function OrderDocuments({ order }: { order: Pick<PharmacyOrder, 'id' | 's
   return (
     <Section icon={FileText} title="Documents" description="Packing slip and tax invoice">
       <ul className="divide-y divide-ink-50">
-        {documentsFor(order).map(({ doc, ready, hint }) => {
+        {documentsFor(order).filter(({ doc }) => doc !== 'invoice' || canInvoice).map(({ doc, ready, hint }) => {
           const Icon = ICON[doc]
           return (
             <li key={doc} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5 first:pt-0 last:pb-0">

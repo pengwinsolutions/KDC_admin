@@ -62,7 +62,10 @@ export async function createRule(input: RuleInput): Promise<CommissionRule> {
  */
 export async function updateRule(id: string, input: Partial<RuleInput>): Promise<CommissionRule> {
   const path = `/admin/commission-rules/${encodeURIComponent(id)}`
-  if (id.startsWith('default-')) return toRule(await api.patch<RuleRow>(path, input.percent === undefined ? {} : { percent: Number(input.percent) }))
+  if (id.startsWith('default-')) {
+    if (input.percent === undefined || Object.keys(input).some((k) => k !== 'percent')) throw new ApiError('A default rule only takes a new percent: it always applies.', 409)
+    return toRule(await api.patch<RuleRow>(path, { percent: Number(input.percent) }))
+  }
   const current = await api.get<RuleRow>(path)
   const body: Record<string, unknown> = {}
   if (input.name !== undefined) body.name = input.name

@@ -12,7 +12,7 @@ import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { LIVE } from '@/lib/api/config'
 import { deleteContent, listArticles, listBanners, listFaqs, listPages, saveArticle, saveBanner, saveFaq, savePage, setContentStatus, type ArticleInput, type BannerInput, type FaqInput } from '@/services/content.service'
-import { confirmAction, openForm } from '@/store/overlay.store'
+import { confirmAction, openForm, type FormField } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { Article, Banner, CmsPage, Faq, PublishStatus } from '@/types'
 
@@ -45,10 +45,12 @@ export function ContentScreen() {
   const [signal, reload] = useReloader()
   const [tab, setTab] = useState('banners')
 
-  // Every content change is content.edit's.
+  // Every content change is content.edit's; publishing also needs content.approve (checked again on the server).
   const canEdit = can('content.edit')
+  const canPublish = can('content.approve')
+  const statusField = (full?: boolean): FormField => ({ name: 'status', label: 'Status', type: 'select', required: true, full, options: canPublish ? STATUS : STATUS.filter((o) => o.value !== 'published'), ...(canPublish ? {} : { hint: 'Publishing needs content approval rights: save as a draft for review.' }) })
   const statusActions = (collection: Collection, row: { id: string; status: PublishStatus }, title: string): RowAction[] => !canEdit ? [] : [
-    ...(row.status !== 'published' ? [{ label: 'Publish', icon: Send, onSelect: () => fire(() => setContentStatus(collection, row.id, 'published'), 'Published', reload) }] : []),
+    ...(row.status !== 'published' && canPublish ? [{ label: 'Publish', icon: Send, onSelect: () => fire(() => setContentStatus(collection, row.id, 'published'), 'Published', reload) }] : []),
     ...(row.status === 'published' ? [{ label: 'Unpublish', icon: Eye, onSelect: () => fire(() => setContentStatus(collection, row.id, 'draft'), 'Moved to draft', reload) }] : []),
     ...(row.status !== 'archived' ? [{ label: 'Archive', icon: Archive, onSelect: () => fire(() => setContentStatus(collection, row.id, 'archived'), 'Archived', reload) }] : []),
     { label: 'Delete', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Delete “${title}”?`, confirmLabel: 'Delete', destructive: true, onConfirm: async () => { await act(() => deleteContent(collection, row.id), 'Deleted'); reload() } }) },
@@ -64,7 +66,7 @@ export function ContentScreen() {
         { name: 'link', label: 'Link', required: true, placeholder: '/app/offers' },
         { name: 'start', label: 'Starts', type: 'date', required: true },
         { name: 'end', label: 'Ends', type: 'date', required: true, validate: (v, all) => (String(v) < String(all.start) ? 'End date must be after the start date.' : undefined) },
-        { name: 'status', label: 'Status', type: 'select', required: true, options: STATUS },
+        statusField(),
       ],
       initial: b ? { ...b, start: toDateInput(b.startsAt), end: toDateInput(b.endsAt) } : { status: 'draft', link: '/app/offers', start: toDateInput(nowIso()), end: toDateInput(end) },
       submitLabel: b ? 'Save banner' : 'Create banner',
@@ -80,7 +82,7 @@ export function ContentScreen() {
         { name: 'author', label: 'Author', required: true, placeholder: 'Dr. Arjun Mehta' },
         { name: 'summary', label: 'Summary', type: 'textarea', required: true, full: true },
         ...(LIVE ? [{ name: 'body' as const, label: 'Article text', type: 'textarea' as const, required: !a, full: true, hint: a ? 'Leave empty to keep the current text.' : 'Paragraphs separated by a blank line.' }] : []),
-        { name: 'status', label: 'Status', type: 'select', required: true, options: STATUS, full: true },
+        statusField(true),
       ],
       initial: a ? { ...a } : { status: 'draft' },
       submitLabel: a ? 'Save article' : 'Create article',
@@ -93,7 +95,7 @@ export function ContentScreen() {
         { name: 'question', label: 'Question', required: true, full: true },
         { name: 'answer', label: 'Answer', type: 'textarea', required: true, full: true },
         { name: 'topic', label: 'Topic', type: 'select', required: true, options: TOPICS },
-        { name: 'status', label: 'Status', type: 'select', required: true, options: STATUS },
+        statusField(),
       ],
       initial: f ? { ...f } : { status: 'draft' },
       submitLabel: f ? 'Save FAQ' : 'Create FAQ',
@@ -112,7 +114,7 @@ export function ContentScreen() {
         ]),
         { name: 'title', label: 'Title', required: true, full: true },
         { name: 'text', label: 'Sections', type: 'textarea', required: true, full: true, hint: 'Start each section with a line “## Heading”; the text below it is the section.', validate: (v) => (textToSections(String(v)).some((x) => x.body) ? undefined : 'Add at least one “## Heading” line with text under it.') },
-        { name: 'status', label: 'Status', type: 'select', required: true, options: STATUS },
+        statusField(),
       ],
       initial: pg ? { title: pg.title, text: sectionsToText(pg.sections), status: pg.status } : { audience: 'all', status: 'draft', text: '## \n' },
       submitLabel: pg ? 'Save page' : 'Create page',
@@ -124,24 +126,24 @@ export function ContentScreen() {
     })
 
   const bannerColumns: Column<Banner>[] = [
-    { key: 'title', header: 'Banner', sortable: true, cell: (b) => <span className="font-medium text-ink-800">{b.title}</span>, csv: (b) => b.title },
-    { key: 'placement', header: 'Placement', sortable: true, hideBelow: 'md', cell: (b) => placementLabel(b.placement), csv: (b) => placementLabel(b.placement) },
-    { key: 'startsAt', header: 'Runs', sortable: true, hideBelow: 'lg', cell: (b) => <span className="whitespace-nowrap">{date(b.startsAt)} – {date(b.endsAt)}</span>, csv: (b) => date(b.startsAt) },
-    { key: 'clicks', header: 'Clicks', sortable: true, align: 'right', cell: (b) => count(b.clicks), csv: (b) => b.clicks },
-    { key: 'status', header: 'Status', sortable: true, cell: (b) => <StatusBadge status={b.status} />, csv: (b) => b.status },
+    { key: 'title', header: 'Banner', sortable: !LIVE, cell: (b) => <span className="font-medium text-ink-800">{b.title}</span>, csv: (b) => b.title },
+    { key: 'placement', header: 'Placement', sortable: !LIVE, hideBelow: 'md', cell: (b) => placementLabel(b.placement), csv: (b) => placementLabel(b.placement) },
+    { key: 'startsAt', header: 'Runs', sortable: !LIVE, hideBelow: 'lg', cell: (b) => <span className="whitespace-nowrap">{date(b.startsAt)} – {date(b.endsAt)}</span>, csv: (b) => date(b.startsAt) },
+    { key: 'clicks', header: 'Clicks', sortable: !LIVE, align: 'right', cell: (b) => count(b.clicks), csv: (b) => b.clicks },
+    { key: 'status', header: 'Status', sortable: !LIVE, cell: (b) => <StatusBadge status={b.status} />, csv: (b) => b.status },
   ]
   const articleColumns: Column<Article>[] = [
-    { key: 'title', header: 'Article', sortable: true, cell: (a) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{a.title}</div><div className="truncate text-caption text-ink-400">{a.author}</div></div>, csv: (a) => a.title },
-    { key: 'category', header: 'Category', sortable: true, hideBelow: 'md', cell: (a) => a.category, csv: (a) => a.category },
-    { key: 'updatedAt', header: 'Updated', sortable: true, hideBelow: 'lg', cell: (a) => <span className="whitespace-nowrap">{date(a.updatedAt)}</span>, csv: (a) => date(a.updatedAt) },
-    { key: 'reads', header: 'Reads', sortable: true, align: 'right', cell: (a) => count(a.reads), csv: (a) => a.reads },
-    { key: 'status', header: 'Status', sortable: true, cell: (a) => <StatusBadge status={a.status} />, csv: (a) => a.status },
+    { key: 'title', header: 'Article', sortable: !LIVE, cell: (a) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{a.title}</div><div className="truncate text-caption text-ink-400">{a.author}</div></div>, csv: (a) => a.title },
+    { key: 'category', header: 'Category', sortable: !LIVE, hideBelow: 'md', cell: (a) => a.category, csv: (a) => a.category },
+    { key: 'updatedAt', header: 'Updated', sortable: !LIVE, hideBelow: 'lg', cell: (a) => <span className="whitespace-nowrap">{date(a.updatedAt)}</span>, csv: (a) => date(a.updatedAt) },
+    { key: 'reads', header: 'Reads', sortable: !LIVE, align: 'right', cell: (a) => count(a.reads), csv: (a) => a.reads },
+    { key: 'status', header: 'Status', sortable: !LIVE, cell: (a) => <StatusBadge status={a.status} />, csv: (a) => a.status },
   ]
   const faqColumns: Column<Faq>[] = [
-    { key: 'question', header: 'Question', sortable: true, cell: (f) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{f.question}</div><div className="truncate text-caption text-ink-400">{f.answer}</div></div>, csv: (f) => f.question },
-    { key: 'topic', header: 'Topic', sortable: true, hideBelow: 'md', cell: (f) => f.topic, csv: (f) => f.topic },
-    { key: 'updatedAt', header: 'Updated', sortable: true, hideBelow: 'lg', cell: (f) => <span className="whitespace-nowrap">{date(f.updatedAt)}</span>, csv: (f) => date(f.updatedAt) },
-    { key: 'status', header: 'Status', sortable: true, cell: (f) => <StatusBadge status={f.status} />, csv: (f) => f.status },
+    { key: 'question', header: 'Question', sortable: !LIVE, cell: (f) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{f.question}</div><div className="truncate text-caption text-ink-400">{f.answer}</div></div>, csv: (f) => f.question },
+    { key: 'topic', header: 'Topic', sortable: !LIVE, hideBelow: 'md', cell: (f) => f.topic, csv: (f) => f.topic },
+    { key: 'updatedAt', header: 'Updated', sortable: !LIVE, hideBelow: 'lg', cell: (f) => <span className="whitespace-nowrap">{date(f.updatedAt)}</span>, csv: (f) => date(f.updatedAt) },
+    { key: 'status', header: 'Status', sortable: !LIVE, cell: (f) => <StatusBadge status={f.status} />, csv: (f) => f.status },
   ]
 
   const pageColumns: Column<CmsPage>[] = [

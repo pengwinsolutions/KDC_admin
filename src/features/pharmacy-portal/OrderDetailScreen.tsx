@@ -232,8 +232,10 @@ function RxItem({ code, rx }: { code: string; rx: RxRef }) {
   return <UploadViewer code={code} fileId={rx.fileId} name={rx.name} />
 }
 
-function UploadViewer({ code, fileId, name }: { code: string; fileId: number | string; name: string | null }) {
+/** An uploaded prescription, shown in place. `load` fetches the file elsewhere (the admin order sheet); the store's route by default. */
+export function UploadViewer({ code, fileId, name, load }: { code: string; fileId: number | string; name: string | null; load?: (code: string, fileId: number | string) => Promise<{ blob: Blob; name: string | null }> }) {
   const { orders } = useStoreScope()
+  const fetchFile = load ?? orders.prescriptionFile
   const [file, setFile] = useState<{ url: string; type: string; blob: Blob; name: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
@@ -241,7 +243,7 @@ function UploadViewer({ code, fileId, name }: { code: string; fileId: number | s
   useEffect(() => {
     let alive = true
     let url: string | null = null
-    orders.prescriptionFile(code, fileId).then(
+    fetchFile(code, fileId).then(
       ({ blob, name: served }) => {
         if (!alive) return
         url = URL.createObjectURL(blob)
@@ -254,7 +256,7 @@ function UploadViewer({ code, fileId, name }: { code: string; fileId: number | s
       alive = false
       if (url) URL.revokeObjectURL(url)
     }
-  }, [orders, code, fileId, name, tick])
+  }, [fetchFile, code, fileId, name, tick])
 
   const label = name ?? `Uploaded prescription ${fileId}`
   return (

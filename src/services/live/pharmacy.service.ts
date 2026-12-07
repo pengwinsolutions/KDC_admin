@@ -1,5 +1,4 @@
 import { api } from '@/lib/api/http'
-import { ApiError } from '@/lib/api/errors'
 import { allPages, listQuery, mapPage, pagedList } from '@/lib/api/list'
 import type { InviteOutcome, ListParams, OrderLine, OrderStatus, Paged, Pharmacy, PharmacyOrder, PharmacyStaff, PharmacyStaffAccessInput, PharmacyStaffInput, PharmacyStaffProfile } from '@/types'
 import { nextOrderStatus } from '../mock/pharmacy.service'
@@ -8,6 +7,8 @@ import { localPage } from './labs.service'
 import { inviteExtras, rowsOf, toOutcome, toStaff, type StaffRow } from '../portal/staff'
 import { inventoryQuery, movementQuery, toInventoryRow, toMovement, type InventoryRow, type Movement } from '../portal/inventory'
 import { toOps, type OrderOps, type PrescriberInput } from '../portal/delivery'
+import type { RxRef } from '../portal/pharmacy'
+import type { OrderChange } from '../portal/returns'
 
 export { nextOrderStatus }
 
@@ -65,7 +66,7 @@ export interface OrderRow {
 export const addressText = (a: Address | null) => (a ? [a.line, a.area, [a.city, a.pincode].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '')
 
 /** An admin order row with the Wave 2 fields (SLA, attempts, declines…); read them with `opsOf`. */
-export type AdminPharmacyOrder = PharmacyOrder & { ops: OrderOps; paymentMethod: string | null; paymentStatus: string | null; paidVia: string | null; deliverySlot: string | null }
+export type AdminPharmacyOrder = PharmacyOrder & { ops: OrderOps; prescriptions: RxRef[]; paymentMethod: string | null; paymentStatus: string | null; paidVia: string | null; deliverySlot: string | null }
 
 /** The Wave 2 fields of an order from the live server (null from the demo, or a row without them). */
 export const opsOf = (o: PharmacyOrder): OrderOps | null => (o as Partial<AdminPharmacyOrder>).ops ?? null
@@ -91,6 +92,8 @@ export const toOrder = (o: OrderRow): AdminPharmacyOrder => ({
   rider: o.rider?.name,
   cancelReason: o.cancellation?.reason ?? undefined,
   ops: toOps(o),
+  // The detail lists the order's prescriptions (KDC+ codes or uploaded files); list rows have none.
+  prescriptions: (o as { prescriptions?: RxRef[] }).prescriptions ?? [],
   paymentMethod: (o as { paymentMethod?: string | null }).paymentMethod ?? null,
   paymentStatus: (o as { paymentStatus?: string | null }).paymentStatus ?? null,
   paidVia: (o as { paidVia?: string | null }).paidVia ?? null,
@@ -151,6 +154,20 @@ export async function assignOrder(id: string, pharmacyCode: string): Promise<Pha
   return toOrder(await api.post<OrderRow>(`/admin/pharmacy/orders/${encodeURIComponent(id)}/assign`, { pharmacyCode }))
 }
 
+/** GET /admin/pharmacy/orders/:code/prescriptions/:fileId/content: an uploaded prescription, for the viewer. */
+export const orderPrescriptionFile = (id: string, fileId: number | string) => api.file(`/admin/pharmacy/orders/${encodeURIComponent(id)}/prescriptions/${encodeURIComponent(String(fileId))}/content`)
+
+/** GET /admin/pharmacy/orders/:code/changes: the substitutions and quantity changes the pharmacy proposed (read-only here). */
+export async function listAdminOrderChanges(id: string): Promise<OrderChange[]> {
+  const r = await api.get<OrderChange[] | { rows: OrderChange[] }>(`/admin/pharmacy/orders/${encodeURIComponent(id)}/changes`)
+  return Array.isArray(r) ? r : (r?.rows ?? [])
+}
+
+/** POST /admin/pharmacy/orders/:code/verify {approve: false, note}: rejects the prescription, which cancels the order (and refunds it). */
+export async function rejectPrescription(id: string, note: string): Promise<PharmacyOrder> {
+  return toOrder(await api.post<OrderRow>(`/admin/pharmacy/orders/${encodeURIComponent(id)}/verify`, { approve: false, note: note.trim().slice(0, 255) }))
+}
+
 /** POST /admin/pharmacy/orders/:code/verify {approve: true}: the pharmacist's check of an uploaded prescription. */
 export async function verifyPrescription(id: string): Promise<PharmacyOrder> {
   return toOrder(await api.post<OrderRow>(`/admin/pharmacy/orders/${encodeURIComponent(id)}/verify`, { approve: true }))
@@ -201,12 +218,8 @@ interface PharmacyRow {
 const PARTNER_TEXT = ['legalName', 'addressLine', 'pincode', 'state', 'pharmacistName', 'pharmacistRegNo', 'invoicePrefix'] as const
 const PARTNER_NUMBERS = ['nearExpiryDays', 'minShelfLifeDays', 'defaultReorderLevel'] as const
 
-/** Partners with no commission of their own use the platform default (null); the form shows 0 and must not save that as 0%. */
-const defaultCommission = new Set<string>()
-
+/** Partners with no commission of their own (null) use the platform default: `commissionDefault`, with commissionPct 0. */
 const toPharmacy = (p: PharmacyRow): PartnerPharmacy => {
-  if (p.commissionPct === null) defaultCommission.add(p.id)
-  else defaultCommission.delete(p.id)
   return {
     id: p.id,
     name: p.name,
@@ -218,6 +231,7 @@ const toPharmacy = (p: PharmacyRow): PartnerPharmacy => {
     rating: Number(p.rating ?? 0),
     coverageKm: p.coverageKm,
     commissionPct: Number(p.commissionPct ?? 0),
+    commissionDefault: p.commissionPct === null,
     status: p.status,
     ...Object.fromEntries(PARTNER_TEXT.filter((k) => p[k] !== undefined && p[k] !== null).map((k) => [k, String(p[k])])),
     ...Object.fromEntries(PARTNER_NUMBERS.filter((k) => p[k] !== undefined && p[k] !== null).map((k) => [k, Number(p[k])])),
@@ -250,7 +264,11 @@ function body(code: string | null, input: Partial<PharmacyInput>) {
   if (input.phone !== undefined) out.phone = input.phone
   if (input.coverageKm !== undefined) out.coverageKm = Number(input.coverageKm)
   if (input.status !== undefined) out.status = input.status
-  if (input.commissionPct !== undefined && !(code && defaultCommission.has(code) && Number(input.commissionPct) === 0)) out.commissionPct = Number(input.commissionPct)
+  // null: back to the platform default (left out on create, where that is the default).
+  const commission = input.commissionPct as number | null | undefined
+  if (commission === null) {
+    if (code) out.commissionPct = null
+  } else if (commission !== undefined) out.commissionPct = Number(commission)
   // Blank optional text clears it on edit (null) and is left out on create.
   for (const k of PARTNER_TEXT) {
     const v = input[k]
@@ -298,13 +316,6 @@ export async function createPharmacy(input: PharmacyInput): Promise<Pharmacy> {
 /** PATCH /admin/pharmacies/:code */
 export async function updatePharmacy(id: string, input: Partial<PharmacyInput>): Promise<Pharmacy> {
   return toPharmacy(await api.patch<PharmacyRow>(`/admin/pharmacies/${encodeURIComponent(id)}`, body(id, input)))
-}
-
-/** Partners are never deleted (orders point to them): removing one deactivates it, so it gets no new orders. */
-export async function deletePharmacy(id: string): Promise<boolean> {
-  if (!id) throw new ApiError('Pharmacy not found.', 404)
-  await api.patch(`/admin/pharmacies/${encodeURIComponent(id)}`, { status: 'inactive' })
-  return true
 }
 
 /* ---------------------------------------------------------------- partner stock (read-only mirrors) */

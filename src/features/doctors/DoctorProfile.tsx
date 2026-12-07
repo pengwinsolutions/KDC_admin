@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { ArrowLeft, Award, Ban, CalendarClock, CalendarOff, Copy, FileText, History, IndianRupee, MapPin, Pencil, Pin, PinOff, RotateCcw, ShieldCheck, Star, StickyNote, Timer, TrendingUp, UserRound, UserX, Video, Wallet } from 'lucide-react'
+import { ArrowLeft, Award, Ban, CalendarClock, CalendarOff, Copy, ExternalLink, Eye, EyeOff, FileText, History, Info, IndianRupee, Lock, LockOpen, MapPin, Pencil, Pin, PinOff, RotateCcw, ShieldCheck, Star, StickyNote, Timer, TrendingUp, UserRound, UserX, Video, Wallet } from 'lucide-react'
 import { DataTable, type Column } from '@/components/data/data-table'
 import { Avatar, EmptyState, ErrorState, InfoCard, KV, Panel, SectionTitle, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -12,7 +12,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useResource } from '@/hooks/useResource'
 import { count, date, dateTime, humanize, rupee } from '@/lib/format'
-import { act } from '@/lib/task'
+import { act, fire } from '@/lib/task'
+import { errorText } from '@/lib/api/errors'
+import { documentFile } from '@/services/live/verification.service'
 import { cn } from '@/lib/utils'
 import {
   addDoctorNote,
@@ -25,12 +27,14 @@ import {
   listDoctorAppointments,
   listDoctorNotes,
   listDoctorReviews,
+  setDoctorAccountBlocked,
   setDoctorNotePinned,
+  setDoctorReviewPublished,
 } from '@/services/doctors.service'
 import { confirmAction } from '@/store/overlay.store'
 import { ApolloToggle } from './ApolloToggle'
 import { can } from '@/store/session.store'
-import type { Appointment, ConsultMode, DoctorDetail, DoctorPerformanceWindow, ListParams, PatientNote, PatientTimelineEntry } from '@/types'
+import type { Appointment, ConsultMode, DoctorDetail, DoctorVerificationRecord, DoctorPerformanceWindow, ListParams, PatientNote, PatientTimelineEntry } from '@/types'
 import { TimelineItem } from '../patients/PatientDetailScreen'
 import { ConsultsByMonth, EarningsByMonth, RatingTrend } from './charts'
 import { changeDoctorStatus, editHref, markOnLeave, suspendDoctor } from './doctor-actions'
@@ -40,7 +44,8 @@ const TABS = ['overview', 'schedule', 'appointments', 'earnings', 'reviews', 've
 type Tab = (typeof TABS)[number]
 const MAX_NOTE = 2000
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const MODES: ConsultMode[] = ['video', 'audio', 'clinic']
+/** Audio consultations are retired; a legacy audio fee stays on the record but isn't shown here. */
+const MODES: ConsultMode[] = ['video', 'clinic']
 
 const copy = (text: string) =>
   void navigator.clipboard?.writeText(text).then(
@@ -129,12 +134,15 @@ export function DoctorProfile({ id }: { id: string }) {
               <>
                 {d.status === 'active' ? <Button variant="secondary" size="sm" onClick={() => confirmAction(markOnLeave(d, reload))}><CalendarOff />Mark on leave</Button> : null}
                 {d.status === 'on_leave' ? <Button variant="secondary" size="sm" onClick={() => void changeDoctorStatus(d, 'active', reload)}><RotateCcw />Mark active</Button> : null}
-                {d.status === 'suspended' ? (
-                  <Button variant="secondary" size="sm" onClick={() => void changeDoctorStatus(d, 'active', reload)}><RotateCcw />Reactivate</Button>
-                ) : (
-                  <Button variant="destructive-soft" size="sm" onClick={() => confirmAction(suspendDoctor(d, reload))}><Ban />Suspend</Button>
-                )}
+                {d.status === 'suspended' || d.status === 'inactive' ? <Button variant="secondary" size="sm" onClick={() => void changeDoctorStatus(d, 'active', reload)}><RotateCcw />Reactivate</Button> : null}
+                {d.status !== 'suspended' ? <Button variant="destructive-soft" size="sm" onClick={() => confirmAction(suspendDoctor(d, reload))}><Ban />Suspend</Button> : null}
               </>
+            ) : null}
+            {/* The sign-in account (blocking signs the doctor out; a doctor who deactivated their own account comes back with Reactivate). */}
+            {canEdit && d.accountStatus === 'blocked' ? (
+              <Button variant="secondary" size="sm" onClick={() => confirmAction({ title: `Unblock ${d.name}’s login?`, description: 'They can sign in to the doctor app again. An account that never set a password goes back to invite pending.', confirmLabel: 'Unblock login', onConfirm: async () => { await act(() => setDoctorAccountBlocked(d.id, false), 'Login unblocked'); reload() } })}><LockOpen />Unblock login</Button>
+            ) : canEdit && (d.accountStatus === 'active' || d.accountStatus === 'pending') ? (
+              <Button variant="ghost" size="sm" onClick={() => confirmAction({ title: `Block ${d.name}’s login?`, description: 'They are signed out and can’t sign in to the doctor app until unblocked. Their practising status doesn’t change. Recorded in the audit log.', confirmLabel: 'Block login', destructive: true, reason: { label: 'Reason', placeholder: 'Why is this login being blocked?', validate: (r) => (r.length < 3 || r.length > 255 ? '3 to 255 characters.' : undefined) }, onConfirm: async (reason) => { await act(() => setDoctorAccountBlocked(d.id, true, reason), 'Login blocked'); reload() } })}><Lock />Block login</Button>
             ) : null}
             {d.application && can('verification.view') ? (
               <Button variant={inQueue ? 'primary' : 'ghost'} size="sm" asChild>
@@ -243,7 +251,7 @@ function Overview({ d }: { d: DoctorDetail }) {
       </div>
       <div className="min-w-0 space-y-4">
         <InfoCard icon={IndianRupee} title="Fees by consultation type" tint="from-indigo-500 to-indigo-600">
-          <ul className="grid grid-cols-3 gap-2">
+          <ul className="grid grid-cols-2 gap-2">
             {MODES.map((m) => (
               <li key={m} className={cn('rounded-tile border bg-white p-3', d.fees[m] === null ? 'border-dashed border-ink-100' : 'border-ink-100')}>
                 <div className="text-caption text-ink-500">{MODE_LABEL[m]}</div>
@@ -484,6 +492,7 @@ function Reviews({ id }: { id: string }) {
   const [rating, setRating] = useState<number | undefined>()
   const key = `${id}|${page}|${rating ?? ''}`
   const res = useResource(useCallback(() => listDoctorReviews(id, page, rating), [id, page, rating]), key)
+  const canModerate = can('doctors.edit')
   if (res.error) return <ErrorState message={res.error} onRetry={res.reload} />
   if (!res.data) return <Skeleton className="h-60" />
   const r = res.data
@@ -518,6 +527,13 @@ function Reviews({ id }: { id: string }) {
                   <Rating rating={x.rating} reviews={1} compact />
                   {x.tags.map((t) => <span key={t} className="rounded-chip bg-ink-50 px-1.5 py-0.5 text-caption text-ink-600">{t}</span>)}
                   {!x.published ? <StatusBadge label="Hidden" tone="neutral" /> : null}
+                  {canModerate ? (
+                    x.published ? (
+                      <Button variant="ghost" size="sm" onClick={() => confirmAction({ title: 'Hide this review?', description: 'Patients won’t see it and it stops counting towards the public rating. Recorded in the audit log.', confirmLabel: 'Hide review', destructive: true, onConfirm: async () => { await act(() => setDoctorReviewPublished(id, x.id, false), 'Review hidden'); res.reload() } })}><EyeOff />Hide</Button>
+                    ) : (
+                      <Button variant="ghost" size="sm" onClick={() => fire(() => setDoctorReviewPublished(id, x.id, true), 'Review shown again', res.reload)}><Eye />Show</Button>
+                    )
+                  ) : null}
                   <span className="tnum ml-auto text-caption text-ink-400">{x.appointmentCode} · {MODE_LABEL[x.mode as ConsultMode] ?? x.mode} · <When iso={x.createdAt} /></span>
                 </div>
                 {x.note ? <p className="mt-1 text-body-sm text-ink-700">{x.note}</p> : null}
@@ -537,73 +553,184 @@ function Reviews({ id }: { id: string }) {
   )
 }
 
+/** Opens an uploaded document in a new tab (the content route needs the session, so it's fetched first). */
+async function openDocument(fileId: string, label: string) {
+  const tab = window.open('', '_blank')
+  try {
+    const f = await documentFile(Number(fileId))
+    const url = URL.createObjectURL(f.blob)
+    if (tab) tab.location.href = url
+    else window.location.href = url
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  } catch (e) {
+    tab?.close()
+    toast.error(`Couldn’t open the ${label.toLowerCase()}: ${errorText(e)}`)
+  }
+}
+
+const OPEN_CYCLE = ['submitted', 'in_review', 'docs_requested', 'ready']
+
+/** Where verification stands and the one thing to do next, with the way in to the step-by-step review. */
+function VerificationNextStep({ d, v }: { d: DoctorDetail; v: DoctorVerificationRecord }) {
+  const open = v.cycles.find((c) => !c.decidedAt && OPEN_CYCLE.includes(c.status))
+  const required = v.documents.filter((x) => x.required)
+  const docsDone = required.filter((x) => x.state === 'verified').length
+  const qualsDone = v.qualifications.filter((q) => q.state === 'verified').length
+  const councilDone = open?.councilCheck === 'matched'
+  const href = open ? `/doctors/verification/${encodeURIComponent(open.id)}` : null
+  const mayReview = can('verification.view')
+
+  if (v.status === 'approved') {
+    return (
+      <div className="mb-5 flex items-start gap-3 rounded-tile border border-vital-200 bg-vital-50 p-4">
+        <ShieldCheck className="mt-0.5 size-5 shrink-0 text-vital-700" />
+        <div>
+          <p className="font-medium text-ink-900">Verified{v.verifiedAt ? ` on ${date(v.verifiedAt)}` : ''}</p>
+          <p className="text-body-sm text-ink-600">{d.name}’s documents, qualifications and council registration were checked and approved.</p>
+        </div>
+      </div>
+    )
+  }
+  if (!open) {
+    const draft = v.status === 'draft' || !v.cycles.length
+    return (
+      <div className="mb-5 flex items-start gap-3 rounded-tile border border-ink-100 bg-ink-50 p-4">
+        <Info className="mt-0.5 size-5 shrink-0 text-ink-500" />
+        <div>
+          <p className="font-medium text-ink-900">{draft ? 'Waiting for the doctor to submit' : v.status === 'rejected' ? 'Application rejected' : 'Nothing to review right now'}</p>
+          <p className="text-body-sm text-ink-600">
+            {draft
+              ? `${d.name} hasn’t submitted the application yet. Once they upload their documents and submit in the doctor app, it appears here with a “Start verification” button.`
+              : v.status === 'rejected'
+                ? 'If they re-apply in the doctor app, the new application appears here for review.'
+                : 'There is no open application for this doctor.'}
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  const waiting = open.status === 'docs_requested'
+  const started = docsDone + qualsDone > 0 || councilDone
+  const steps: { label: string; detail: string; done: boolean }[] = [
+    { label: 'Check each document', detail: `${docsDone} of ${required.length} required verified`, done: required.length > 0 && docsDone === required.length },
+    { label: 'Verify qualifications', detail: v.qualifications.length ? `${qualsDone} of ${v.qualifications.length} verified` : 'None added', done: qualsDone === v.qualifications.length },
+    { label: 'Check the council register', detail: open.councilCheck === 'mismatch' ? 'Didn’t match' : councilDone ? 'Matched' : 'Not checked yet', done: councilDone },
+    { label: 'Approve or reject', detail: 'Unlocks when everything above is done', done: false },
+  ]
+  return (
+    <div className={cn('mb-5 rounded-tile border p-4', waiting ? 'border-ink-100 bg-ink-50' : 'border-brand-200 bg-brand-50')}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-medium text-ink-900">{waiting ? 'Waiting for the doctor to re-upload documents' : started ? 'Verification in progress' : 'This application is ready to verify'}</p>
+          <p className="text-body-sm text-ink-600">
+            {waiting
+              ? `You asked for: ${open.requestMessage ?? 'more documents'}. The review continues when they upload them.`
+              : `Submitted ${dateTime(open.submittedAt)} · review due ${dateTime(open.slaDueAt)}. Open the review to see each document side by side and verify it.`}
+          </p>
+        </div>
+        {href && mayReview ? (
+          <Button asChild size="md">
+            <Link href={href}><ShieldCheck />{waiting ? 'Open the review' : started ? 'Continue verification' : 'Start verification'}</Link>
+          </Button>
+        ) : null}
+      </div>
+      <ol className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {steps.map((st, i) => (
+          <li key={st.label} className="flex items-start gap-2 rounded-chip bg-white/70 px-3 py-2 ring-1 ring-ink-100">
+            <span className={cn('mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold', st.done ? 'bg-vital-600 text-white' : 'bg-ink-100 text-ink-600')}>{st.done ? '✓' : i + 1}</span>
+            <span className="min-w-0">
+              <span className="block text-body-sm font-medium text-ink-800">{st.label}</span>
+              <span className="block text-caption text-ink-500">{st.detail}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      {!mayReview ? <p className="mt-3 text-caption text-ink-500">Verifying doctors needs the Verification permission. Ask an administrator who has it.</p> : null}
+    </div>
+  )
+}
+
 function Verification({ d }: { d: DoctorDetail }) {
   const res = useResource(useCallback(() => getDoctorVerification(d.id), [d.id]), d.id)
   if (res.error) return <ErrorState message={res.error} onRetry={res.reload} />
   if (!res.data) return <Skeleton className="h-60" />
   const v = res.data
+  const open = v.cycles.find((c) => !c.decidedAt && OPEN_CYCLE.includes(c.status))
+  const reviewHref = open && can('verification.view') ? `/doctors/verification/${encodeURIComponent(open.id)}` : null
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-      <div className="min-w-0 space-y-5">
-        <section>
-          <SectionTitle className="mt-0">Documents</SectionTitle>
-          <ul className="divide-y divide-ink-50">
-            {v.documents.map((x) => (
-              <li key={x.type} className="flex items-center justify-between gap-3 py-2">
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <FileText className="size-4 shrink-0 text-ink-400" />
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium text-ink-800">{x.label}{x.required ? '' : ' (optional)'}</span>
-                    <span className="block truncate text-caption text-ink-400">{x.file ? `${x.file.name} · ${Math.max(1, Math.round(x.file.sizeBytes / 1024))} KB` : 'Not uploaded'}{x.reviewedAt ? ` · reviewed ${date(x.reviewedAt)}` : ''}{x.note ? ` · ${x.note}` : ''}</span>
-                  </span>
-                </span>
-                <StatusBadge status={x.state === 'review' ? 'in_review' : x.state} />
-              </li>
-            ))}
-          </ul>
-        </section>
-        <section>
-          <SectionTitle>Qualifications</SectionTitle>
-          {v.qualifications.length ? (
+    <>
+      <VerificationNextStep d={d} v={v} />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="min-w-0 space-y-5">
+          <section>
+            <SectionTitle className="mt-0">Documents</SectionTitle>
             <ul className="divide-y divide-ink-50">
-              {v.qualifications.map((q) => (
-                <li key={q.id} className="flex items-center justify-between gap-3 py-2 text-body-sm">
-                  <span className="min-w-0"><span className="font-medium text-ink-800">{q.degree}</span> <span className="text-ink-500">· {q.institution} · {q.yearFrom}–{q.yearTo ?? 'present'}</span></span>
-                  <StatusBadge status={q.state === 'pending' ? 'in_review' : q.state} />
+              {v.documents.map((x) => (
+                <li key={x.type} className="flex items-center justify-between gap-3 py-2">
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <FileText className="size-4 shrink-0 text-ink-400" />
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium text-ink-800">{x.label}{x.required ? '' : ' (optional)'}</span>
+                      <span className="block truncate text-caption text-ink-400">{x.file ? `${x.file.name} · ${Math.max(1, Math.round(x.file.sizeBytes / 1024))} KB` : 'Not uploaded'}{x.reviewedAt ? ` · reviewed ${date(x.reviewedAt)}` : ''}{x.note ? ` · ${x.note}` : ''}</span>
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {x.file ? (
+                      <Button variant="ghost" size="sm" onClick={() => openDocument(x.file!.id, x.label)} aria-label={`View ${x.label}`}><ExternalLink />View</Button>
+                    ) : null}
+                    {x.state === 'review' && reviewHref ? (
+                      <Button variant="secondary" size="sm" asChild><Link href={reviewHref}>Verify</Link></Button>
+                    ) : null}
+                    <StatusBadge status={x.state === 'review' ? 'in_review' : x.state} />
+                  </span>
                 </li>
               ))}
             </ul>
-          ) : <p className="text-body-sm text-ink-500">None added.</p>}
+          </section>
+          <section>
+            <SectionTitle>Qualifications</SectionTitle>
+            {v.qualifications.length ? (
+              <ul className="divide-y divide-ink-50">
+                {v.qualifications.map((q) => (
+                  <li key={q.id} className="flex items-center justify-between gap-3 py-2 text-body-sm">
+                    <span className="min-w-0"><span className="font-medium text-ink-800">{q.degree}</span> <span className="text-ink-500">· {q.institution} · {q.yearFrom}–{q.yearTo ?? 'present'}</span></span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {q.state === 'pending' && reviewHref ? <Button variant="secondary" size="sm" asChild><Link href={reviewHref}>Verify</Link></Button> : null}
+                      <StatusBadge status={q.state === 'pending' ? 'in_review' : q.state} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-body-sm text-ink-500">None added.</p>}
+          </section>
+        </div>
+        <section className="min-w-0">
+          <SectionTitle className="mt-0">Applications</SectionTitle>
+          {v.cycles.length ? (
+            <ol className="space-y-2">
+              {v.cycles.map((c) => (
+                <li key={c.id} className="rounded-tile border border-ink-100 p-3 text-body-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="tnum font-medium text-ink-800">Submitted {dateTime(c.submittedAt)}</span>
+                    <StatusBadge status={c.outcome ?? c.status} />
+                  </div>
+                  <KV
+                    className="mt-2"
+                    items={[
+                      ['Reviewer', c.reviewer ?? 'Unassigned'],
+                      ['Council register', <StatusBadge key="cc" status={c.councilCheck} />],
+                      ...(c.requestMessage ? ([['Documents requested', c.requestMessage]] as [string, React.ReactNode][]) : []),
+                      ...(c.decidedAt ? ([['Decision', `${humanize(c.outcome ?? '')} by ${c.decidedBy ?? 'staff'} on ${date(c.decidedAt)}`], ['Reason', c.reason ?? '—']] as [string, React.ReactNode][]) : ([['Review due', dateTime(c.slaDueAt)]] as [string, React.ReactNode][])),
+                    ]}
+                  />
+                </li>
+              ))}
+            </ol>
+          ) : <EmptyState title="No application yet" body={`${d.name} hasn’t submitted documents for verification.`} />}
         </section>
       </div>
-      <section className="min-w-0">
-        <SectionTitle className="mt-0">Applications</SectionTitle>
-        {v.cycles.length ? (
-          <ol className="space-y-2">
-            {v.cycles.map((c) => (
-              <li key={c.id} className="rounded-tile border border-ink-100 p-3 text-body-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="tnum font-medium text-ink-800">Submitted {dateTime(c.submittedAt)}</span>
-                  <StatusBadge status={c.outcome ?? c.status} />
-                </div>
-                <KV
-                  className="mt-2"
-                  items={[
-                    ['Reviewer', c.reviewer ?? 'Unassigned'],
-                    ['Council register', <StatusBadge key="cc" status={c.councilCheck} />],
-                    ...(c.requestMessage ? ([['Documents requested', c.requestMessage]] as [string, React.ReactNode][]) : []),
-                    ...(c.decidedAt ? ([['Decision', `${humanize(c.outcome ?? '')} by ${c.decidedBy ?? 'staff'} on ${date(c.decidedAt)}`], ['Reason', c.reason ?? '—']] as [string, React.ReactNode][]) : ([['Review due', dateTime(c.slaDueAt)]] as [string, React.ReactNode][])),
-                  ]}
-                />
-                {!c.decidedAt && can('verification.view') ? (
-                  <Link className="mt-2 inline-block text-caption font-medium text-brand-700 underline" href={`/doctors/verification/${encodeURIComponent(c.id)}`}>Review in the verification queue</Link>
-                ) : null}
-              </li>
-            ))}
-          </ol>
-        ) : <EmptyState title="No application yet" body={`${d.name} hasn’t submitted documents for verification.`} />}
-      </section>
-    </div>
+    </>
   )
 }
 

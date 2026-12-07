@@ -1,6 +1,6 @@
 import { api } from '@/lib/api/http'
 import { listQuery, mapPage, pagedList } from '@/lib/api/list'
-import type { CallQuality, Consultation, ListParams, Paged } from '@/types'
+import type { CallQuality, Consultation, ListParams, Paged, PrescriptionDetail } from '@/types'
 
 /** The backend's admin consultation row. Network figures are null until the video provider reports them. */
 interface ApiConsultation {
@@ -30,16 +30,17 @@ const toRow = (c: ApiConsultation): Consultation => ({
   patientName: c.patientName,
   doctorName: c.doctorName,
   specialty: c.specialty ?? '',
-  mode: c.mode === 'audio' ? 'audio' : 'video',
+  mode: c.mode,
   startedAt: c.startedAt ?? '',
   elapsedMin: c.elapsedMin ?? 0,
   waitMin: c.waitMin ?? 0,
   state: c.state,
   // No measurement yet (no video provider connected): the badge shows "unknown", not a made-up grade.
   quality: (c.quality ?? 'unknown') as CallQuality,
-  packetLossPct: c.packetLossPct ?? 0,
-  latencyMs: c.latencyMs ?? 0,
-  reconnects: c.reconnects ?? 0,
+  // Null stays null: the panel shows "Not measured", not a perfect 0.
+  packetLossPct: c.packetLossPct,
+  latencyMs: c.latencyMs,
+  reconnects: c.reconnects,
   prescriptionSent: c.prescriptionSent,
   rxId: c.rxId ?? undefined,
   flagged: c.flagged,
@@ -80,7 +81,7 @@ export const listConsultationHistory = (params: ListParams): Promise<Paged<Consu
 /** GET /admin/consultations/stats. */
 export async function getConsultationStats() {
   const s = await api.get<{ liveNow: number; inWaitingRoom: number; averageWaitMin: number; poorConnections: number; flaggedSessions: number; avgLatencyMs: number | null }>('/admin/consultations/stats')
-  return { live: s.liveNow, waiting: s.inWaitingRoom, avgWait: s.averageWaitMin, poor: s.poorConnections, flagged: s.flaggedSessions, avgLatency: s.avgLatencyMs ?? 0 }
+  return { live: s.liveNow, waiting: s.inWaitingRoom, avgWait: s.averageWaitMin, poor: s.poorConnections, flagged: s.flaggedSessions, avgLatency: s.avgLatencyMs }
 }
 
 /** The demo nudged call metrics locally; live figures come from the server on each refresh, so there's nothing to do. */
@@ -104,3 +105,6 @@ export async function clearFlag(id: string): Promise<Consultation> {
 export async function endConsultation(id: string, reason: string): Promise<Consultation> {
   return toRow(await api.post<ApiConsultation>(`/admin/consultations/${encodeURIComponent(id)}/end`, { reason }))
 }
+
+/** GET /admin/prescriptions/:code (the view is recorded in the audit log). */
+export const getPrescription = (code: string): Promise<PrescriptionDetail> => api.get<PrescriptionDetail>(`/admin/prescriptions/${encodeURIComponent(code)}`)

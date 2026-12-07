@@ -608,6 +608,11 @@ export function fileContent(id: string) {
   return api.file(`/files/${encodeURIComponent(id)}/content`)
 }
 
+/** GET {base}/receipts/:code/attachment/content: the saved receipt's supplier invoice, checked by receipt (not by uploader). */
+function receiptAttachment(b: StoreApiBase, code: string) {
+  return api.file(`${b}/receipts/${encodeURIComponent(code)}/attachment/content`)
+}
+
 /** A receipt line's money: free quantity is not charged; discount comes off before GST. */
 export function lineAmounts(l: { qty: number; purchaseRate: number | null; discountPct: number | null; gstRate: number }) {
   const gross = (Number(l.qty) || 0) * (Number(l.purchaseRate) || 0)
@@ -671,6 +676,7 @@ export function inventoryApi(b: StoreApiBase) {
     updateReceipt: (code: string, input: ReceiptInput) => updateReceipt(b, code, input),
     postReceipt: (code: string) => postReceipt(b, code),
     cancelReceipt: (code: string) => cancelReceipt(b, code),
+    receiptAttachment: (code: string) => receiptAttachment(b, code),
     getPickSuggestion: (code: string) => getPickSuggestion(b, code),
   }
 }

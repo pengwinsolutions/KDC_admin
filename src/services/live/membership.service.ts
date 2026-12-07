@@ -193,9 +193,7 @@ export async function createPlan(input: PlanInput): Promise<Plan> {
 
 /** PUT /admin/membership/config: the cap per category (the member rate is min(plan discount, cap)). */
 export async function updatePlanConfig(config: PlanConfig): Promise<PlanConfig> {
-  if (config.headlineDiscount !== headline) {
-    throw new ApiError('The headline discount follows the highest category discount and can’t be set on its own yet.', 501)
-  }
+  // The headline is derived (the highest category cap): only the caps are saved.
   const caps = await api.put<Record<BenefitArea, number>>('/admin/membership/config', config.discount)
   headline = headlineOf(caps)
   return { discount: { consultations: caps.consultations, pharmacy: caps.pharmacy, diagnostics: caps.diagnostics }, headlineDiscount: headline }

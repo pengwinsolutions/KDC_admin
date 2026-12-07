@@ -25,6 +25,7 @@ import { confirmAction, openForm, type FormField } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { AuditEntry, Integration, SystemSettings } from '@/types'
 import { PharmacyMoneyPanel } from '../pharmacy-finance/PharmacyMoneyPanel'
+import { DirectoryPanel } from './DirectoryPanel'
 import { FeatureFlagsPanel } from './FeatureFlagsPanel'
 import { IntegrationsPanel } from './IntegrationsPanel'
 import { PROVIDERS, STATUS } from './integrations.meta'
@@ -73,7 +74,7 @@ const SIGN_IN_FIELDS: FormField[] = [
   int('sessionPatientMin', 'Patients: access lasts (minutes)', 5, 1440), int('refreshPatientDays', 'Patients: stay signed in (days)', 1, 365),
   int('sessionDoctorMin', 'Doctors: access lasts (minutes)', 5, 1440), int('refreshDoctorDays', 'Doctors: stay signed in (days)', 1, 365),
   int('sessionAgentMin', 'Agents: access lasts (minutes)', 5, 1440), int('refreshAgentDays', 'Agents: stay signed in (days)', 1, 365),
-  int('refreshAdminDays', 'Admins: stay signed in (days)', 1, 365, 'Admins’ access time is under Security.'),
+  int('sessionTimeoutMin', 'Admins: access lasts (minutes)', 5, 480), int('refreshAdminDays', 'Admins: stay signed in (days)', 1, 365),
 ]
 const CONSULT_FIELDS: FormField[] = [
   int('bookingHorizonDays', 'Book up to (days ahead)', 1, 365), int('lateCancelFeePercent', 'Late cancellation fee (%)', 0, 100),
@@ -129,11 +130,10 @@ const SECTIONS: Section[] = [
       { name: 'platformFee', label: 'Platform fee (₹)', type: 'number', required: true, min: 0, max: 500 },
       { name: 'cancellationHours', label: 'Free cancellation (hours)', type: 'number', required: true, min: 0, max: 72 },
       { name: 'videoMinutes', label: 'Video slot (min)', type: 'number', required: true, min: 5, max: 60 },
-      { name: 'audioMinutes', label: 'Audio slot (min)', type: 'number', required: true, min: 5, max: 60 },
       { name: 'clinicMinutes', label: 'In-person slot (min)', type: 'number', required: true, min: 5, max: 90 },
       { name: 'memberFreeConsultations', label: 'Free consultations for KDC+ Plus members (no payment; KDC+ pays the doctor’s fee)', type: 'switch', full: true },
     ],
-    rows: (s) => [['Platform fee', rupee(s.platformFee)], ['Free cancellation', `${s.cancellationHours} ${s.cancellationHours === 1 ? 'hour' : 'hours'} before`], ['Video slot', `${s.videoMinutes} min`], ['Audio slot', `${s.audioMinutes} min`], ['In-person slot', `${s.clinicMinutes} min`], ['KDC+ Plus consultations', s.memberFreeConsultations ? 'Free' : 'Plan discount']],
+    rows: (s) => [['Platform fee', rupee(s.platformFee)], ['Free cancellation', `${s.cancellationHours} ${s.cancellationHours === 1 ? 'hour' : 'hours'} before`], ['Video slot', `${s.videoMinutes} min`], ['In-person slot', `${s.clinicMinutes} min`], ['KDC+ Plus consultations', s.memberFreeConsultations ? 'Free' : 'Plan discount']],
   },
   {
     id: 'finance', title: 'Finance and tax', description: 'Commission, TDS and settlement cycle.', icon: Landmark,
@@ -150,15 +150,14 @@ const SECTIONS: Section[] = [
   {
     id: 'security', title: 'Security', description: 'Access rules for this console.', icon: ShieldCheck,
     fields: [
-      { name: 'sessionTimeoutMin', label: 'Session timeout (minutes)', type: 'number', required: true, min: 5, max: 480 },
-      // Not on the server yet (two-step sign-in is set per admin under Admin users): demo only.
+      // Admins' session timeout is under Sign-in rules (it needs settings approval). Not on the server yet (two-step sign-in is set per admin under Admin users): demo only.
       ...(LIVE ? [] : [
         { name: 'ipAllowlist', label: 'IP allowlist', placeholder: 'Comma separated, blank for any', full: true },
         { name: 'enforce2fa', label: 'Require two-factor authentication', type: 'switch' as const, full: true },
       ]),
       { name: 'maintenanceMode', label: 'Maintenance mode', type: 'switch', full: true },
     ],
-    rows: (s) => [['Session timeout', `${s.sessionTimeoutMin} min`], ...(LIVE ? [] : [['Two-factor', onOff(s.enforce2fa)], ['IP allowlist', s.ipAllowlist || 'Any IP']] as [string, string][]), ['Maintenance mode', onOff(s.maintenanceMode)]],
+    rows: (s) => [...(LIVE ? [] : [['Two-factor', onOff(s.enforce2fa)], ['IP allowlist', s.ipAllowlist || 'Any IP']] as [string, string][]), ['Maintenance mode', onOff(s.maintenanceMode)]],
   },
   {
     id: 'notifications', title: 'Notification channels', description: 'Channels used for alerts and campaigns. Credentials are under Integrations.', icon: Bell,
@@ -225,7 +224,7 @@ interface CardDef {
 
 const INTEGRATION_CARDS: (CardDef & { category: Integration['category'] })[] = [
   { id: 'payments', category: 'payments', title: 'Payments', description: 'Cashfree: online payments for consultations, medicines, lab tests and subscriptions.', icon: CreditCard, tint: 'from-blue-500 to-indigo-600' },
-  { id: 'video', category: 'video', title: 'Video and audio calls', description: 'LiveKit and VideoSDK.live: the media server for consultations.', icon: Video, tint: 'from-violet-500 to-purple-600' },
+  { id: 'video', category: 'video', title: 'Video calls', description: 'LiveKit and VideoSDK.live: the media server for consultations.', icon: Video, tint: 'from-violet-500 to-purple-600' },
   { id: 'push', category: 'push', title: 'Push notifications', description: 'Firebase Cloud Messaging: alerts on patients’, doctors’ and agents’ phones.', icon: Smartphone, tint: 'from-amber-400 to-orange-500' },
   { id: 'sms', category: 'sms', title: 'SMS', description: 'MSG91: sign-in codes and text alerts with DLT templates.', icon: MessageSquare, tint: 'from-cyan-500 to-sky-600' },
   { id: 'email', category: 'email', title: 'Email', description: 'SMTP: receipts, invoices and account emails.', icon: Mail, tint: 'from-fuchsia-500 to-pink-600' },
@@ -282,6 +281,7 @@ export function SettingsScreen() {
   configCards.push({ id: 'pharmacy-money', title: 'Pharmacy money', description: 'Partner pharmacy returns, substitutions and settlements.', icon: Wallet, tint: 'from-emerald-500 to-teal-600' })
   const platformCards: CardDef[] = [
     { id: 'database', title: 'Database', description: 'The MySQL database the server runs on: status and connection test.', icon: Database, tint: 'from-sky-500 to-blue-700' },
+    ...(LIVE ? [{ id: 'directory', title: 'Specialties & councils', description: 'Departments patients browse and doctors apply under, and the medical councils doctors register with.', icon: Stethoscope, tint: 'from-rose-500 to-pink-600' }] : []),
     { id: 'features', title: 'Features', description: 'Switch app features on or off for patients, doctors and agents.', icon: ToggleRight, tint: 'from-lime-500 to-green-600' },
     // GET /admin/audit-logs is audit_logs.view's, not settings.view's.
     ...(can('audit_logs.view') ? [{ id: 'audit', title: 'Audit log', description: 'Who changed what, and when.', icon: ScrollText, tint: 'from-ink-500 to-ink-700', wide: true }] : []),
@@ -385,6 +385,8 @@ export function SettingsScreen() {
               <DatabaseDetail status={db.data ?? null} onChange={db.reload} />
             ) : open === 'features' ? (
               <FeatureFlagsPanel />
+            ) : open === 'directory' ? (
+              <DirectoryPanel />
             ) : open === 'audit' ? (
               <DataTable fetcher={listAudit} columns={auditColumns} rowKey={(a) => a.id} filters={auditFilters(actors.data ?? [])} searchPlaceholder="Search action or record" defaultSort={{ key: 'at', dir: 'desc' }} exportName="kdc-audit-log" emptyTitle="No audit entries" />
             ) : open === 'demo' ? (

@@ -82,7 +82,7 @@ export function ForwardToLogin() {
 }
 export const PartnerLoginScreen = ForwardToLogin
 
-type Step = { kind: 'credentials' } | { kind: 'team-code'; email: string; codeLength: number } | { kind: 'patient-code'; mobile: string; codeLength: number; resendAt: number }
+type Step = { kind: 'credentials' } | { kind: 'team-code'; email: string; codeLength: number; resendAt: number } | { kind: 'patient-code'; mobile: string; codeLength: number; resendAt: number }
 
 /** The sign-in steps: credentials, then (only when needed) the team's emailed code or the patient's SMS code. */
 function SignInForm({ onDemoSignIn }: { onDemoSignIn?: (email: string, password: string) => Promise<void> }) {
@@ -121,13 +121,23 @@ function SignInForm({ onDemoSignIn }: { onDemoSignIn?: (email: string, password:
       if (!LIVE) return await onDemoSignIn?.(id.value, password)
       const result = await signInLive(id.value, password)
       if (result.done) return onwards(result.kind)
-      setStep({ kind: 'team-code', email: result.email, codeLength: result.otp.codeLength })
+      setStep({ kind: 'team-code', email: result.email, codeLength: result.otp.codeLength, resendAt: clock() + result.otp.resendAfterSeconds * 1000 })
       setNotice(`We emailed a ${result.otp.codeLength}-digit code to ${result.email}.`)
       setBusy(false)
     } catch (err) {
       setErrors({ form: errorText(err) })
       setBusy(false)
     }
+  }
+
+  /** Team: a new emailed code, by signing in again with the email or mobile and password still typed. */
+  async function resendTeamCode() {
+    const id = identify(identifier)
+    if (!id) return back()
+    const result = await signInLive(id.value, password)
+    if (result.done) return onwards(result.kind)
+    setStep({ kind: 'team-code', email: result.email, codeLength: result.otp.codeLength, resendAt: clock() + result.otp.resendAfterSeconds * 1000 })
+    setNotice(`We emailed a new ${result.otp.codeLength}-digit code to ${result.email}.`)
   }
 
   /** Patients: an SMS code to the number typed above. */
@@ -148,7 +158,7 @@ function SignInForm({ onDemoSignIn }: { onDemoSignIn?: (email: string, password:
   }
 
   if (step.kind === 'team-code') {
-    return <TeamCodeStep email={step.email} codeLength={step.codeLength} notice={notice} onBack={back} onDone={() => onwards('admin')} />
+    return <TeamCodeStep key={step.resendAt} email={step.email} codeLength={step.codeLength} resendAt={step.resendAt} notice={notice} onBack={back} onResend={resendTeamCode} onDone={() => onwards('admin')} />
   }
   if (step.kind === 'patient-code') {
     return <PatientCodeStep mobile={step.mobile} codeLength={step.codeLength} resendAt={step.resendAt} onBack={back} onResent={(resendAt) => setStep({ ...step, resendAt })} onDone={() => onwards('patient')} />
@@ -233,10 +243,33 @@ function SignInForm({ onDemoSignIn }: { onDemoSignIn?: (email: string, password:
 }
 
 /** The KDC+ team's second step when two-step sign-in is on: the code emailed to the account. */
-function TeamCodeStep({ email, codeLength, notice, onBack, onDone }: { email: string; codeLength: number; notice: string | null; onBack: () => void; onDone: () => void }) {
+function TeamCodeStep({ email, codeLength, resendAt, notice, onBack, onResend, onDone }: { email: string; codeLength: number; resendAt: number; notice: string | null; onBack: () => void; onResend: () => Promise<void>; onDone: () => void }) {
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+  const wait = Math.max(0, Math.ceil((resendAt - now) / 1000))
+
+  useEffect(() => {
+    if (resendAt <= Date.now()) return
+    const t = setInterval(() => {
+      const at = Date.now()
+      setNow(at)
+      if (at >= resendAt) clearInterval(t)
+    }, 1000)
+    return () => clearInterval(t)
+  }, [resendAt])
+
+  async function resend() {
+    setBusy(true)
+    setError(null)
+    try {
+      await onResend()
+    } catch (err) {
+      setError(errorText(err))
+      setBusy(false)
+    }
+  }
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!/^\d{4,8}$/.test(code.trim())) return setError('Enter the code from the email.')
@@ -263,9 +296,18 @@ function TeamCodeStep({ email, codeLength, notice, onBack, onDone }: { email: st
       <Button type="submit" size="lg" className="mt-6 w-full shadow-cta" disabled={busy}>
         {busy ? 'Please wait…' : 'Verify and sign in'}
       </Button>
-      <button type="button" onClick={onBack} className="mt-4 text-caption font-medium text-brand-700 hover:underline">
-        Back to sign in
-      </button>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-caption">
+        <button type="button" onClick={onBack} className="font-medium text-brand-700 hover:underline">
+          Back to sign in
+        </button>
+        {wait > 0 ? (
+          <span className="tnum text-ink-400" aria-live="polite">Resend code in {wait}s</span>
+        ) : (
+          <button type="button" onClick={resend} disabled={busy} className="font-medium text-brand-700 hover:underline disabled:opacity-50">
+            Resend code
+          </button>
+        )}
+      </div>
     </form>
   )
 }

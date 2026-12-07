@@ -61,7 +61,7 @@ interface MedicalRow {
 }
 
 interface Detail extends Row {
-  members: { isSelf: boolean; name: string; relation: string; age: number; gender: string; bloodGroup: string | null; medical: MedicalRow }[]
+  members: { isSelf: boolean; name: string; relation: string; age: number; dob?: string; gender: string; bloodGroup: string | null; medical: MedicalRow }[]
   addresses: { id: number; label: string; line: string; area: string; city: string | null; pincode: string; phone: string; isDefault: boolean }[]
   documents: number
   notes: number
@@ -130,6 +130,7 @@ function toDetail(d: Detail): PatientDetail {
   const medical: PatientMedical[] = d.members.map((m) => ({ name: m.name, relation: title(m.relation), isSelf: m.isSelf, age: m.age, gender: title(m.gender), blood: blood(m.bloodGroup), ...m.medical }))
   return {
     ...base,
+    dob: self?.dob ?? null,
     conditions: self?.medical.conditions ?? [],
     allergies: self?.medical.allergies ?? [],
     family,
@@ -279,7 +280,14 @@ export async function createPatient(input: PatientInput): Promise<PatientDetail>
 
 /** PATCH /admin/patients/:id: the server lets admins change name, email and city only. */
 export async function updatePatient(id: string, input: PatientInput): Promise<PatientDetail> {
-  const d = await api.patch<Detail>(`/admin/patients/${encodeURIComponent(id)}`, { name: input.name.trim(), email: input.email?.trim() || null, city: input.city || null })
+  const d = await api.patch<Detail>(`/admin/patients/${encodeURIComponent(id)}`, {
+    name: input.name.trim(),
+    email: input.email?.trim() || null,
+    city: input.city || null,
+    ...(input.dob ? { dob: input.dob } : {}),
+    ...(input.gender ? { gender: String(input.gender).toLowerCase() } : {}),
+    bloodGroup: input.blood ? input.blood.replace('−', '-') : null,
+  })
   return toDetail(d)
 }
 
@@ -296,7 +304,8 @@ export async function setPatientStatus(id: string, status: PatientStatus, reason
   return getPatient(id)
 }
 
-/** No single-patient message endpoint; campaigns reach patients who opted in. */
-export function notifyPatient(): Promise<boolean> {
-  return Promise.reject(new ApiError('Sending a message to one patient isn’t available yet. Use a campaign instead.', 501))
+/** POST /admin/patients/:id/notify: one message to one patient (inbox + push), audited. */
+export async function notifyPatient(id: string, title: string, body = ''): Promise<boolean> {
+  const r = await api.post<{ sent: boolean }>(`/admin/patients/${encodeURIComponent(id)}/notify`, { title: title.trim(), body: body.trim() })
+  return r.sent
 }

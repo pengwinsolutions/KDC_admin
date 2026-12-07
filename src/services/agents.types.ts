@@ -233,7 +233,8 @@ export interface AgentInput {
   idProofLast4: string
   emergencyName: string
   emergencyRelation: string
-  emergencyPhone?: string
+  /** Edit: left out keeps the stored number, null removes it. */
+  emergencyPhone?: string | null
   joinedOn: string
   homePincode: string
   servicePincodes: string[]

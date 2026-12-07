@@ -15,14 +15,13 @@ interface TxRow {
   refundedAmount: number
   method: string
   gatewayRef: string | null
-  status: TxStatus | 'partially_refunded' | 'cancelled'
+  status: TxStatus
   at: string
   refundedAt: string | null
   refundReason: string | null
   failureReason: string | null
 }
 
-/** The panel has no "partly refunded" state: any refund shows as refunded (the amount refunded is in the detail). */
 const toTx = (t: TxRow): Transaction => ({
   id: t.id,
   type: t.type,
@@ -31,9 +30,10 @@ const toTx = (t: TxRow): Transaction => ({
   title: t.title,
   ref: t.ref,
   amount: t.amount,
+  refundedAmount: t.refundedAmount,
   method: t.method,
   gatewayRef: t.gatewayRef ?? '',
-  status: t.status === 'partially_refunded' ? 'refunded' : t.status === 'cancelled' ? 'failed' : t.status,
+  status: t.status,
   at: t.at,
   refundedAt: t.refundedAt ?? undefined,
   refundReason: t.refundReason ?? undefined,
@@ -71,9 +71,10 @@ export async function getTransaction(id: string): Promise<Transaction> {
 /**
  * POST /admin/transactions/:code/refund: everything still refundable. The server
  * refuses (409) while the purchase is still under way: cancelling it refunds it.
+ * `reverseDoctorEarning` (consultations) also takes the fee back out of the doctor's earnings.
  */
-export async function refundTransaction(id: string, reason: string): Promise<Transaction> {
-  return toTx(await api.post<TxRow>(`/admin/transactions/${encodeURIComponent(id)}/refund`, { reason }))
+export async function refundTransaction(id: string, reason: string, opts: { reverseDoctorEarning?: boolean } = {}): Promise<Transaction> {
+  return toTx(await api.post<TxRow>(`/admin/transactions/${encodeURIComponent(id)}/refund`, { reason, ...(opts.reverseDoctorEarning ? { reverseDoctorEarning: true } : {}) }))
 }
 
 /** POST /admin/transactions/:code/reconcile: asks the payment provider and applies what it reports (cash: 409). */

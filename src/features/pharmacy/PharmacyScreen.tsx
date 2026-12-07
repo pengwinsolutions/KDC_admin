@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Ban, Bike, Building2, CheckCircle2, ChevronRight, Clock4, Eye, FileCheck2, KeyRound, Maximize2, PauseCircle, Pencil, Plus, ScrollText, Settings2, ShieldAlert, ShieldCheck, Store, Trash2, Users } from 'lucide-react'
+import { Ban, Bike, Building2, CheckCircle2, ChevronRight, Clock4, Eye, FileCheck2, KeyRound, Maximize2, PauseCircle, Pencil, Plus, ScrollText, Settings2, ShieldAlert, ShieldCheck, Store, Users, XCircle } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { KV, PageHeader, PersonCell, SectionTitle, StatRow, StatTile, StatusBadge, statusLabel } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -15,12 +15,13 @@ import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { LIVE } from '@/lib/api/config'
 import { CITIES } from '@/services/reference.service'
-import { advanceOrder, assignOrder, cancelOrder, deletePharmacy, getOrder, getPharmacy, getPharmacyStats, listOrders, listPharmacies, nextOrderStatus, opsOf, orderProofFile, resetDeliveryCode, updateOrderPrescriber, updatePharmacy, verifyPrescription } from '@/services/pharmacy.service'
+import { advanceOrder, assignOrder, cancelOrder, getOrder, getPharmacy, getPharmacyStats, listOrders, listPharmacies, nextOrderStatus, opsOf, orderProofFile, rejectPrescription, resetDeliveryCode, updateOrderPrescriber, updatePharmacy, verifyPrescription } from '@/services/pharmacy.service'
 import { declineLabel } from '@/services/portal/delivery'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { Pharmacy, PharmacyOrder } from '@/types'
 import { OrderLines } from './OrderLines'
+import { AdminOrderChanges, AdminOrderDocuments, PrescriptionFiles } from './OrderSheetExtras'
 // Wave 2: SLA, handed-back queue, attempts, proof, decline history (shared with the Partner portal).
 import { CountTabs } from '../kdc-store/ui'
 import { CodeState, DeclineHistory, DeliveryAttempts, FleetChip, HandedBackChip, OrderStatusBadge, OrderTimeline, ProofPhoto, RiderLine, SlaChip, cashText, rxRecordItems } from '../pharmacy-portal/order-wave2'
@@ -120,9 +121,12 @@ function SelectedDetail({ order, tick, onPrescriber }: { order: PharmacyOrder; t
   const detail = useOrderDetail(order, tick)
   return (
     <>
+      <PrescriptionFiles order={detail.data ?? order} loading={detail.loading} />
       <OrderOpsSections order={order} detail={detail} onPrescriber={onPrescriber} />
       <SectionTitle>Items</SectionTitle>
       <OrderItems order={order} detail={detail} />
+      {LIVE ? <AdminOrderChanges order={order} /> : null}
+      {LIVE ? <AdminOrderDocuments order={order} /> : null}
     </>
   )
 }
@@ -261,10 +265,20 @@ export function PharmacyScreen() {
   const verify = (o: PharmacyOrder) =>
     confirmAction({
       title: `Verify the prescription for ${o.id}?`,
-      description: 'Confirm you have checked the uploaded prescription against the medicines ordered. The order can then be dispensed.',
+      description: 'Confirm you have checked the prescription shown in the order against the medicines ordered. The order can then be dispensed.',
       confirmLabel: 'Verify prescription',
       onConfirm: async () => { await act(() => verifyPrescription(o.id), 'Prescription verified'); refresh() },
     })
+  /** Rejecting cancels the order (refunded if paid online); the note is what the patient is told. */
+  const reject = (o: PharmacyOrder) =>
+    openForm<{ note: string }>({
+      title: `Reject the prescription for ${o.id}?`,
+      description: `The order is cancelled and the stock released. If ${o.patientName} paid online, ${rupee(o.total)} is refunded. The patient sees your note.`,
+      fields: [{ name: 'note', label: 'Why it can’t be accepted', type: 'textarea', required: true, full: true, placeholder: 'e.g. The prescription is unreadable, or doesn’t list these medicines.', validate: (v) => (String(v).trim().length > 255 ? 'Up to 255 characters.' : undefined) }],
+      submitLabel: 'Reject and cancel order',
+      onSubmit: async (v) => { await act(() => rejectPrescription(o.id, v.note), 'Prescription rejected; order cancelled'); refresh() },
+    })
+  const canReview = (o: PharmacyOrder) => canApprove && o.rxRequired && !o.rxVerified && !['cancelled', 'returned', 'delivered'].includes(o.status)
   const cancel = (o: PharmacyOrder) =>
     confirmAction({ title: `Cancel ${o.id}?`, description: `The stock is released. If ${o.patientName} paid online, ${rupee(o.total)} is refunded to the original payment method; a cash-on-delivery order isn’t charged.`, confirmLabel: 'Cancel order', destructive: true, reason: { label: 'Reason', options: plainOpts(['Patient cancelled', 'Medicine out of stock', 'Prescription not valid', 'Delivery not serviceable']) }, onConfirm: async (reason) => { await act(() => cancelOrder(o.id, reason), 'Order cancelled'); refresh() } })
 
@@ -309,17 +323,16 @@ export function PharmacyScreen() {
   const codeLocked = (o: PharmacyOrder) => Boolean(opsOf(o)?.delivery.codeLocked)
 
   const orderColumns: Column<PharmacyOrder>[] = [
-    { key: 'id', header: 'Order', sortable: true, cell: (o) => <span className="tnum font-medium whitespace-nowrap text-ink-700">{o.id}</span>, csv: (o) => o.id },
-    { key: 'patientName', header: 'Patient', sortable: true, cell: (o) => <PersonCell name={o.patientName} />, csv: (o) => o.patientName },
+    { key: 'id', header: 'Order', cell: (o) => <span className="tnum font-medium whitespace-nowrap text-ink-700">{o.id}</span>, csv: (o) => o.id },
+    { key: 'patientName', header: 'Patient', cell: (o) => <PersonCell name={o.patientName} />, csv: (o) => o.patientName },
     { key: 'pharmacyName', header: 'Pharmacy', hideBelow: 'lg', cell: (o) => (opsOf(o)?.handedBackAt ? <HandedBackChip at={opsOf(o)!.handedBackAt} /> : <span className="line-clamp-1">{o.pharmacyName}</span>), csv: (o) => (opsOf(o)?.handedBackAt ? 'Handed back' : o.pharmacyName) },
-    { key: 'itemCount', header: 'Items', sortable: true, align: 'right', hideBelow: 'md', cell: (o) => o.itemCount, csv: (o) => o.itemCount },
+    { key: 'itemCount', header: 'Items', align: 'right', hideBelow: 'md', cell: (o) => o.itemCount, csv: (o) => o.itemCount },
     { key: 'total', header: 'Total', sortable: true, align: 'right', cell: (o) => rupee(o.total), csv: (o) => o.total },
     { key: 'placedAt', header: 'Placed', sortable: true, hideBelow: 'md', cell: (o) => <span className="whitespace-nowrap">{dateTime(o.placedAt)}</span>, csv: (o) => dateTime(o.placedAt) },
     { key: 'rx', header: 'Rx', hideBelow: 'xl', cell: (o) => (!o.rxRequired ? <span className="text-ink-300">—</span> : <StatusBadge label={o.rxVerified ? 'Verified' : 'Verify'} tone={o.rxVerified ? 'success' : 'pending'} />), csv: (o) => (o.rxRequired ? (o.rxVerified ? 'Verified' : 'Pending') : 'Not needed') },
     {
       key: 'status',
       header: 'Status',
-      sortable: true,
       cell: (o) => {
         const ops = opsOf(o)
         return (
@@ -342,7 +355,8 @@ export function PharmacyScreen() {
       ...(canAssign(o) ? [{ label: o.pharmacyId || opsOf(o)?.handedBackAt ? 'Reassign pharmacy' : 'Assign to pharmacy', icon: Store, onSelect: () => void assign(o) }] : []),
       ...(canFleet && canGiveToFleet(o) ? [{ label: fleetActionLabel(o), icon: Bike, onSelect: () => setFleetFor(o) }] : []),
       ...(LIVE && canEdit && o.status === 'out_for_delivery' ? [{ label: codeLocked(o) ? 'Reset locked delivery code' : 'Reset delivery code', icon: KeyRound, onSelect: () => resetCode(o) }] : []),
-      ...(canApprove && o.rxRequired && !o.rxVerified ? [{ label: 'Verify prescription', icon: FileCheck2, onSelect: () => verify(o) }] : []),
+      // Verifying needs the prescription in view: it opens the order sheet, which shows the files.
+      ...(canReview(o) ? [{ label: 'Review prescription', icon: FileCheck2, onSelect: () => setSelected(o) }] : []),
       ...(canEdit && next ? [{ label: `Move to ${statusLabel(next).toLowerCase()}`, icon: ChevronRight, onSelect: () => advance(o) }] : []),
       ...(canEdit && canCancel(o) ? [{ label: 'Cancel order', icon: Ban, destructive: true, onSelect: () => cancel(o) }] : []),
     ]
@@ -354,7 +368,7 @@ export function PharmacyScreen() {
     { key: 'gstin', header: 'GSTIN', hideBelow: 'xl', cell: (p) => <span className="tnum text-ink-500">{p.gstin}</span>, csv: (p) => p.gstin },
     { key: 'phone', header: 'Phone', hideBelow: 'lg', cell: (p) => <span className="tnum whitespace-nowrap">{p.phone}</span>, csv: (p) => p.phone },
     { key: 'coverageKm', header: 'Coverage', sortable: true, align: 'right', hideBelow: 'lg', cell: (p) => `${p.coverageKm} km`, csv: (p) => p.coverageKm },
-    { key: 'commissionPct', header: 'Comm.', sortable: true, align: 'right', cell: (p) => `${p.commissionPct}%`, csv: (p) => p.commissionPct },
+    { key: 'commissionPct', header: 'Comm.', sortable: true, align: 'right', cell: (p) => ((p as PartnerPharmacy).commissionDefault ? <span className="text-ink-400">Default</span> : `${p.commissionPct}%`), csv: (p) => ((p as PartnerPharmacy).commissionDefault ? 'Default' : p.commissionPct) },
     { key: 'rating', header: 'Rating', sortable: true, align: 'right', hideBelow: 'md', cell: (p) => p.rating.toFixed(1), csv: (p) => p.rating },
     { key: 'status', header: 'Status', sortable: true, cell: (p) => <PartnerStatusCell p={p} />, csv: (p) => p.status },
   ]
@@ -368,7 +382,6 @@ export function PharmacyScreen() {
     p.status === 'active'
       ? { label: 'Deactivate', icon: Store, onSelect: () => confirmAction({ title: `Deactivate ${p.name}?`, description: 'The partner stops receiving new orders until activated again.', confirmLabel: 'Deactivate', destructive: true, onConfirm: async () => { await act(() => updatePharmacy(p.id, { status: 'inactive' }), 'Partner deactivated'); reload() } }) }
       : { label: 'Activate', icon: Store, onSelect: () => fire(() => updatePharmacy(p.id, { status: 'active' }), 'Partner updated', reload) },
-    { label: 'Remove partner', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Remove ${p.name}?`, description: 'The store will no longer receive orders.', confirmLabel: 'Remove', destructive: true, onConfirm: async () => { await act(() => deletePharmacy(p.id), 'Partner removed'); reload() } }) },
     ] : []),
   ]
 
@@ -418,10 +431,14 @@ export function PharmacyScreen() {
             {canAssign(selected) ? <Button variant={opsOf(selected)?.handedBackAt ? 'primary' : 'secondary'} onClick={() => void assign(selected)}><Store />{selected.pharmacyId || opsOf(selected)?.handedBackAt ? 'Reassign' : 'Assign to pharmacy'}</Button> : null}
             {LIVE && canEdit && selected.status === 'out_for_delivery' ? <Button variant="secondary" onClick={() => resetCode(selected)}><KeyRound />Reset delivery code</Button> : null}
             {canFleet && canGiveToFleet(selected) ? <Button variant={selected.status === 'out_for_delivery' ? 'secondary' : 'primary'} onClick={() => setFleetFor(selected)}><Bike />{fleetActionLabel(selected)}</Button> : null}
-            {canApprove && selected.rxRequired && !selected.rxVerified ? <Button variant="secondary" onClick={() => verify(selected)}><FileCheck2 />Verify prescription</Button> : null}
+            {LIVE && canReview(selected) ? <Button variant="destructive-soft" onClick={() => reject(selected)}><XCircle />Reject prescription</Button> : null}
+            {canReview(selected) ? <Button variant="secondary" onClick={() => verify(selected)}><FileCheck2 />Verify prescription</Button> : null}
             {canEdit && next ? <Button onClick={() => advance(selected)}><ChevronRight />Move to {statusLabel(next).toLowerCase()}</Button> : null}
           </>}>
             <KV items={[['Patient', selected.patientName], ['Pharmacy', selected.pharmacyName], ['Deliver to', selected.address], ['Rider', opsOf(selected)?.rider ? <RiderLine key="r" ops={opsOf(selected)!} status={selected.status} /> : (selected.rider ?? 'Not assigned')], ['Prescription', selected.rxRequired ? (selected.rxVerified ? 'Verified' : 'Awaiting verification') : 'Not required'], ['Cancellation', selected.cancelReason ?? '—']]} />
+            {selected.status === 'delivery_failed' && opsOf(selected)?.riderKind !== 'fleet' && !(canFleet && canGiveToFleet(selected)) ? (
+              <p className="mt-3 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">Nothing to do here for now: {selected.pharmacyId ? 'the pharmacy sends it out again or records the return in its portal when the parcel is back' : 'the order goes out again or is returned to stock by the store'}.</p>
+            ) : null}
             <SelectedDetail order={selected} tick={tick} onPrescriber={LIVE && canApprove && !['cancelled', 'returned'].includes(selected.status) ? () => prescriber(selected) : undefined} />
             <SectionTitle>Bill</SectionTitle>
             <dl className="tnum space-y-1 text-body-sm">

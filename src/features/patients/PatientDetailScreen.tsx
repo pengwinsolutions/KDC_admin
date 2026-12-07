@@ -138,7 +138,7 @@ export function PatientDetailScreen({ id }: { id: string }) {
               </Button>
             ) : null}
             {canEdit ? <Button variant="secondary" size="sm" onClick={() => openForm(changeMobileForm(p, reload))}><Smartphone />Change mobile</Button> : null}
-            {!LIVE ? <Button variant="secondary" size="sm" onClick={() => openForm(sendPatientNotification(p))}><Bell />Notify</Button> : null}
+            {canEdit ? <Button variant="secondary" size="sm" onClick={() => openForm(sendPatientNotification(p))}><Bell />Message</Button> : null}
             {canEdit ? (
               p.status === 'suspended' ? (
                 <Button variant="secondary" size="sm" onClick={() => reactivatePatient(p, reload)}><RotateCcw />Reactivate</Button>

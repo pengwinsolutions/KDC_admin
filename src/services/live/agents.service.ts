@@ -65,7 +65,7 @@ function profileBody(v: Partial<AgentInput>) {
     idProofLast4: nul(v.idProofLast4),
     emergencyName: nul(v.emergencyName),
     emergencyRelation: nul(v.emergencyRelation),
-    emergencyPhone: v.emergencyPhone ? v.emergencyPhone : undefined,
+    emergencyPhone: v.emergencyPhone === null ? null : v.emergencyPhone || undefined,
     joinedOn: nul(v.joinedOn),
     homePincode: nul(v.homePincode),
     servicePincodes: v.servicePincodes,

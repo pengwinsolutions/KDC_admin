@@ -64,11 +64,11 @@ export const cancelAppointment = (id: string, reason: string) =>
   })
 
 /** PATCH /v1/appointments/:id/status */
-export const setAppointmentStatus = (id: string, status: Appointment['status']) =>
+export const setAppointmentStatus = (id: string, status: Appointment['status'], reason?: string) =>
   respond(() => {
     const row = byId(db().appointments, id)
     row.status = status
     commit('appointments')
-    audit(`Set appointment status to ${status}`, id)
+    audit(reason ? `Set appointment status to ${status}: ${reason}` : `Set appointment status to ${status}`, id)
     return row
   })

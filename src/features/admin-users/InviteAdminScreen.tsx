@@ -40,12 +40,12 @@ function InviteAdminForm() {
       </div>
     )
   const [roles, superAdmin, catalog] = res.data
-  return <InviteForm roles={roles} mayCustomise={superAdmin && catalog.length > 0} catalog={catalog} />
+  return <InviteForm roles={roles} superAdmin={superAdmin} mayCustomise={superAdmin && catalog.length > 0} catalog={catalog} />
 }
 
 type Errors = Partial<Record<'name' | 'email' | 'mobile' | 'roleId' | 'permissions', string>>
 
-function InviteForm({ roles, mayCustomise, catalog }: { roles: Role[]; mayCustomise: boolean; catalog: PermissionModuleDef[] }) {
+function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[]; superAdmin: boolean; mayCustomise: boolean; catalog: PermissionModuleDef[] }) {
   const router = useRouter()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -94,7 +94,7 @@ function InviteForm({ roles, mayCustomise, catalog }: { roles: Role[]; mayCustom
     const custom = mayCustomise && customise && !superAdminRole
     setBusy(true)
     try {
-      const created = await inviteAdminUser({ name: name.trim(), email: email.trim().toLowerCase(), mobile: mobile.trim(), roleId, twoFactor, ...(custom ? { permissions: [...access].sort() } : {}) })
+      const created = await inviteAdminUser({ name: name.trim(), email: email.trim().toLowerCase(), mobile: mobile.trim(), roleId, twoFactor: twoFactor || !superAdmin, ...(custom ? { permissions: [...access].sort() } : {}) })
       setDone(true)
       showInvitation(created.invitation, created.email, `Admin invited${custom ? ' with custom access' : ''}. `)
       router.push(`/admin-users/${encodeURIComponent(created.id)}${custom ? '?tab=access' : ''}`)
@@ -146,9 +146,9 @@ function InviteForm({ roles, mayCustomise, catalog }: { roles: Role[]; mayCustom
               <label className="flex items-center justify-between gap-3 rounded-chip bg-ink-50/60 px-3 py-2 sm:col-span-2">
                 <span>
                   <span className="block text-body-sm font-medium text-ink-800">Two-step sign-in (email code)</span>
-                  <span className="block text-caption text-ink-400">A code is emailed at every sign-in. Only a Super Admin can invite without it.</span>
+                  <span className="block text-caption text-ink-400">A code is emailed at every sign-in. {superAdmin ? 'Only a Super Admin can invite without it.' : 'Only a Super Admin can invite without it, so it stays on.'}</span>
                 </span>
-                <Switch checked={twoFactor} onCheckedChange={setTwoFactor} disabled={busy} aria-label="Two-step sign-in" />
+                <Switch checked={twoFactor || !superAdmin} onCheckedChange={setTwoFactor} disabled={busy || !superAdmin} aria-label="Two-step sign-in" />
               </label>
             </div>
           </Panel>

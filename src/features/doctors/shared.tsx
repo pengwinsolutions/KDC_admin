@@ -33,14 +33,29 @@ export function Duty({ duty, className }: { duty: DoctorDuty; className?: string
   )
 }
 
+export const ACCOUNT_LABEL: Record<NonNullable<DoctorRow['accountStatus']>, string> = { active: 'Login active', pending: 'Invite pending', blocked: 'Login blocked', deactivated: 'Login deactivated' }
+
+/** The sign-in account, when it isn't simply active. */
+export function AccountBadge({ status }: { status: DoctorRow['accountStatus'] }) {
+  if (!status || status === 'active') return null
+  return <StatusBadge label={ACCOUNT_LABEL[status]} tone={status === 'blocked' ? 'danger' : 'neutral'} />
+}
+
 /** Practising status, or the verification stage for applicants. */
-export function DoctorStatusBadge({ d }: { d: Pick<DoctorRow, 'status' | 'verificationStatus' | 'statusReason' | 'hiddenReasons'> }) {
-  if (d.status === 'applicant') return <StatusBadge status={d.verificationStatus} label={d.verificationStatus === 'draft' ? 'Not submitted' : undefined} />
+export function DoctorStatusBadge({ d }: { d: Pick<DoctorRow, 'status' | 'verificationStatus' | 'statusReason' | 'hiddenReasons' | 'accountStatus'> }) {
+  if (d.status === 'applicant')
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        <StatusBadge status={d.verificationStatus} label={d.verificationStatus === 'draft' ? 'Not submitted' : undefined} />
+        <AccountBadge status={d.accountStatus} />
+      </span>
+    )
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
       <span title={d.statusReason ? `${d.status === 'suspended' ? 'Suspended' : 'Reason'}: ${d.statusReason}` : undefined}>
         <StatusBadge status={d.status} />
       </span>
+      <AccountBadge status={d.accountStatus} />
       {/* A practising doctor the patient app still doesn't list: say so, and why on hover. */}
       {d.hiddenReasons?.length ? (
         <span className="inline-flex items-center gap-1 rounded-chip bg-caution-50 px-1.5 py-0.5 text-caption font-medium text-caution-700" title={`Not in the patient app: ${d.hiddenReasons.join('; ')}`}>

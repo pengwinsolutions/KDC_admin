@@ -23,6 +23,8 @@ export const {
   listDoctorAppointments,
   updateDoctor,
   setDoctorStatus,
+  setDoctorAccountBlocked,
+  setDoctorReviewPublished,
   listSpecialtyOptions,
 } = impl
 export type { DoctorUpdate } from './mock/doctors.service'

@@ -84,6 +84,13 @@ export interface Medicine {
   unitsPerPack?: number | null
   schedule?: DrugSchedule | null
   manufacturer?: string | null
+  /** Active ingredients (search and the patients' allergy check). */
+  salts?: string[]
+  /** e.g. "500 mg" (the doctor's prescription composer). */
+  strength?: string | null
+  /** The patient product page (admin detail only). */
+  about?: string | null
+  sideEffects?: string[]
 }
 
 export const DOSAGE_FORMS = ['tablet', 'capsule', 'syrup', 'suspension', 'injection', 'ointment', 'cream', 'gel', 'drops', 'inhaler', 'powder', 'sachet', 'solution', 'spray', 'other'] as const

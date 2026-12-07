@@ -2,7 +2,9 @@ import { api } from '@/lib/api/http'
 import { ApiError } from '@/lib/api/errors'
 import { listQuery, mapPage, pagedList } from '@/lib/api/list'
 import type { ListParams, Medicine, Paged } from '@/types'
-import type { MedicineInput } from '../mock/medicines.service'
+import { saltsFrom, type MedicineInput } from '../mock/medicines.service'
+
+export { saltsFrom }
 
 /** GET /admin/medicines row. */
 interface MedicineRow {
@@ -24,6 +26,10 @@ interface MedicineRow {
   unitsPerPack?: number | null
   schedule?: Medicine['schedule']
   manufacturer?: string | null
+  strength?: string | null
+  /** GET /admin/medicines/:code only. */
+  about?: string | null
+  sideEffects?: string[] | null
 }
 
 const toMedicine = (m: MedicineRow): Medicine => ({
@@ -33,6 +39,10 @@ const toMedicine = (m: MedicineRow): Medicine => ({
   unitsPerPack: m.unitsPerPack ?? null,
   schedule: m.schedule ?? null,
   manufacturer: m.manufacturer ?? null,
+  salts: m.salts ?? [],
+  strength: m.strength ?? null,
+  ...(m.about !== undefined ? { about: m.about ?? null } : {}),
+  ...(m.sideEffects !== undefined ? { sideEffects: m.sideEffects ?? [] } : {}),
   id: m.id,
   name: m.name,
   generic: m.generic,
@@ -66,20 +76,6 @@ async function slugOf(name: string): Promise<string> {
   return slug
 }
 
-/**
- * The server needs the active ingredients (salts) for search and the allergy check.
- * The panel's form has only the composition ("Telmisartan 40 mg + Amlodipine 5 mg"),
- * so the ingredients are read from it: each part, without its strength.
- */
-export function saltsFrom(generic: string): string[] {
-  const salts = generic
-    .split(/\s*\+\s*|,\s*/)
-    .map((part) => part.replace(/\s*\(?\d[\d.,]*\s*(mg|mcg|µg|g|ml|iu|%|units?)\b.*$/i, '').trim())
-    .filter((s) => s.length >= 2)
-    .map((s) => s.slice(0, 60))
-  return [...new Set(salts)].slice(0, 10)
-}
-
 /** GET /admin/medicines */
 export function listMedicines(params: ListParams): Promise<Paged<Medicine>> {
   return pagedList(params, async (p) => {
@@ -93,10 +89,12 @@ export function listMedicines(params: ListParams): Promise<Paged<Medicine>> {
 async function body(input: Partial<MedicineInput>) {
   const out: Record<string, unknown> = {}
   if (input.name !== undefined) out.name = input.name
-  if (input.generic !== undefined) {
-    out.generic = input.generic
-    out.salts = saltsFrom(input.generic)
-  }
+  if (input.generic !== undefined) out.generic = input.generic
+  // Sent only as the form gives them (never an empty list: that would wipe the allergy check's ingredients).
+  if (input.salts?.length) out.salts = input.salts
+  if (input.strength !== undefined) out.strength = String(input.strength ?? '').trim()
+  if (input.about !== undefined) out.about = String(input.about ?? '').trim()
+  if (input.sideEffects !== undefined) out.sideEffects = input.sideEffects
   if (input.brand !== undefined) out.brand = input.brand
   if (input.pack !== undefined) out.pack = input.pack
   if (input.mrp !== undefined) out.mrp = Number(input.mrp)
@@ -118,6 +116,11 @@ async function body(input: Partial<MedicineInput>) {
   }
   for (const [k, v] of Object.entries(extra)) if (v !== undefined) out[k] = v
   return out
+}
+
+/** GET /admin/medicines/:code: the row plus the product page text (about, side effects). */
+export async function getMedicine(id: string): Promise<Medicine> {
+  return toMedicine(await api.get<MedicineRow>(`/admin/medicines/${encodeURIComponent(id)}`))
 }
 
 /** POST /admin/medicines */

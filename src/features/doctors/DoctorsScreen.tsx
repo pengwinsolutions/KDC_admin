@@ -8,6 +8,7 @@ import { DataTable, type Column, type FilterDef, type RowAction } from '@/compon
 import { PageHeader, StatTile } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
+import { LIVE } from '@/lib/api/config'
 import { count, rupee } from '@/lib/format'
 import { opts, plainOpts } from '@/lib/options'
 import { act } from '@/lib/task'
@@ -51,7 +52,9 @@ const filterDefs = (): FilterDef[] => [
   { key: 'specialty', label: 'Specialties', options: plainOpts(SPECIALTIES.map((s) => s.name)) },
   { key: 'duty', label: 'Duty', options: [{ value: 'on_duty', label: 'On duty' }, { value: 'offline', label: 'Offline' }, { value: 'on_leave', label: 'On leave' }] },
   { key: 'city', label: 'Cities', options: plainOpts(CITIES.map((c) => c.city)), advanced: true },
-  { key: 'mode', label: 'Offers', options: [{ value: 'video', label: 'Video' }, { value: 'audio', label: 'Audio' }, { value: 'clinic', label: 'In-clinic' }], advanced: true },
+  { key: 'mode', label: 'Offers', options: [{ value: 'video', label: 'Video' }, { value: 'clinic', label: 'In-clinic' }], advanced: true },
+  // The sign-in account (the demo has none).
+  ...(LIVE ? [{ key: 'accountStatus', label: 'Login account', options: [{ value: 'active', label: 'Active' }, { value: 'pending', label: 'Invite pending' }, { value: 'blocked', label: 'Blocked' }, { value: 'deactivated', label: 'Deactivated by the doctor' }], advanced: true }] : []),
   { key: 'ratingMin', label: 'Min rating', type: 'number', min: 0, max: 5, advanced: true, options: [] },
   { key: 'ratingMax', label: 'Max rating', type: 'number', min: 0, max: 5, advanced: true, options: [] },
   { key: 'feeMin', label: 'Min fee (₹)', type: 'number', min: 0, max: 20000, advanced: true, options: [] },
@@ -201,7 +204,7 @@ export function DoctorsScreen() {
             onClick={() =>
               confirmAction({
                 title: `Reactivate ${n(rows)}?`,
-                description: 'They return to the directory and can take bookings again. Doctors who aren’t suspended are skipped.',
+                description: 'Suspended and inactive doctors return to the directory and can take bookings again. Anyone else is skipped.',
                 confirmLabel: 'Reactivate',
                 onConfirm: () => runBulk(rows, 'reactivate', clear),
               })
@@ -254,8 +257,8 @@ export function DoctorsScreen() {
     const out: RowAction[] = []
     if (d.status === 'on_leave') out.push({ label: 'Mark active', icon: RotateCcw, onSelect: () => void changeDoctorStatus(d, 'active', reload) })
     else if (d.status === 'active') out.push({ label: 'Mark on leave', icon: CalendarOff, onSelect: () => confirmAction(markOnLeave(d, reload)) })
-    if (d.status === 'suspended') out.push({ label: 'Reactivate', icon: RotateCcw, onSelect: () => void changeDoctorStatus(d, 'active', reload) })
-    else out.push({ label: 'Suspend', icon: Ban, destructive: true, onSelect: () => confirmAction(suspendDoctor(d, reload)) })
+    if (d.status === 'suspended' || d.status === 'inactive') out.push({ label: 'Reactivate', icon: RotateCcw, onSelect: () => void changeDoctorStatus(d, 'active', reload) })
+    if (d.status !== 'suspended') out.push({ label: 'Suspend', icon: Ban, destructive: true, onSelect: () => confirmAction(suspendDoctor(d, reload)) })
     return out
   }
 

@@ -16,12 +16,13 @@ import { date } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { getDoctor, listSpecialtyOptions, updateDoctor, type DoctorUpdate } from '@/services/doctors.service'
 import { CITIES, SPECIALTIES } from '@/services/reference.service'
-import { inviteDoctor } from '@/services/verification.service'
+import { inviteDoctor, listCouncilOptions } from '@/services/verification.service'
 import { can } from '@/store/session.store'
 import type { ConsultMode, DoctorDetail } from '@/types'
 import { MODE_LABEL } from './shared'
 
-const MODES: ConsultMode[] = ['video', 'audio', 'clinic']
+/** Audio consultations are retired: legacy audio fees stay on the record but aren't edited here. */
+const MODES: ConsultMode[] = ['video', 'clinic']
 const digits = (s: string) => s.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const REG_NO = /^[A-Za-z]{2,6}\/[A-Za-z]{2,6}\/\d{3,8}$|^[A-Za-z0-9/-]{5,20}$/
@@ -230,7 +231,7 @@ function EditForm({ d }: { d: DoctorDetail }) {
           </Panel>
 
           <Panel title="Fees and commission" description="Apply to new bookings only.">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {MODES.map((m) =>
                 d.modes[m] ? (
                   <div key={m}>{text(m, `${MODE_LABEL[m]} fee (₹)`, { required: true, inputMode: 'decimal', className: 'tnum' })}</div>
@@ -240,7 +241,7 @@ function EditForm({ d }: { d: DoctorDetail }) {
                   </Field>
                 ),
               )}
-              <div className="sm:col-span-3">
+              <div className="sm:col-span-2">
                 {text('commission', 'Commission override (%)', {
                   inputMode: 'decimal',
                   className: 'tnum',
@@ -296,6 +297,7 @@ type InviteValues = typeof EMPTY_INVITE
 export function NewDoctorScreen() {
   const router = useRouter()
   const readOnly = !can('doctors.edit')
+  const councils = useResource(listCouncilOptions, 'councils')
   const [v, setV] = useState<InviteValues>(EMPTY_INVITE)
   const [errors, setErrors] = useState<Errors>({})
   const [general, setGeneral] = useState<string | null>(null)
@@ -373,7 +375,7 @@ export function NewDoctorScreen() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {select('specialty', 'Specialty', SPECIALTIES.map((s) => s.name))}
               {select('city', 'City', CITIES.map((c) => c.city))}
-              {select('council', 'State medical council', [...new Set(CITIES.map((c) => c.council as string))])}
+              {select('council', 'State medical council', councils.data ?? [], councils.error ? `Couldn’t load the councils: ${councils.error}` : undefined)}
               {text('regNo', 'Registration number', { placeholder: 'TSMC/FMR/12345', className: 'tnum' })}
             </div>
           </Panel>

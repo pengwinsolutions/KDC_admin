@@ -92,7 +92,7 @@ export interface TicketMessage {
 export interface SupportTicket {
   id: string
   subject: string
-  requesterType: 'Patient' | 'Doctor'
+  requesterType: 'Patient' | 'Doctor' | 'Agent'
   requesterName: string
   category: string
   priority: TicketPriority
@@ -274,6 +274,20 @@ export interface ScheduledReport {
   frequency: string
   recipients: string
   nextRun: string
+  /** Paused schedules don't run until resumed. */
+  status?: 'active' | 'paused'
+  lastRun?: string | null
+  lastStatus?: string | null
+  lastError?: string | null
+}
+
+/** What can change on a schedule (each optional). */
+export interface ScheduledReportPatch {
+  name?: string
+  kind?: string
+  frequency?: string
+  recipients?: string
+  status?: 'active' | 'paused'
 }
 
 /** A third-party provider (payments, calls, push, SMS, email, maps, storage) and its saved settings. Secret values never reach the panel. */

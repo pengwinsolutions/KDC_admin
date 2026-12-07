@@ -1,5 +1,6 @@
 import type { ApplicationStatus, CouncilCheck, Doctor, DoctorApplication, DocumentState, ListParams } from '@/types'
 import { nowIso } from '@/lib/clock'
+import { CITIES } from '@/mock-data'
 import { ApiError, actorName, audit, byId, commit, db, nextId, query, respond } from './core'
 
 const QUEUE: ApplicationStatus[] = ['submitted', 'in_review', 'docs_requested']
@@ -9,6 +10,7 @@ export function outstandingChecks(a: DoctorApplication): string[] {
   const out: string[] = []
   for (const d of a.documents) if (d.required && d.state !== 'verified') out.push(`${d.label} is ${d.state}`)
   for (const q of a.qualifications) if (q.state !== 'verified') out.push(`${q.degree} is ${q.state}`)
+  if (!a.qualifications.length) out.push('No qualifications listed')
   if (a.councilCheck !== 'matched') out.push(a.councilCheck === 'mismatch' ? 'Council register mismatch' : 'Council register not checked')
   return out
 }
@@ -102,7 +104,11 @@ export const runCouncilCheck = (id: string) =>
 export const requestDocuments = (id: string, message: string) =>
   mutate(id, `Requested documents: ${message}`, (a) => {
     a.status = 'docs_requested'
+    a.requestMessage = message
   })
+
+/** The councils the invite form offers (live: GET /public/councils). */
+export const listCouncilOptions = () => respond<string[]>(() => [...new Set(CITIES.map((c) => c.council as string))])
 
 /** POST /v1/doctor-invitations */
 export const inviteDoctor = (input: { name: string; email: string; mobile: string; specialty: string; city: string; regNo: string; council: string }) =>

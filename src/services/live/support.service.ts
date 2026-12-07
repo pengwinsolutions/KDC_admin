@@ -93,9 +93,9 @@ export async function setTicketPriority(id: string, priority: TicketPriority): P
   return toRow(await api.post<ApiTicket>(`${path(id)}/priority`, { priority: priority.toLowerCase() }))
 }
 
-/** POST /admin/support-tickets/:code/assign {assigneeId}: the panel picks a name from the support staff list. */
-export async function assignTicket(id: string, assignee: string): Promise<SupportTicket> {
-  const assigneeId = staffIds.support.get(assignee)
+/** POST /admin/support-tickets/:code/assign {assigneeId}: the panel picks a name from the support staff list; null unassigns (back to the queue). */
+export async function assignTicket(id: string, assignee: string | null): Promise<SupportTicket> {
+  const assigneeId = assignee === null ? null : staffIds.support.get(assignee)
   if (assigneeId === undefined) throw new ApiError(`${assignee} isn’t on the support team.`, 422)
   return toRow(await api.post<ApiTicket>(`${path(id)}/assign`, { assigneeId }))
 }

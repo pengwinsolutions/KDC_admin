@@ -60,9 +60,13 @@ export const getEmailPreferences = async () => ((await api.get<{ notifications?:
 export const saveEmailPreferences = async (p: Partial<EmailPreferences>) => ((await api.put<{ notifications?: Partial<EmailPreferences> }>('/me/preferences', { notifications: p }))?.notifications ?? {}) as Partial<EmailPreferences>
 
 /** Where a notification leads in the portal (null: nowhere to go). */
-export function hrefOf(n: Pick<PortalNotification, 'data'>): string | null {
+export function hrefOf(n: Pick<PortalNotification, 'data' | 'event'>): string | null {
   const code = typeof n.data?.code === 'string' && n.data.code ? n.data.code : null
-  switch (n.data?.type) {
+  // Older return notices were sent as type 'pharmacy_order' with the return's code: send them to the return too.
+  const type = n.event?.startsWith('pharmacy.return_') ? 'pharmacy_return' : n.data?.type
+  switch (type) {
+    case 'pharmacy_return':
+      return code ? `/pharmacy-portal/returns/${encodeURIComponent(code)}` : '/pharmacy-portal/returns'
     case 'pharmacy_order':
     case 'order':
       return code ? `/pharmacy-portal/orders/${encodeURIComponent(code)}` : '/pharmacy-portal/orders'
@@ -97,8 +101,9 @@ const ACTION_LABEL: Record<string, string> = {
   purchase_order: 'View purchase order',
   supplier_return: 'View supplier return',
   stock_count: 'Review stock count',
+  pharmacy_return: 'Review return',
   recall: 'View recall',
   payout: 'View settlement',
 }
 export const actionLabel = (n: Pick<PortalNotification, 'data' | 'event'>) =>
-  ACTION_LABEL[n.data?.type ?? ''] ?? (n.event === 'pharmacy.order_assigned' ? 'Open order' : hrefOf(n) ? 'View order' : null)
+  ACTION_LABEL[n.event?.startsWith('pharmacy.return_') ? 'pharmacy_return' : (n.data?.type ?? '')] ?? (n.event === 'pharmacy.order_assigned' ? 'Open order' : hrefOf(n) ? 'View order' : null)

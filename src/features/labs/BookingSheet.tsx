@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useState } from 'react'
-import { CalendarClock, ChevronRight, FilePlus2, FilePen, KeyRound, TestTubeDiagonal, UserCheck, XCircle } from 'lucide-react'
+import { CalendarClock, ChevronRight, FilePlus2, FilePen, FileText, KeyRound, TestTubeDiagonal, UserCheck, XCircle } from 'lucide-react'
 import { KV, SectionTitle, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Label, Textarea } from '@/components/ui/input'
@@ -15,7 +15,7 @@ import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import { AssignDialog } from './AssignDialog'
 import { RejectSampleDialog, RescheduleDialog } from './ops-dialogs'
-import { ReportDialog } from './ReportDialog'
+import { ReportDialog, ReportView } from './ReportDialog'
 import { BookingStatusBadge, FieldMsg } from './shared'
 
 /** Statuses in which a recollection is still waiting for the new sample (as the patient view shows it). */
@@ -41,6 +41,7 @@ function Content({ code, onChanged }: { code: string; onChanged: () => void }) {
   const reasons = useResource(getReasons)
   const [fresh, setFresh] = useState<BookingDetail | null>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
+  const [viewing, setViewing] = useState<string | null>(null)
   const b = fresh && !res.loading ? fresh : res.data
   const done = (next?: BookingDetail) => {
     if (next) setFresh(next)
@@ -64,6 +65,9 @@ function Content({ code, onChanged }: { code: string; onChanged: () => void }) {
   const publishable = live.filter((p) => p.report?.status === 'processing')
   const amendable = live.filter((p) => p.report?.status === 'ready')
   const city = b.address?.city || b.lab?.city || ''
+  // Cancel, Reschedule and Reject sample all need a reason code from this list.
+  const noReasons = !reasons.data
+  const needsReasons = ['cancel', 'reschedule', 'reject_sample'].some(allowed)
 
   const cancel = () =>
     openForm<{ reason: string; note: string }>({
@@ -93,10 +97,10 @@ function Content({ code, onChanged }: { code: string; onChanged: () => void }) {
 
   const footer = (
     <>
-      {allowed('cancel') ? <Button variant="destructive-soft" onClick={cancel}><XCircle />Cancel</Button> : null}
+      {allowed('cancel') ? <Button variant="destructive-soft" onClick={cancel} disabled={noReasons}><XCircle />Cancel</Button> : null}
       {allowed('reset_code') ? <Button variant="secondary" onClick={reset}><KeyRound />Reset code</Button> : null}
-      {allowed('reject_sample') ? <Button variant="secondary" onClick={() => setDialog('reject')}><TestTubeDiagonal />Reject sample</Button> : null}
-      {allowed('reschedule') ? <Button variant="secondary" onClick={() => setDialog('reschedule')}><CalendarClock />Reschedule</Button> : null}
+      {allowed('reject_sample') ? <Button variant="secondary" onClick={() => setDialog('reject')} disabled={noReasons}><TestTubeDiagonal />Reject sample</Button> : null}
+      {allowed('reschedule') ? <Button variant="secondary" onClick={() => setDialog('reschedule')} disabled={noReasons}><CalendarClock />Reschedule</Button> : null}
       {allowed('assign') || allowed('reassign') ? <Button variant={allowed('assign') ? 'primary' : 'secondary'} onClick={() => setDialog('assign')}><UserCheck />{allowed('assign') ? 'Assign agent' : 'Reassign'}</Button> : null}
       {allowed('advance') ? <Button onClick={advance}><ChevronRight />{b.status === 'sample_collected' ? 'Start processing' : 'Check in'}</Button> : null}
       {allowed('amend_report') && amendable.length ? <Button variant="secondary" onClick={() => setDialog('amend')}><FilePen />Amend report</Button> : null}
@@ -106,6 +110,7 @@ function Content({ code, onChanged }: { code: string; onChanged: () => void }) {
 
   return (
     <SheetContent title={b.code} description={`${b.patient.name} · ${b.testNames.join(', ')}`} badge={<BookingStatusBadge status={b.status} />} footer={footer} className="max-w-[640px]">
+      {needsReasons && reasons.error ? <p className="mb-3 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700" role="alert">Couldn’t load the reason codes, so Cancel, Reschedule and Reject sample are unavailable: {reasons.error} <button type="button" className="font-medium underline" onClick={reasons.reload}>Retry</button></p> : null}
       {b.codeLocked ? <p className="mb-3 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700" role="status">The collection code is locked after too many wrong attempts. Reset it so the agent can start.</p> : null}
       {/* The flag stays on the booking after the new sample is in: the notice is only for the wait for it. */}
       {b.recollection && RECOLLECTING.includes(b.status) ? <p className="mb-3 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">Recollection: a sample was rejected and is being collected again.</p> : null}
@@ -126,7 +131,7 @@ function Content({ code, onChanged }: { code: string; onChanged: () => void }) {
       />
 
       <SectionTitle className="mt-5">People and samples</SectionTitle>
-      <div className="space-y-2">{b.people.map((p) => <PersonCard key={p.id} p={p} />)}</div>
+      <div className="space-y-2">{b.people.map((p) => <PersonCard key={p.id} p={p} onView={can('labs.view') ? setViewing : undefined} />)}</div>
 
       {b.payments.length ? (
         <>
@@ -189,12 +194,13 @@ function Content({ code, onChanged }: { code: string; onChanged: () => void }) {
       {dialog === 'assign' ? <AssignDialog open onOpenChange={(o) => !o && setDialog(null)} title={b.agent ? `Reassign ${b.code}` : `Assign ${b.code}`} description={`${b.slot.date}, ${b.slot.window} · ${[b.address?.area, city].filter(Boolean).join(', ')}`} city={city} date={b.slot.date} current={b.agent?.code} submitLabel={b.agent ? 'Reassign' : 'Assign'} onAssign={async (agentCode) => done(await act(() => assignAgent(b.code, agentCode), 'Agent assigned'))} /> : null}
       {dialog === 'reschedule' ? <RescheduleDialog open onOpenChange={(o) => !o && setDialog(null)} booking={b} reasons={reasons.data} onDone={done} /> : null}
       {dialog === 'reject' ? <RejectSampleDialog open onOpenChange={(o) => !o && setDialog(null)} booking={b} reasons={reasons.data} onDone={done} /> : null}
+      <ReportView code={viewing} onOpenChange={(o) => !o && setViewing(null)} />
       {dialog === 'publish' || dialog === 'amend' ? <ReportDialog open onOpenChange={(o) => !o && setDialog(null)} booking={b} mode={dialog} people={dialog === 'publish' ? publishable : amendable} onDone={() => done()} /> : null}
     </SheetContent>
   )
 }
 
-function PersonCard({ p }: { p: BookingPerson }) {
+function PersonCard({ p, onView }: { p: BookingPerson; onView?: (reportCode: string) => void }) {
   return (
     <div className={`rounded-chip px-3 py-2 ring-1 ring-inset ${p.dropped ? 'bg-ink-50/60 ring-ink-100' : 'ring-ink-100'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -202,7 +208,9 @@ function PersonCard({ p }: { p: BookingPerson }) {
           {p.name ?? 'Patient'}
           <span className="ml-1.5 text-caption font-normal text-ink-400">{[p.gender ? humanize(p.gender) : null, p.age !== null ? `${p.age} y` : null, p.addedByAgent ? 'added at the door' : null].filter(Boolean).join(' · ')}</span>
         </span>
-        {p.dropped ? <StatusBadge label={`Dropped${p.dropRefund ? ` · ${rupee(p.dropRefund)} refunded` : ''}`} tone="neutral" /> : p.report ? (
+        {p.dropped ? <StatusBadge label={`Dropped${p.dropRefund ? ` · ${rupee(p.dropRefund)} refunded` : ''}`} tone="neutral" /> : p.report?.status === 'ready' && p.report.code && onView ? (
+          <Button size="sm" variant="ghost" onClick={() => onView(p.report!.code)}><FileText />View report v{p.report.version}{p.report.amendedAt ? ' (amended)' : ''}</Button>
+        ) : p.report ? (
           <StatusBadge label={p.report.status === 'ready' ? `Report v${p.report.version}${p.report.amendedAt ? ' (amended)' : ''}` : 'Report pending'} tone={p.report.status === 'ready' ? 'success' : 'pending'} />
         ) : <StatusBadge label="No report yet" tone="neutral" />}
       </div>

@@ -4,4 +4,4 @@ import * as live from './live/payouts.service'
 import * as mock from './mock/payouts.service'
 
 const impl: typeof mock = LIVE ? live : mock
-export const { listPayouts, listPayoutCycles, getPayoutStats, releasePayout, releasePayouts, markPayoutPaid, markPayoutFailed, holdPayout, runPayoutCycle } = impl
+export const { listPayouts, listPayoutCycles, getPayoutStats, releasePayout, releasePayouts, markPayoutPaid, markPayoutFailed, holdPayout, runPayoutCycle, getPayoutBankDetails } = impl

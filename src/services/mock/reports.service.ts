@@ -1,4 +1,4 @@
-import type { ScheduledReport } from '@/types'
+import type { ScheduledReport, ScheduledReportPatch } from '@/types'
 import { DAY, nowMs } from '@/lib/clock'
 import { dayMonth } from '@/lib/format'
 import { audit, commit, db, nextId, query, respond } from './core'
@@ -90,6 +90,24 @@ export const scheduleReport = (input: Omit<ScheduledReport, 'id' | 'nextRun'>) =
     commit('scheduledReports')
     audit('Scheduled report', row.name)
     return row
+  })
+
+/** PATCH /v1/reports/schedules/:id */
+export const updateScheduledReport = (id: string, patch: ScheduledReportPatch) =>
+  respond(() => {
+    const row = db().scheduledReports.find((r) => r.id === id)
+    if (!row) throw new Error('Schedule not found')
+    Object.assign(row, patch, patch.kind ? { report: REPORT_KINDS.find((k) => k.value === patch.kind)?.label } : {})
+    commit('scheduledReports')
+    audit(patch.status === 'paused' ? 'Paused scheduled report' : patch.status === 'active' ? 'Resumed scheduled report' : 'Edited scheduled report', id)
+    return row
+  })
+
+/** POST /v1/reports/schedules/:id/run */
+export const runScheduledReport = (id: string) =>
+  respond(() => {
+    audit('Sent scheduled report now', id)
+    return true
   })
 
 /** DELETE /v1/reports/schedules/:id */

@@ -15,7 +15,7 @@ import { can } from '@/store/session.store'
 import type { BenefitArea, Plan, PlanConfig } from '@/types'
 
 const AREAS: { area: BenefitArea; label: string; detail: string; icon: typeof Stethoscope; sample: number; sampleLabel: string }[] = [
-  { area: 'consultations', label: 'Consultations', detail: 'Every video, audio and in-person visit', icon: Stethoscope, sample: 800, sampleLabel: 'Video consultation' },
+  { area: 'consultations', label: 'Consultations', detail: 'Every video and in-person visit', icon: Stethoscope, sample: 800, sampleLabel: 'Video consultation' },
   { area: 'pharmacy', label: 'Pharmacy', detail: 'On medicine orders, over the regular price', icon: Pill, sample: 351, sampleLabel: 'Medicine order' },
   { area: 'diagnostics', label: 'Diagnostics', detail: 'Lab tests and home sample collection', icon: FlaskConical, sample: 699, sampleLabel: 'Lipid Profile' },
 ]
@@ -30,7 +30,7 @@ export function PlansScreen() {
         { name: 'name', label: 'Plan name', required: true },
         { name: 'months', label: 'Billing period (months)', type: 'number', required: true, min: 1, max: 36 },
         { name: 'price', label: 'Price (₹)', type: 'number', required: true, min: 1, max: 100000 },
-        { name: 'discount', label: 'Consultation discount (%)', type: 'number', required: true, min: 0, max: MAX_DISCOUNT, hint: '100% makes video, audio and in-person consultations free' },
+        { name: 'discount', label: 'Consultation discount (%)', type: 'number', required: true, min: 0, max: MAX_DISCOUNT, hint: '100% makes video and in-person consultations free' },
         { name: 'pharmacyDiscount', label: 'Pharmacy discount (%)', type: 'number', required: true, min: 0, max: MAX_DISCOUNT, hint: 'Off medicine orders (delivery fee still applies)' },
         { name: 'diagnosticsDiscount', label: 'Lab tests discount (%)', type: 'number', required: true, min: 0, max: MAX_DISCOUNT, hint: 'Off lab tests (home collection fee still applies)' },
         { name: 'tag', label: 'Card tag', placeholder: 'Best value' },
@@ -150,8 +150,8 @@ function ConfigEditor({ config, plans, onSaved }: { config: PlanConfig; plans: P
           ))}
           <div>
             <Label htmlFor="headline">Headline discount (%)</Label>
-            <Input id="headline" type="number" min={0} max={MAX_DISCOUNT} value={draft.headlineDiscount} onChange={(e) => setDraft((d) => ({ ...d, headlineDiscount: clamp(e.target.value) }))} className="tnum w-32" />
-            <p className="mt-1 text-caption text-ink-400">Shown wherever the subscriber rate is explained.</p>
+            <Input id="headline" type="number" value={Math.max(draft.discount.consultations, draft.discount.pharmacy, draft.discount.diagnostics)} readOnly disabled className="tnum w-32" />
+            <p className="mt-1 text-caption text-ink-400">Follows the highest category discount above. Shown wherever the subscriber rate is explained.</p>
           </div>
         </div>
         {can('membership.edit') ? <div className="mt-4 flex justify-end gap-2">

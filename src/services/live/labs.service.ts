@@ -40,7 +40,8 @@ export function forgetTestCategories() {
 }
 async function testCategorySlug(name: string): Promise<string> {
   testCategories ??= api
-    .get<{ name: string; slug: string }[]>('/public/test-categories')
+    // The admin list includes hidden categories, so tests in one can still be edited.
+    .get<{ name: string; slug: string }[]>('/admin/test-categories')
     .then((rows) => new Map(rows.map((c) => [c.name, c.slug])))
     .catch((e) => {
       testCategories = null

@@ -79,7 +79,7 @@ export function IntegrationsPanel({ category }: { category?: Integration['catego
 function offWarning(category: Integration['category']) {
   switch (category) {
     case 'payments': return 'Patients won’t be able to pay online until it’s switched back on. Cash on delivery keeps working where it’s offered.'
-    case 'video': return 'Video and audio consultations can’t connect until it’s switched back on.'
+    case 'video': return 'Video consultations can’t connect until it’s switched back on.'
     case 'push': return 'Phones stop receiving push notifications. The in-app inbox keeps working.'
     case 'sms': return 'Sign-in codes and text alerts stop being sent.'
     case 'email': return 'Emails (receipts, invoices, account emails) stop being sent.'

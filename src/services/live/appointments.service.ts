@@ -2,6 +2,7 @@ import { api } from '@/lib/api/http'
 import { ApiError } from '@/lib/api/errors'
 import { listQuery, mapPage, pagedList } from '@/lib/api/list'
 import type { Appointment, AppointmentStatus, ListParams, Paged } from '@/types'
+import { SPECIALTIES } from './reference.service'
 
 /** The backend's admin appointment view (GET /admin/appointments). */
 interface ApiAppointment {
@@ -22,7 +23,11 @@ interface ApiAppointment {
   paidVia: string | null
   prescriptionCode: string | null
   location: string | null
-  cancellation: { reason: string | null } | null
+  lateMinutes: number | null
+  awaitingNotes: boolean
+  cancellation: { by: string | null; reason: string | null; at: string | null; lateFee: number | null; refundAmount: number | null } | null
+  /** Only on GET /admin/appointments/:code. */
+  history?: { from: string | null; to: string; by: string; reason: string | null; at: string }[]
 }
 
 /** Booked but not started (awaiting payment, requested, confirmed) shows as "upcoming". */
@@ -59,10 +64,19 @@ const toRow = (a: ApiAppointment): Appointment => ({
   prescriptionCode: a.prescriptionCode ?? undefined,
   location: a.location ?? undefined,
   cancelReason: a.cancellation?.reason ?? undefined,
+  rawStatus: a.status,
+  cancellation: a.cancellation ? { by: a.cancellation.by, at: a.cancellation.at, refundAmount: a.cancellation.refundAmount, lateFee: a.cancellation.lateFee } : undefined,
+  lateMinutes: a.lateMinutes,
+  awaitingNotes: a.awaitingNotes,
+  history: a.history,
 })
 
-/** The panel filters by specialty name; the server by slug ("General Medicine" → "general-medicine"). */
+/**
+ * The panel filters by specialty name; the server by slug. The slug comes from the
+ * loaded specialties (it survives a rename); deriving it from the name is the fallback.
+ */
 const slug = (name: string) =>
+  SPECIALTIES.find((s) => s.name === name)?.slug ??
   name
     .toLowerCase()
     .replace(/&/g, 'and')
@@ -78,7 +92,8 @@ export const listAppointments = (params: ListParams): Promise<Paged<Appointment>
         listQuery(p, {
           sort: { scheduledAt: 'scheduledAt', fee: 'fee', status: 'status', id: null, patientName: null, doctorName: null, specialty: null, mode: null },
           filters: {
-            status: (v) => (v === 'upcoming' ? { status: 'confirmed' } : { status: v }),
+            // "Upcoming" rows are pending_payment, requested and confirmed: the server's upcoming window (still to come) covers them.
+            status: (v) => (v === 'upcoming' ? { window: 'upcoming' } : { status: v }),
             specialty: (v) => ({ specialty: slug(v) }),
           },
         }),
@@ -112,8 +127,8 @@ export async function cancelAppointment(id: string, reason: string): Promise<App
   return toRow(await api.post<ApiAppointment>(`/admin/appointments/${encodeURIComponent(id)}/cancel`, { reason }))
 }
 
-/** POST /admin/appointments/:code/status: only "completed" and "no_show", after the start time. */
-export async function setAppointmentStatus(id: string, status: Appointment['status']): Promise<Appointment> {
+/** POST /admin/appointments/:code/status {status, reason?}: only "completed" and "no_show", after the start time. */
+export async function setAppointmentStatus(id: string, status: Appointment['status'], reason?: string): Promise<Appointment> {
   if (status !== 'completed' && status !== 'no_show') throw new ApiError('Only “completed” and “no-show” can be set by hand. Not available yet.', 501)
-  return toRow(await api.post<ApiAppointment>(`/admin/appointments/${encodeURIComponent(id)}/status`, { status }))
+  return toRow(await api.post<ApiAppointment>(`/admin/appointments/${encodeURIComponent(id)}/status`, { status, reason: reason || undefined }))
 }

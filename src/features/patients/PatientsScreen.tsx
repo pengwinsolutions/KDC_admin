@@ -193,7 +193,7 @@ export function PatientsScreen() {
       },
     },
     // Messaging one patient isn't on the server yet: demo only.
-    ...(LIVE ? [] : [{ label: 'Send notification', icon: Bell, onSelect: () => openForm(sendPatientNotification(p)) }]),
+    ...(can('patients.edit') ? [{ label: 'Send a message', icon: Bell, onSelect: () => openForm(sendPatientNotification(p)) }] : []),
     ...(canEdit
       ? [
           p.status === 'suspended'

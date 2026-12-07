@@ -89,6 +89,8 @@ export interface PatientAddress {
 }
 
 export interface PatientDetail extends Patient {
+  /** The account holder's date of birth (YYYY-MM-DD), when their profile has one. */
+  dob?: string | null
   /** Each member's medical information, account holder first. */
   medical: PatientMedical[]
   addresses: PatientAddress[]
@@ -239,6 +241,14 @@ export interface DoctorApplication {
   councilCheck: CouncilCheck
   decision?: Decision
   linkedDoctorId?: string
+  /** Live: which consultation types the doctor offers (mode on and a fee set); fees of the others are not shown. */
+  offered?: Partial<Record<ConsultMode, boolean>>
+  /** The message sent with the last "Request documents", while the application waits on the doctor. */
+  requestMessage?: string | null
+  /** What the reviewer recorded with the council register check. */
+  councilNote?: string | null
+  /** Earlier applications from the same doctor, newest first. */
+  history?: { id: string; status: string; submittedAt: string; outcome: string | null; reason: string | null; decidedAt: string | null }[]
 }
 
 /* Admin → Doctors (operations console). The `Doctor` type above is the demo seed's record. */
@@ -289,6 +299,8 @@ export interface DoctorRow {
   verificationStatus: DoctorVerificationStatus
   /** Why the patient app doesn't list the doctor; empty (or absent on older servers) when it does. */
   hiddenReasons?: string[]
+  /** The sign-in account: pending (never set a password), active, blocked by an admin, or deactivated by the doctor. Absent in the demo. */
+  accountStatus?: 'pending' | 'active' | 'blocked' | 'deactivated'
   duty: DoctorDuty
   onDuty: boolean
   nextSlotAt: string | null

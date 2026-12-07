@@ -13,7 +13,7 @@ import { useResource } from '@/hooks/useResource'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { GSTIN, INDIAN_STATES } from '@/lib/india'
 import { cn } from '@/lib/utils'
-import { createPharmacy, getPharmacy, updatePharmacy, type PharmacyInput } from '@/services/pharmacy.service'
+import { createPharmacy, getPharmacy, updatePharmacy, type PartnerPharmacy, type PharmacyInput } from '@/services/pharmacy.service'
 import { CITIES } from '@/services/reference.service'
 import { can } from '@/store/session.store'
 import type { Pharmacy } from '@/types'
@@ -31,6 +31,8 @@ function fromPartner(p: Pharmacy | null): Values {
     const x = (p as unknown as Record<string, unknown>)[k]
     if (x !== undefined && x !== null) v[k] = String(x)
   }
+  // On the platform default: blank (an explicit 0 % shows as 0).
+  if ((p as PartnerPharmacy).commissionDefault) v.commissionPct = ''
   return v
 }
 
@@ -45,7 +47,8 @@ function validate(v: Values): Partial<Record<Key, string>> {
   if (v.name.trim().length < 2) e.name = 'At least 2 characters.'
   if (!GSTIN.test(v.gstin.trim().toUpperCase())) e.gstin = '15 characters, starting with the 2-digit state code.'
   if (v.licence.trim().length < 5) e.licence = 'The drug licence number is required.'
-  if (!/^[6-9]\d{9}$/.test(v.phone.replace(/\D/g, '').slice(-10)) && !/^0\d{9,11}$/.test(v.phone.replace(/\D/g, ''))) e.phone = 'A 10-digit mobile or a landline with STD code.'
+  // The server takes a mobile only (no landlines).
+  if (!/^(?:91|0)?[6-9]\d{9}$/.test(v.phone.replace(/\D/g, ''))) e.phone = 'A 10-digit mobile number (landlines aren’t accepted).'
   if (v.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) e.email = 'Enter a valid email.'
   // Map position: both or neither, up to 6 decimals.
   const lat = v.lat.trim()
@@ -57,9 +60,9 @@ function validate(v: Values): Partial<Record<Key, string>> {
   if (!v.city) e.city = 'Choose the city.'
   if (v.locality.trim().length < 2) e.locality = 'Required.'
   if (v.pincode.trim() && !/^[1-9]\d{5}$/.test(v.pincode.trim())) e.pincode = '6 digits.'
-  if (v.invoicePrefix.trim() && !/^[A-Za-z0-9]{2,6}$/.test(v.invoicePrefix.trim())) e.invoicePrefix = '2–6 letters or digits.'
+  if (v.invoicePrefix.trim() && !/^[A-Za-z0-9]{2,5}$/.test(v.invoicePrefix.trim())) e.invoicePrefix = '2–5 letters or digits.'
   if (!intIn(v.coverageKm, 1, 50)) e.coverageKm = '1–50 km.'
-  if (!/^\d+(\.\d{1,2})?$/.test(v.commissionPct.trim()) || Number(v.commissionPct) > 40) e.commissionPct = '0–40 %.'
+  if (v.commissionPct.trim() && (!/^\d+(\.\d{1,2})?$/.test(v.commissionPct.trim()) || Number(v.commissionPct) > 40)) e.commissionPct = '0–40 %, or blank for the platform default.'
   if (!intIn(v.nearExpiryDays, 30, 365)) e.nearExpiryDays = '30–365 days.'
   if (!intIn(v.minShelfLifeDays, 0, 365)) e.minShelfLifeDays = '0–365 days.'
   if (!intIn(v.defaultReorderLevel, 0, 100000)) e.defaultReorderLevel = 'Whole packs, up to 1,00,000.'
@@ -133,7 +136,7 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
     }
     setBusy(true)
     try {
-      const input = { ...v, email: v.email.trim() || null, lat: v.lat.trim() ? Number(v.lat) : null, lng: v.lng.trim() ? Number(v.lng) : null, coverageKm: Number(v.coverageKm), commissionPct: Number(v.commissionPct), nearExpiryDays: Number(v.nearExpiryDays), minShelfLifeDays: Number(v.minShelfLifeDays), defaultReorderLevel: Number(v.defaultReorderLevel), dlValidUntil: v.dlValidUntil || null } as unknown as PharmacyInput
+      const input = { ...v, email: v.email.trim() || null, lat: v.lat.trim() ? Number(v.lat) : null, lng: v.lng.trim() ? Number(v.lng) : null, coverageKm: Number(v.coverageKm), commissionPct: v.commissionPct.trim() ? Number(v.commissionPct) : null, nearExpiryDays: Number(v.nearExpiryDays), minShelfLifeDays: Number(v.minShelfLifeDays), defaultReorderLevel: Number(v.defaultReorderLevel), dlValidUntil: v.dlValidUntil || null } as unknown as PharmacyInput
       const result = partner ? await updatePharmacy(partner.id, input) : await createPharmacy(input)
       setSaved(true)
       toast.success(partner ? `${result.name} updated` : `${result.name} added as ${result.id}`)
@@ -205,7 +208,7 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
               {field('dlValidUntil', 'Licence valid until', { type: 'date', className: 'tnum' })}
               {field('pharmacistName', 'Registered pharmacist', { maxLength: 120 })}
               {field('pharmacistRegNo', 'Pharmacist reg. no.', { maxLength: 40 })}
-              {field('invoicePrefix', 'Invoice prefix', { maxLength: 6, className: 'tnum uppercase placeholder:normal-case', placeholder: 'e.g. PJH01', hint: editing ? 'Invoices are numbered PREFIX/2627/00001.' : 'Made from the partner ID when empty.', onChange: (e) => set('invoicePrefix', e.target.value.toUpperCase()) })}
+              {field('invoicePrefix', 'Invoice prefix', { maxLength: 5, className: 'tnum uppercase placeholder:normal-case', placeholder: 'e.g. PJH01', hint: editing ? 'Invoices are numbered PREFIX/2627/00001.' : 'Made from the partner ID when empty.', onChange: (e) => set('invoicePrefix', e.target.value.toUpperCase()) })}
             </div>
           </Panel>
 
@@ -225,7 +228,7 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
 
           <Panel title="Commercial terms and stock rules">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {field('commissionPct', 'KDC+ commission (%)', { required: true, type: 'number', min: 0, max: 40, step: 0.5, inputMode: 'decimal', className: 'tnum', hint: 'On the medicine value of delivered orders.' })}
+              {field('commissionPct', 'KDC+ commission (%)', { type: 'number', min: 0, max: 40, step: 0.5, inputMode: 'decimal', className: 'tnum', placeholder: 'Platform default', hint: 'On the medicine value of delivered orders. Blank uses the platform default.' })}
               {field('nearExpiryDays', 'Near-expiry warning (days)', { required: true, type: 'number', min: 30, max: 365, className: 'tnum', hint: 'Batches expiring within this are flagged.' })}
               {field('minShelfLifeDays', 'Min. shelf life to sell (days)', { required: true, type: 'number', min: 0, max: 365, className: 'tnum', hint: 'Shorter-dated batches aren’t sold.' })}
               {field('defaultReorderLevel', 'Default reorder level (packs)', { required: true, type: 'number', min: 0, max: 100000, className: 'tnum', hint: 'Used when a medicine has no level of its own.' })}

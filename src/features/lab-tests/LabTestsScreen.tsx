@@ -64,7 +64,11 @@ export function LabTestsScreen() {
       fields: [
         { name: 'name', label: 'Test name', required: true, full: true },
         { name: 'short', label: 'Short name', required: true },
-        { name: 'category', label: 'Category', type: 'select', required: true, options: plainOpts(TEST_CATEGORIES) },
+        {
+          name: 'category', label: 'Category', type: 'select', required: true,
+          // A test can sit in a hidden category; keep it selectable so the form can be saved as is.
+          options: [...plainOpts(TEST_CATEGORIES), ...(t && !TEST_CATEGORIES.includes(t.category) ? [{ value: t.category, label: `${t.category} (hidden)` }] : [])],
+        },
         { name: 'parameters', label: 'Parameters', type: 'number', required: true, min: 1, max: 200 },
         { name: 'fasting', label: 'Fasting', required: true, placeholder: 'Not required' },
         { name: 'reportIn', label: 'Report in', required: true, placeholder: '12 hours' },

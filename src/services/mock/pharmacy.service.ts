@@ -113,6 +113,8 @@ export interface PartnerWave3 {
   pauseReason?: string | null
   complianceHoldAt?: string | null
   complianceHoldReason?: string | null
+  /** No commission of its own: the platform default applies (commissionPct is then 0). */
+  commissionDefault?: boolean
 }
 export type PartnerPharmacy = Pharmacy & PartnerWave3
 
@@ -140,16 +142,6 @@ export const updatePharmacy = (id: string, input: Partial<PharmacyInput>) =>
     commit('pharmacies')
     audit('Updated pharmacy partner', id)
     return row
-  })
-
-/** DELETE /v1/pharmacy/partners/:id */
-export const deletePharmacy = (id: string) =>
-  respond(() => {
-    const d = db()
-    d.pharmacies = d.pharmacies.filter((p) => p.id !== id)
-    commit('pharmacies')
-    audit('Removed pharmacy partner', id)
-    return true
   })
 
 /** Demo: pharmacy people live in memory only (the demo has no pharmacy sign-in). */

@@ -11,6 +11,22 @@ export const listMedicines = (params: ListParams) =>
     },
   }))
 
+/**
+ * The active ingredients (salts) read from a composition ("Telmisartan 40 mg + Amlodipine 5 mg"):
+ * each part, without its strength. The medicine form's starting suggestion.
+ */
+export function saltsFrom(generic: string): string[] {
+  const salts = generic
+    .split(/\s*\+\s*|,\s*/)
+    .map((part) => part.replace(/\s*\(?\d[\d.,]*\s*(mg|mcg|µg|g|ml|iu|%|units?)\b.*$/i, '').trim())
+    .filter((s) => s.length >= 2)
+    .map((s) => s.slice(0, 60))
+  return [...new Set(salts)].slice(0, 10)
+}
+
+/** GET /v1/medicines/:id */
+export const getMedicine = (id: string) => respond(() => ({ ...byId(db().medicines, id) }))
+
 /** Stock isn't edited here: it is the total the partner pharmacies hold (derived on the server). */
 export type MedicineInput = Omit<Medicine, 'id' | 'stock'>
 

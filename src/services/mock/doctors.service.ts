@@ -240,7 +240,7 @@ export const bulkDoctors = (ids: string[], action: DoctorBulkAction, opts: { rea
       const d = db().doctors.find((x) => x.id === id)
       if (!d) out.failed.push({ id, message: action === 'set_commission' ? 'Not verified yet: set commission after approval in the demo' : 'Not verified yet: use the verification queue' })
       else if (action === 'suspend' && d.status === 'suspended') out.failed.push({ id, message: 'Already suspended' })
-      else if (action === 'reactivate' && d.status !== 'suspended') out.failed.push({ id, message: 'Not suspended' })
+      else if (action === 'reactivate' && d.status !== 'suspended' && d.status !== 'inactive') out.failed.push({ id, message: 'Not suspended' })
       else {
         if (action === 'set_commission') d.commissionPct = opts.pct ?? DEFAULT_COMMISSION
         else {
@@ -397,6 +397,9 @@ export const getDoctorSchedule = (id: string) =>
 const REVIEW_NOTES = ['Doctor listened patiently and explained everything in simple words.', 'Very clear advice, felt reassured.', 'Consultation was fine, could have been a little longer.', 'Joined late but was thorough.', null]
 const REVIEW_TAGS = ['Patient listener', 'Clear explanation', 'On time', 'Felt rushed', 'Call quality']
 
+/** Reviews hidden or shown again in the demo (the reviews themselves are generated). */
+const reviewOverrides = new Map<string, boolean>()
+
 /** GET /admin/doctors/:id/reviews */
 export const listDoctorReviews = (id: string, page = 1, rating?: number) =>
   respond<DoctorReviews>(() => {
@@ -407,12 +410,19 @@ export const listDoctorReviews = (id: string, page = 1, rating?: number) =>
       const k = (s >> (i % 16)) + i
       const stars = k % 10 < 6 ? 5 : k % 10 < 8 ? 4 : k % 10 < 9 ? 3 : (k % 2) + 1
       return { id: `${id}-r${i}`, rating: stars, tags: [pick(k, REVIEW_TAGS)], note: pick(k, REVIEW_NOTES), published: stars > 2 || k % 2 === 0, appointmentCode: `KDC-AP-${String(100000 + ((s + i * 7919) % 900000))}`, mode: pick(k, ['video', 'audio', 'clinic']), createdAt: iso(nowMs() - i * 1.7 * DAY) }
-    })
+    }).map((x) => ({ ...x, published: reviewOverrides.get(x.id) ?? x.published }))
     const distribution = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 }
     for (const x of all) distribution[String(x.rating) as keyof typeof distribution]++
     const rows = rating ? all.filter((x) => x.rating === rating) : all
     const size = 20
     return { rows: rows.slice((page - 1) * size, page * size), total: rows.length, page, pageSize: size, distribution, average: n ? round2(all.reduce((t, x) => t + x.rating, 0) / n) : null, count: n, published: all.filter((x) => x.published).length }
+  })
+
+/** PATCH /admin/doctors/:id/reviews/:reviewId */
+export const setDoctorReviewPublished = (id: string, reviewId: string, published: boolean) =>
+  respond<void>(() => {
+    reviewOverrides.set(reviewId, published)
+    audit(published ? 'Showed doctor review' : 'Hid doctor review', id)
   })
 
 /** GET /admin/doctors/:id/verification */
@@ -551,6 +561,14 @@ export const setDoctorStatus = (id: string, status: DoctorStatus, reason?: strin
     commit('doctors')
     audit(`Set doctor status to ${status}`, id)
     return detailOf(id)
+  })
+
+/** POST /admin/users/:id/block | /activate. The demo has no sign-in accounts for doctors. */
+export const setDoctorAccountBlocked = (id: string, blocked: boolean, reason?: string) =>
+  respond<DoctorDetail>(() => {
+    void blocked
+    void reason
+    throw new ApiError('The demo has no doctor sign-in accounts to block.', 501)
   })
 
 /** Specialties for the edit form (names; the demo has no ids). */

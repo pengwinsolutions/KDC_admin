@@ -320,3 +320,68 @@ function Versions({ report }: { report: LabReport }) {
     </section>
   )
 }
+
+/** Read-only view of a published report (labs.view): results, summary, signatory, files and versions. */
+export function ReportView({ code, onOpenChange }: { code: string | null; onOpenChange: (o: boolean) => void }) {
+  return (
+    <Dialog open={Boolean(code)} onOpenChange={onOpenChange}>
+      {code ? <ViewBody code={code} onClose={() => onOpenChange(false)} /> : null}
+    </Dialog>
+  )
+}
+
+function ViewBody({ code, onClose }: { code: string; onClose: () => void }) {
+  const fetchReport = useCallback(() => getReport(code), [code])
+  const res = useResource(fetchReport, code)
+  const r = res.data
+  return (
+    <DialogContent title={r ? `${r.name} · v${r.version}` : 'Report'} description={r ? [r.code, r.person?.name, r.lab?.name].filter(Boolean).join(' · ') : code} className="max-w-3xl">
+      <DialogBody>
+        {!r ? (
+          res.error ? <p className="text-caption text-critical-700" role="alert">{res.error} <button type="button" className="text-brand-700 hover:underline" onClick={res.reload}>Retry</button></p> : <Skeleton className="h-40 w-full" />
+        ) : (
+          <div className="space-y-4 pb-2 text-body-sm">
+            <p className="text-ink-600">
+              {r.reportedAt ? <>Published {dateTime(r.reportedAt)}</> : 'Not published yet'}
+              {r.signatory ? <> · signed by <span className="font-medium text-ink-800">{r.signatory.name}</span>{r.signatory.qualification ? `, ${r.signatory.qualification}` : ''}{r.signatory.regNo ? ` (${r.signatory.regNo})` : ''}</> : null}
+              {r.amendedAt ? <> · amended {dateTime(r.amendedAt)}{r.amendReason ? `: ${r.amendReason}` : ''}</> : null}
+            </p>
+            <section>
+              <Label className="mb-1">Files</Label>
+              {r.files.length ? r.files.map((f) => (
+                <button key={f.id} type="button" onClick={() => openReportFile(f.id)} className="mr-3 inline-flex items-center gap-1 text-brand-700 hover:underline">
+                  {f.name}{f.primary ? ' (primary)' : ''}<ExternalLink className="size-3" />
+                </button>
+              )) : <span className="text-ink-400">No files.</span>}
+            </section>
+            <section>
+              <Label className="mb-1">Results</Label>
+              {r.results.length ? (
+                <table className="w-full">
+                  <tbody>
+                    {r.results.map((x, i) => (
+                      <tr key={i} className={cn(x.flag === 'critical' && 'bg-critical-50/60')}>
+                        <td className="py-0.5 pr-2 text-ink-800">{x.name}</td>
+                        <td className="tnum py-0.5 pr-2">{x.value} {x.unit ?? ''}</td>
+                        <td className="tnum py-0.5 pr-2 text-ink-400">{x.rangeText ?? ''}</td>
+                        <td className="py-0.5"><StatusBadge label={humanize(x.flag)} tone={FLAG_TONE[x.flag] ?? 'neutral'} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : <p className="text-ink-400">No result rows.</p>}
+            </section>
+            <section>
+              <Label className="mb-1">Summary</Label>
+              <p className="whitespace-pre-wrap text-ink-700">{r.summary || <span className="text-ink-400">None.</span>}</p>
+            </section>
+            {r.versions.length ? <Versions report={r} /> : null}
+          </div>
+        )}
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="secondary" onClick={onClose}>Close</Button>
+      </DialogFooter>
+    </DialogContent>
+  )
+}

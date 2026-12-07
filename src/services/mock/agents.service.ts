@@ -400,7 +400,8 @@ function apply(a: Agent, v: Partial<AgentInput> & { status?: 'active' | 'inactiv
   if (v.idProofLast4 !== undefined) p.idProofLast4 = v.idProofLast4 || null
   if (v.emergencyName !== undefined) p.emergencyName = v.emergencyName || null
   if (v.emergencyRelation !== undefined) p.emergencyRelation = v.emergencyRelation || null
-  if (v.emergencyPhone) {
+  if (v.emergencyPhone === null) a.emergencyPhone = p.emergencyPhone = null
+  else if (v.emergencyPhone) {
     a.emergencyPhone = v.emergencyPhone
     p.emergencyPhone = `${v.emergencyPhone.slice(0, 2)}•••••${v.emergencyPhone.slice(-3)}`
   }

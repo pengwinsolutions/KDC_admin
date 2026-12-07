@@ -4,5 +4,5 @@ import * as live from './live/verification.service'
 import * as mock from './mock/verification.service'
 
 const impl: typeof mock = LIVE ? live : mock
-export const { outstandingChecks, listQueue, getQueueStats, listDecisions, getApplication, assignReviewer, reviewDocument, reviewQualification, runCouncilCheck, requestDocuments, inviteDoctor, decideApplication } = impl
+export const { outstandingChecks, listQueue, getQueueStats, listDecisions, getApplication, assignReviewer, reviewDocument, reviewQualification, runCouncilCheck, requestDocuments, inviteDoctor, listCouncilOptions, decideApplication } = impl
 export type { DecisionInput } from './mock/verification.service'

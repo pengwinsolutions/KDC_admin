@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useState } from 'react'
-import { ArrowDownRight, ArrowUpRight, Ban, CalendarCheck, CalendarClock, Crown, Download, IndianRupee, Medal, Stethoscope, Trash2, Undo2, UserPlus, Video, Wallet } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, Ban, CalendarCheck, CalendarClock, Crown, Download, IndianRupee, Medal, Pause, Pencil, Play, Send, Stethoscope, Trash2, Undo2, UserPlus, Video, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { Donut, RankedBars, STREAM_COLORS, StreamArea, streamLabel } from '@/components/charts/kit'
 import { DataTable, type Column, type FilterDef } from '@/components/data/data-table'
@@ -17,7 +17,7 @@ import { count, date, percent, rupee, rupeeCompact } from '@/lib/format'
 import { plainOpts } from '@/lib/options'
 import { cn } from '@/lib/utils'
 import { act } from '@/lib/task'
-import { deleteScheduledReport, getReport, listReportKinds, listScheduledReports, scheduleReport } from '@/services/reports.service'
+import { deleteScheduledReport, getReport, listReportKinds, listScheduledReports, runScheduledReport, scheduleReport, updateScheduledReport } from '@/services/reports.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { ScheduledReport } from '@/types'
@@ -61,11 +61,51 @@ export function ReportsScreen() {
       onSubmit: async (v) => { await act(() => scheduleReport(v), 'Report scheduled'); reload() },
     })
 
+  const editSchedule = (r: ScheduledReport) =>
+    openForm<Omit<ScheduledReport, 'id' | 'nextRun'>>({
+      title: `Edit ${r.name}`,
+      fields: [
+        { name: 'name', label: 'Report name', required: true, full: true },
+        { name: 'kind', label: 'Report', type: 'select', required: true, full: true, options: kinds.data ?? [] },
+        { name: 'frequency', label: 'Frequency', type: 'select', required: true, options: plainOpts(['Daily', 'Weekly', 'Monthly']) },
+        { name: 'recipients', label: 'Email to', required: true, hint: 'Separate several addresses with commas.' },
+      ],
+      initial: { name: r.name, kind: r.kind, frequency: r.frequency, recipients: r.recipients },
+      submitLabel: 'Save',
+      onSubmit: async (v) => {
+        await act(() => updateScheduledReport(r.id, { name: v.name, kind: v.kind, frequency: v.frequency, recipients: v.recipients }), 'Schedule saved')
+        reload()
+      },
+    })
+
+  const scheduleActions = (r: ScheduledReport) =>
+    can('reports.edit')
+      ? [
+          { label: 'Edit', icon: Pencil, onSelect: () => editSchedule(r) },
+          { label: 'Send now', icon: Send, onSelect: async () => { await act(() => runScheduledReport(r.id), 'The report will be sent within a minute'); reload() } },
+          r.status === 'paused'
+            ? { label: 'Resume', icon: Play, onSelect: async () => { await act(() => updateScheduledReport(r.id, { status: 'active' }), 'Schedule resumed'); reload() } }
+            : { label: 'Pause', icon: Pause, onSelect: async () => { await act(() => updateScheduledReport(r.id, { status: 'paused' }), 'Schedule paused'); reload() } },
+          { label: 'Remove', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Remove ${r.name}?`, confirmLabel: 'Remove', destructive: true, onConfirm: async () => { await act(() => deleteScheduledReport(r.id), 'Schedule removed'); reload() } }) },
+        ]
+      : []
+
   const scheduleColumns: Column<ScheduledReport>[] = [
     { key: 'name', header: 'Report', sortable: true, cell: (r) => <div className="min-w-0"><div className="font-medium text-ink-800">{r.name}</div>{r.report ? <div className="text-caption text-ink-400">{r.report}</div> : null}</div> },
     { key: 'frequency', header: 'Frequency', sortable: true, cell: (r) => r.frequency },
     { key: 'recipients', header: 'Email to', hideBelow: 'md', cell: (r) => r.recipients },
-    { key: 'nextRun', header: 'Next run', sortable: true, cell: (r) => <span className="whitespace-nowrap">{date(r.nextRun)}</span> },
+    { key: 'nextRun', header: 'Next run', sortable: true, cell: (r) => (r.status === 'paused' ? <span className="text-ink-400">Paused</span> : <span className="whitespace-nowrap">{date(r.nextRun)}</span>) },
+    {
+      key: 'lastRun',
+      header: 'Last sent',
+      hideBelow: 'lg',
+      cell: (r) =>
+        r.lastRun ? (
+          <span className={cn('whitespace-nowrap', r.lastStatus === 'failed' && 'text-critical-700')} title={r.lastError ?? undefined}>
+            {date(r.lastRun)}{r.lastStatus === 'failed' ? ' · failed' : ''}
+          </span>
+        ) : <span className="text-ink-400">Not yet</span>,
+    },
   ]
 
   return (
@@ -82,7 +122,7 @@ export function ReportsScreen() {
         <span className="h-5 w-1 rounded-full bg-linear-to-b from-brand-500 to-violet-500" aria-hidden />
         Scheduled reports
       </h2>
-      <DataTable fetcher={listScheduledReports} columns={scheduleColumns} rowKey={(r) => r.id} filters={scheduleFilters} searchPlaceholder="Search scheduled reports" reloadSignal={signal} pageSize={10} emptyTitle="No scheduled reports" actions={(r) => [{ label: 'Remove', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Remove ${r.name}?`, confirmLabel: 'Remove', destructive: true, onConfirm: async () => { await act(() => deleteScheduledReport(r.id), 'Schedule removed'); reload() } }) }]} />
+      <DataTable fetcher={listScheduledReports} columns={scheduleColumns} rowKey={(r) => r.id} filters={scheduleFilters} searchPlaceholder="Search scheduled reports" reloadSignal={signal} pageSize={10} emptyTitle="No scheduled reports" actions={scheduleActions} />
     </>
   )
 }

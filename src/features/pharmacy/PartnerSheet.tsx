@@ -117,7 +117,7 @@ function DetailsTab({ partner: p }: { partner: PartnerPharmacy }) {
           ['Email', p.email || '—'],
           ['Map position', p.lat !== null && p.lat !== undefined && p.lng !== null && p.lng !== undefined ? <a key="m" href={mapsUrl(p.lat, p.lng)} target="_blank" rel="noopener noreferrer" className="text-brand-700 hover:underline">{p.lat.toFixed(5)}, {p.lng.toFixed(5)}</a> : '—'],
           ['Coverage', `${p.coverageKm} km`],
-          ['Commission', `${p.commissionPct}%`],
+          ['Commission', p.commissionDefault ? 'Platform default' : `${p.commissionPct}%`],
           ['Invoice prefix', p.invoicePrefix || '—'],
           ['Stock rules', `Near expiry ${p.nearExpiryDays ?? 90} d · min. shelf life ${p.minShelfLifeDays ?? 30} d · reorder at ${p.defaultReorderLevel ?? 10}`],
         ]}

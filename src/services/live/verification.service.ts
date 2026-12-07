@@ -15,7 +15,7 @@ import { staffIds } from './reference.service'
  * column) but no files, qualifications, contact details or fees (the detail has them).
  */
 
-/** Same rule as the server: required documents, every qualification and a matched council check. */
+/** Same rule as the server: required documents, at least one qualification (each verified) and a matched council check. */
 export { outstandingChecks }
 
 interface QueueRow {
@@ -52,12 +52,16 @@ interface Detail extends QueueRow {
     locality: string | null
     languages: string[]
     fees: { video: number | null; audio: number | null; clinic: number | null }
+    modes?: { video: boolean; audio: boolean; clinic: boolean }
     isApollo?: boolean
   }
   documents: { type: string; label: string; required: boolean; state: 'missing' | 'review' | 'verified' | 'rejected'; note: string | null; file: { id: number; name: string; mime: string; sizeBytes: number } | null }[]
   qualifications: { id: number; degree: string; institution: string; yearFrom: number; yearTo: number | null; state: 'pending' | 'verified' | 'rejected'; note: string | null }[]
   reason: string | null
   note: string | null
+  requestMessage?: string | null
+  councilNote?: string | null
+  history?: { id: number; status: string; submittedAt: string; outcome: string | null; reason: string | null; decidedAt: string | null }[]
 }
 
 const size = (bytes: number) => (bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
@@ -120,6 +124,15 @@ function toApplication(r: QueueRow, d?: Detail): DoctorApplication {
           }
         : undefined,
     linkedDoctorId: r.outcome === 'approved' ? String(r.doctorUserId) : undefined,
+    ...(d
+      ? {
+          // A type is offered when it is switched on and has a fee (null fees otherwise show as ₹0).
+          offered: Object.fromEntries((['video', 'audio', 'clinic'] as const).map((m) => [m, d.doctor.fees[m] !== null && (d.doctor.modes?.[m] ?? true)])),
+          requestMessage: d.requestMessage ?? null,
+          councilNote: d.councilNote ?? null,
+          history: (d.history ?? []).map((h) => ({ ...h, id: String(h.id) })),
+        }
+      : {}),
   }
 }
 
@@ -209,6 +222,11 @@ function referenceIds() {
   return lookups
 }
 
+/** GET /public/councils: the councils the server knows (names; the invite sends the matching id). */
+export async function listCouncilOptions(): Promise<string[]> {
+  return [...(await referenceIds()).councils.keys()]
+}
+
 /**
  * POST /admin/doctors/invite. The doctor sets a password, then fills in and submits
  * their application; it reaches the queue when they submit. The returned record
@@ -216,6 +234,7 @@ function referenceIds() {
  */
 export async function inviteDoctor(input: { name: string; email: string; mobile: string; specialty: string; city: string; regNo: string; council: string }): Promise<DoctorApplication> {
   const ids = await referenceIds()
+  if (input.council && !ids.councils.get(input.council)) throw new ApiError(`${input.council} isn’t a council the server knows. Pick one from the list.`, 422, { councilId: ['Pick a council from the list.'] })
   const account = await api.post<{ id: number; name: string | null; createdAt: string }>('/admin/doctors/invite', {
     name: input.name.trim(),
     mobile: input.mobile,

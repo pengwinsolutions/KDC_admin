@@ -1,5 +1,4 @@
 'use client'
-import { moduleLabel } from '@/lib/access'
 import { LIVE } from '@/lib/api/config'
 import { useState } from 'react'
 import Link from 'next/link'
@@ -8,7 +7,6 @@ import { ExternalLink, KeyRound, Pencil, Plus, Power, RotateCcw, Save, Send, Shi
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { EmptyState, ErrorState, PageHeader, Panel, PersonCell, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useReloader } from '@/hooks/useReloader'
@@ -17,14 +15,13 @@ import { dateTime } from '@/lib/format'
 import { opts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
-import { ADMIN_MODULES } from '@/services/reference.service'
-import { createRole, deleteAdminUser, deleteRole, getRoleCounts, listAdminUsers, listRoles, saveRolePermissions, setAdminStatus, updateAdminUser, type AdminUserInput } from '@/services/adminUsers.service'
+import { createRole, deleteAdminUser, deleteRole, getPermissionCatalog, getRoleCounts, listAdminUsers, listRoles, saveRolePermissions, setAdminStatus, updateAdminUser, updateRole, type AdminUserInput } from '@/services/adminUsers.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
-import type { AdminUser, Permission, Role } from '@/types'
+import type { AdminUser, Role } from '@/types'
+import { AccessMatrix } from './AccessMatrix'
 import { AccessBadge, disableAdmin, resendInvitation } from './shared'
 
-const PERMS: Permission[] = ['view', 'edit', 'approve']
 const page = (u: AdminUser, tab?: 'access') => `/admin-users/${encodeURIComponent(u.id)}${tab ? `?tab=${tab}` : ''}`
 
 export function AdminUsersScreen() {
@@ -46,17 +43,21 @@ export function AdminUsersScreen() {
   const form = (u: AdminUser) =>
     openForm<AdminUserInput>({
       title: `Edit ${u.name}`,
+      description: `${u.email}: the email can’t be changed (invite the new address instead).`,
       fields: [
         { name: 'name', label: 'Full name', required: true, full: true },
-        { name: 'email', label: 'Work email', type: 'email', required: true },
-        { name: 'mobile', label: 'Mobile', type: 'tel', required: true, placeholder: '+91 98765 43210' },
+        { name: 'mobile', label: 'Mobile', type: 'tel', placeholder: '+91 98765 43210' },
         { name: 'roleId', label: 'Role', type: 'select', required: true, full: true, options: roleOptions },
         { name: 'twoFactor', label: 'Two-step sign-in (email code)', type: 'switch', full: true, hint: 'A code is emailed at every sign-in. Only a Super Admin, or the admin themself, can turn it off.' },
       ],
       initial: { ...u },
       submitLabel: 'Save changes',
       onSubmit: async (v) => {
-        await act(() => updateAdminUser(u.id, v), 'Admin updated')
+        // Only what changed: re-sending the role would replace an admin's other roles with this one.
+        const patch: Partial<AdminUserInput> = { name: v.name, mobile: v.mobile }
+        if (v.roleId !== u.roleId) patch.roleId = v.roleId
+        if (Boolean(v.twoFactor) !== u.twoFactor) patch.twoFactor = v.twoFactor
+        await act(() => updateAdminUser(u.id, patch), 'Admin updated')
         reload()
       },
     })
@@ -138,15 +139,23 @@ function RolesPanel({ roles, onChanged }: { roles: Role[]; onChanged: () => void
 }
 
 function PermissionMatrix({ role, onChanged }: { role: Role; onChanged: () => void }) {
-  const [draft, setDraft] = useState(role.permissions)
-  const dirty = JSON.stringify(draft) !== JSON.stringify(role.permissions)
+  const catalog = useResource(getPermissionCatalog)
+  const saved = new Set(role.slugs ?? [])
+  const [draft, setDraft] = useState(saved)
+  const dirty = draft.size !== saved.size || [...draft].some((s) => !saved.has(s))
   const locked = Boolean(role.system)
   const readOnly = locked || !can('admin_users.edit')
 
-  const toggle = (module: string, perm: Permission) =>
-    setDraft((d) => {
-      const cur = d[module] ?? []
-      return { ...d, [module]: cur.includes(perm) ? cur.filter((p) => p !== perm) : [...cur, perm] }
+  const editDetails = () =>
+    openForm<{ name: string; description: string }>({
+      title: `Edit ${role.name}`,
+      fields: [
+        { name: 'name', label: 'Role name', required: true, full: true },
+        { name: 'description', label: 'Description', type: 'textarea', required: true, full: true },
+      ],
+      initial: { name: role.name, description: role.description },
+      submitLabel: 'Save changes',
+      onSubmit: async (v) => { await act(() => updateRole(role.id, v.name, v.description), 'Role updated'); onChanged() },
     })
 
   return (
@@ -154,35 +163,19 @@ function PermissionMatrix({ role, onChanged }: { role: Role; onChanged: () => vo
       title={role.name}
       description={role.description}
       actions={locked ? <StatusBadge label="System role, locked" tone="neutral" /> : readOnly ? undefined : (
-        <Button variant="destructive-soft" size="sm" onClick={() => confirmAction({ title: `Remove ${role.name}?`, confirmLabel: 'Remove role', destructive: true, onConfirm: async () => { await act(() => deleteRole(role.id), 'Role removed'); onChanged() } })}><Trash2 />Remove role</Button>
+        <div className="flex gap-2">
+          <Button variant="ghost" size="sm" onClick={editDetails}><Pencil />Edit details</Button>
+          <Button variant="destructive-soft" size="sm" onClick={() => confirmAction({ title: `Remove ${role.name}?`, confirmLabel: 'Remove role', destructive: true, onConfirm: async () => { await act(() => deleteRole(role.id), 'Role removed'); onChanged() } })}><Trash2 />Remove role</Button>
+        </div>
       )}
     >
-      <div className="scrollbar-thin overflow-x-auto">
-        <table className="w-full min-w-[420px] text-body-sm">
-          <thead>
-            <tr className="text-caption text-ink-400">
-              <th className="py-1.5 text-left font-medium">Module</th>
-              {PERMS.map((p) => <th key={p} className="w-20 py-1.5 text-center font-medium capitalize">{p}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {ADMIN_MODULES.map((m) => (
-              <tr key={m} className="border-t border-ink-50">
-                <td className="py-1.5 text-ink-700">{moduleLabel(m)}</td>
-                {PERMS.map((p) => (
-                  <td key={p} className="py-1.5 text-center">
-                    <span className="inline-flex"><Checkbox aria-label={`${moduleLabel(m)} ${p}`} disabled={readOnly} checked={(draft[m] ?? []).includes(p)} onCheckedChange={() => toggle(m, p)} /></span>
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {catalog.error ? <ErrorState message={catalog.error} onRetry={catalog.reload} /> : !catalog.data ? <Skeleton className="h-64 rounded-card" /> : (
+        <AccessMatrix catalog={catalog.data} value={draft} baseline={saved} onChange={readOnly ? undefined : setDraft} readOnly={readOnly} />
+      )}
       {!readOnly ? (
         <div className="mt-4 flex justify-end gap-2">
-          <Button variant="secondary" disabled={!dirty} onClick={() => setDraft(role.permissions)}><RotateCcw />Discard</Button>
-          <Button disabled={!dirty} onClick={() => fire(() => saveRolePermissions(role.id, draft), 'Permissions saved', onChanged)}><Save />Save permissions</Button>
+          <Button variant="secondary" disabled={!dirty} onClick={() => setDraft(saved)}><RotateCcw />Discard</Button>
+          <Button disabled={!dirty} onClick={() => fire(() => saveRolePermissions(role.id, [...draft]), 'Permissions saved', onChanged)}><Save />Save permissions</Button>
         </div>
       ) : locked ? <p className="mt-3 flex items-center gap-1.5 text-caption text-ink-400"><ShieldCheck className="size-3.5" />System roles always have full access.</p> : null}
     </Panel>

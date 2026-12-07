@@ -6,7 +6,7 @@ import * as liveCategories from './live/medicineCategories.service'
 import * as mockCategories from './mock/medicineCategories.service'
 
 const impl: typeof mock = LIVE ? live : mock
-export const { listMedicines, createMedicine, updateMedicine, deleteMedicine } = impl
+export const { listMedicines, getMedicine, createMedicine, updateMedicine, deleteMedicine, saltsFrom } = impl
 export type { MedicineInput } from './mock/medicines.service'
 
 const cats: typeof mockCategories = LIVE ? liveCategories : mockCategories

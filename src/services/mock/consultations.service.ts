@@ -1,4 +1,5 @@
-import type { Consultation, ListParams } from '@/types'
+import type { Consultation, ListParams, PrescriptionDetail } from '@/types'
+import { ApiError } from '@/lib/api/errors'
 import { audit, byId, commit, db, query, respond } from './core'
 
 const LIVE: Consultation['state'][] = ['live', 'waiting']
@@ -22,13 +23,14 @@ export const getConsultationStats = () =>
     const live = all.filter((c) => c.state === 'live')
     const waiting = all.filter((c) => c.state === 'waiting')
     const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : 0)
+    const latencies = live.flatMap((c) => (c.latencyMs === null ? [] : [c.latencyMs]))
     return {
       live: live.length,
       waiting: waiting.length,
       avgWait: avg(all.map((c) => c.waitMin)),
       poor: all.filter((c) => LIVE.includes(c.state) && c.quality === 'poor').length,
       flagged: all.filter((c) => c.flagged).length,
-      avgLatency: avg(live.map((c) => c.latencyMs)),
+      avgLatency: latencies.length ? avg(latencies) : (null as number | null),
     }
   })
 
@@ -36,7 +38,7 @@ export const getConsultationStats = () =>
 export const tickLiveConsultations = () =>
   respond(() => {
     for (const c of db().consultations) {
-      if (c.state === 'live') {
+      if (c.state === 'live' && c.latencyMs !== null) {
         c.latencyMs = Math.max(30, c.latencyMs + (c.id.charCodeAt(c.id.length - 1) % 2 ? 9 : -7))
       }
     }
@@ -78,4 +80,10 @@ export const endConsultation = (id: string, reason: string) =>
     commit('consultations', 'appointments')
     audit('Ended consultation', id)
     return row
+  })
+
+/** GET /admin/prescriptions/:code: the demo has no prescription bodies. */
+export const getPrescription = (code: string): Promise<PrescriptionDetail> =>
+  respond((): PrescriptionDetail => {
+    throw new ApiError(`Prescription ${code} isn't available in the demo.`, 404)
   })

@@ -121,10 +121,11 @@ export function CashScreen() {
 
 /** Staff who can hand in cash no rider account collected: the delivery riders, else everyone active on the team (you can't receive from yourself). */
 async function handinStaff(myName: string | null): Promise<{ id: number; name: string }[]> {
-  const people = await listRiders()
-    .then((rs) => rs.map((r) => ({ id: r.staffId, name: r.name })))
-    .catch(async () => (await listStaff()).filter((s) => s.status === 'active').map((s) => ({ id: Number(s.id), name: s.name })))
-  return people.filter((p) => Number.isFinite(p.id) && p.name !== myName)
+  const usable = (ps: { id: number; name: string }[]) => ps.filter((p) => Number.isFinite(p.id) && p.name !== myName)
+  // Stores that use outside riders often have no delivery staff: an empty rider list falls back to the team, like an error does.
+  const riders = usable(await listRiders().then((rs) => rs.map((r) => ({ id: r.staffId, name: r.name }))).catch(() => []))
+  if (riders.length) return riders
+  return usable(await listStaff().then((ss) => ss.filter((s) => s.status === 'active').map((s) => ({ id: Number(s.id), name: s.name }))).catch(() => []))
 }
 
 function HandinForm({ rider, canApprove, mine, myName, onDone }: { rider: RiderCash; canApprove: boolean; mine: boolean; myName: string | null; onDone: () => void }) {

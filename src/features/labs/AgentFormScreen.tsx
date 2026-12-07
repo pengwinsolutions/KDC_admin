@@ -19,7 +19,7 @@ import { ServiceAreaPicker } from './ServiceAreaPicker'
 import { can } from '@/store/session.store'
 import { isoDay } from '../patients/shared'
 
-const KEYS = ['name', 'mobile', 'email', 'city', 'services', 'capacityPerDay', 'vehicleType', 'vehicleNumber', 'idProofType', 'idProofLast4', 'emergencyName', 'emergencyRelation', 'emergencyPhone', 'joinedOn', 'homePincode', 'servicePincodes'] as const
+const KEYS = ['name', 'mobile', 'email', 'city', 'services', 'capacityPerDay', 'vehicleType', 'vehicleNumber', 'idProofType', 'idProofLast4', 'emergencyName', 'emergencyRelation', 'emergencyPhone', 'removeEmergencyPhone', 'joinedOn', 'homePincode', 'servicePincodes'] as const
 type Key = (typeof KEYS)[number]
 type Values = Record<Key, string>
 
@@ -45,6 +45,8 @@ function fromAgent(a: FieldAgentDetail | null): Values {
     emergencyName: p?.emergencyName ?? '',
     emergencyRelation: p?.emergencyRelation ?? '',
     emergencyPhone: '',
+    /** '1' when editing and the stored number should be removed. */
+    removeEmergencyPhone: '',
     joinedOn: p?.joinedOn ?? (a ? '' : isoDay()),
     homePincode: p?.homePincode ?? '',
     servicePincodes: (p?.servicePincodes ?? []).join(', '),
@@ -137,7 +139,7 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
         idProofLast4: v.idProofLast4.trim().toUpperCase(),
         emergencyName: v.emergencyName.trim(),
         emergencyRelation: v.emergencyRelation.trim(),
-        ...(v.emergencyPhone ? { emergencyPhone: digits(v.emergencyPhone) } : {}),
+        ...(v.emergencyPhone ? { emergencyPhone: digits(v.emergencyPhone) } : editing && v.removeEmergencyPhone ? { emergencyPhone: null } : {}),
         joinedOn: v.joinedOn,
         homePincode: v.homePincode.trim(),
         servicePincodes: pins(v.servicePincodes),
@@ -276,7 +278,13 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {field('emergencyName', 'Name', { maxLength: 120, placeholder: 'e.g. Lakshmi' })}
               {field('emergencyRelation', 'Relation', { maxLength: 40, placeholder: 'Spouse' })}
-              {field('emergencyPhone', 'Phone', { type: 'tel', inputMode: 'tel', maxLength: 14, className: 'tnum', placeholder: editing && agent?.profile.emergencyPhone ? `Unchanged (${agent.profile.emergencyPhone})` : '98765 43210', hint: editing && agent?.profile.emergencyPhone ? 'Leave empty to keep the current number.' : undefined })}
+              {field('emergencyPhone', 'Phone', { type: 'tel', inputMode: 'tel', maxLength: 14, className: 'tnum', disabled: readOnly || busy || Boolean(v.removeEmergencyPhone), placeholder: editing && agent?.profile.emergencyPhone ? (v.removeEmergencyPhone ? 'Will be removed' : `Unchanged (${agent.profile.emergencyPhone})`) : '98765 43210', hint: editing && agent?.profile.emergencyPhone ? 'Leave empty to keep the current number.' : undefined })}
+              {editing && agent?.profile.emergencyPhone ? (
+                <label className="flex items-center gap-2 text-body-sm text-ink-700 sm:col-span-3">
+                  <Checkbox checked={Boolean(v.removeEmergencyPhone)} disabled={readOnly || busy} onCheckedChange={(c) => setV((x) => ({ ...x, removeEmergencyPhone: c === true ? '1' : '', emergencyPhone: c === true ? '' : x.emergencyPhone }))} aria-label="Remove the current emergency phone" />
+                  Remove the current number ({agent.profile.emergencyPhone})
+                </label>
+              ) : null}
             </div>
           </Panel>
         </div>

@@ -93,6 +93,21 @@ export async function holdPayout(id: string, note: string): Promise<Payout> {
   return toPayout(await api.post<PayoutRow>(`${path(id)}/hold`, { reason: note }))
 }
 
+/** The full account for a transfer made by hand. */
+export interface PayoutBankDetails {
+  holder: string
+  accountNumber: string
+  ifsc: string
+  bankName: string | null
+  branch: string | null
+}
+
+/** GET /admin/payouts/:code/bank-details: the full account number (payouts.approve; audited every time). */
+export async function getPayoutBankDetails(id: string): Promise<PayoutBankDetails> {
+  const r = await api.get<PayoutBankDetails>(`${path(id)}/bank-details`)
+  return { holder: r.holder, accountNumber: r.accountNumber, ifsc: r.ifsc, bankName: r.bankName ?? null, branch: r.branch ?? null }
+}
+
 /** POST /admin/payouts/cycles: builds today's cycle from cleared earnings, one payout per doctor. */
 export async function runPayoutCycle(): Promise<{ cycle: string; count: number }> {
   const r = await api.post<{ cycle: string; count: number }>('/admin/payouts/cycles', {})

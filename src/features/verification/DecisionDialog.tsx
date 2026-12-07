@@ -65,7 +65,7 @@ export function DecisionDialog({ app, outcome, onClose, onDecided }: Props) {
               <Label htmlFor="decision-reason">Reason <span className="text-critical-600">*</span></Label>
               <Select id="decision-reason" value={reason} onValueChange={setReason} options={plainOpts(reasons)} placeholder="Select a reason" />
               <Label htmlFor="decision-note" className="mt-3">Note {noteRequired ? <span className="text-critical-600">*</span> : <span className="text-ink-300">(optional)</span>}</Label>
-              <Textarea id="decision-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Shared with the applicant by email" />
+              <Textarea id="decision-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Internal note for the record (not sent to the doctor)" />
               {error ? <p className="mt-1 text-caption text-critical-700">{error}</p> : null}
             </DialogBody>
             <DialogFooter>

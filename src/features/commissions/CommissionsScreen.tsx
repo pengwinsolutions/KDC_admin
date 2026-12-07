@@ -20,21 +20,36 @@ const ruleFilters: FilterDef[] = [{ key: 'stream', label: 'Streams', options: ST
 const ledgerFilters: FilterDef[] = [{ key: 'stream', label: 'Streams', options: STREAMS }]
 
 const ledgerColumns: Column<CommissionLedgerRow>[] = [
-  { key: 'at', header: 'Date', sortable: true, cell: (r) => <span className="whitespace-nowrap">{date(r.at)}</span>, csv: (r) => date(r.at) },
+  { key: 'at', header: 'Date', cell: (r) => <span className="whitespace-nowrap">{date(r.at)}</span>, csv: (r) => date(r.at) },
   { key: 'ref', header: 'Reference', hideBelow: 'md', cell: (r) => <span className="tnum text-ink-500">{r.ref}</span>, csv: (r) => r.ref },
-  { key: 'stream', header: 'Stream', sortable: true, hideBelow: 'md', cell: (r) => humanize(r.stream), csv: (r) => r.stream },
-  { key: 'counterparty', header: 'Paid to', sortable: true, cell: (r) => <span className="line-clamp-1">{r.counterparty}</span>, csv: (r) => r.counterparty },
-  { key: 'gross', header: 'Gross', sortable: true, align: 'right', hideBelow: 'lg', cell: (r) => rupee(r.gross), csv: (r) => r.gross },
-  { key: 'rate', header: 'Rate', sortable: true, align: 'right', cell: (r) => `${r.rate}%`, csv: (r) => r.rate },
-  { key: 'commission', header: 'Commission', sortable: true, align: 'right', cell: (r) => rupee(r.commission), csv: (r) => r.commission },
-  { key: 'net', header: 'To partner', sortable: true, align: 'right', hideBelow: 'lg', cell: (r) => rupee(r.net), csv: (r) => r.net },
+  { key: 'stream', header: 'Stream', hideBelow: 'md', cell: (r) => humanize(r.stream), csv: (r) => r.stream },
+  { key: 'counterparty', header: 'Paid to', cell: (r) => <span className="line-clamp-1">{r.counterparty}</span>, csv: (r) => r.counterparty },
+  { key: 'gross', header: 'Gross', align: 'right', hideBelow: 'lg', cell: (r) => rupee(r.gross), csv: (r) => r.gross },
+  { key: 'rate', header: 'Rate', align: 'right', cell: (r) => `${r.rate}%`, csv: (r) => r.rate },
+  { key: 'commission', header: 'Commission', align: 'right', cell: (r) => rupee(r.commission), csv: (r) => r.commission },
+  { key: 'net', header: 'To partner', align: 'right', hideBelow: 'lg', cell: (r) => rupee(r.net), csv: (r) => r.net },
 ]
 
 export function CommissionsScreen() {
   const [signal, reload] = useReloader()
   const stats = useResource(getCommissionStats, String(signal))
 
+  // A stream default is the Settings value: only its percent can change, and it always applies.
+  const editDefault = (rule: CommissionRule) =>
+    openForm<{ percent: number }>({
+      title: `Edit ${rule.name}`,
+      description: 'The platform-wide rate for this stream. It always applies where no other rule matches.',
+      fields: [{ name: 'percent', label: 'Commission (%)', type: 'number', required: true, min: 0, max: 50 }],
+      initial: { percent: rule.percent },
+      submitLabel: 'Save rule',
+      onSubmit: async ({ percent }) => {
+        await act(() => updateRule(rule.id, { percent }), 'Rule updated')
+        reload()
+      },
+    })
+
   const form = (rule?: CommissionRule) =>
+    rule?.isDefault ? editDefault(rule) :
     openForm<Omit<RuleInput, 'effectiveFrom'> & { effectiveDate: string }>({
       title: rule ? `Edit ${rule.name}` : 'Add commission rule',
       fields: [
@@ -43,9 +58,9 @@ export function CommissionsScreen() {
         { name: 'percent', label: 'Commission (%)', type: 'number', required: true, min: 0, max: 50 },
         { name: 'scope', label: 'Applies to', required: true, full: true, placeholder: 'Specialty: Cardiologist' },
         { name: 'effectiveDate', label: 'Effective from', type: 'date', required: true },
-        { name: 'status', label: 'Status', type: 'select', required: true, options: opts(['active', 'paused', 'scheduled']) },
+        { name: 'status', label: 'Status', type: 'select', required: true, options: opts(['active', 'paused']), hint: 'An active rule with a future "Effective from" date shows as scheduled.' },
       ],
-      initial: rule ? { ...rule, effectiveDate: toDateInput(rule.effectiveFrom) } : { stream: 'consultation', status: 'active', effectiveDate: toDateInput(nowIso()) },
+      initial: rule ? { ...rule, status: rule.status === 'paused' ? 'paused' : 'active', effectiveDate: toDateInput(rule.effectiveFrom || nowIso()) } : { stream: 'consultation', status: 'active', effectiveDate: toDateInput(nowIso()) },
       submitLabel: rule ? 'Save rule' : 'Add rule',
       onSubmit: async ({ effectiveDate, ...v }) => {
         const input: RuleInput = { ...v, effectiveFrom: fromDateTimeInputs(effectiveDate, '00:00') }
@@ -55,18 +70,18 @@ export function CommissionsScreen() {
     })
 
   const ruleColumns: Column<CommissionRule>[] = [
-    { key: 'name', header: 'Rule', sortable: true, cell: (r) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{r.name}{r.isDefault ? <span className="ml-1.5 text-caption font-normal text-ink-400">Default</span> : null}</div><div className="truncate text-caption text-ink-400">{r.scope}</div></div>, csv: (r) => r.name },
-    { key: 'stream', header: 'Stream', sortable: true, hideBelow: 'md', cell: (r) => humanize(r.stream), csv: (r) => r.stream },
-    { key: 'percent', header: 'Rate', sortable: true, align: 'right', cell: (r) => <span className="font-medium">{r.percent}%</span>, csv: (r) => r.percent },
-    { key: 'effectiveFrom', header: 'Effective from', sortable: true, hideBelow: 'md', cell: (r) => <span className="whitespace-nowrap">{date(r.effectiveFrom)}</span>, csv: (r) => date(r.effectiveFrom) },
-    { key: 'status', header: 'Status', sortable: true, cell: (r) => <StatusBadge status={r.status} />, csv: (r) => r.status },
+    { key: 'name', header: 'Rule', cell: (r) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{r.name}{r.isDefault ? <span className="ml-1.5 text-caption font-normal text-ink-400">Default</span> : null}</div><div className="truncate text-caption text-ink-400">{r.scope}</div></div>, csv: (r) => r.name },
+    { key: 'stream', header: 'Stream', hideBelow: 'md', cell: (r) => humanize(r.stream), csv: (r) => r.stream },
+    { key: 'percent', header: 'Rate', align: 'right', cell: (r) => <span className="font-medium">{r.percent}%</span>, csv: (r) => r.percent },
+    { key: 'effectiveFrom', header: 'Effective from', hideBelow: 'md', cell: (r) => <span className="whitespace-nowrap">{date(r.effectiveFrom)}</span>, csv: (r) => date(r.effectiveFrom) },
+    { key: 'status', header: 'Status', cell: (r) => <StatusBadge status={r.status} />, csv: (r) => r.status },
   ]
 
   // Adding, editing, pausing and deleting rules are commissions.edit's.
   const canEdit = can('commissions.edit')
   const ruleActions = (r: CommissionRule): RowAction[] => !canEdit ? [] : [
     { label: 'Edit rule', icon: Pencil, onSelect: () => form(r) },
-    r.status === 'paused' ? { label: 'Resume', icon: Play, onSelect: () => fire(() => updateRule(r.id, { status: 'active' }), 'Rule resumed', reload) } : { label: 'Pause', icon: Pause, onSelect: () => fire(() => updateRule(r.id, { status: 'paused' }), 'Rule paused', reload) },
+    ...(r.isDefault ? [] : [r.status === 'paused' ? { label: 'Resume', icon: Play, onSelect: () => fire(() => updateRule(r.id, { status: 'active' }), 'Rule resumed', reload) } : { label: 'Pause', icon: Pause, onSelect: () => fire(() => updateRule(r.id, { status: 'paused' }), 'Rule paused', reload) }]),
     ...(!r.isDefault ? [{ label: 'Delete', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Delete ${r.name}?`, confirmLabel: 'Delete', destructive: true, onConfirm: async () => { await act(() => deleteRule(r.id), 'Rule deleted'); reload() } }) }] : []),
   ]
 
