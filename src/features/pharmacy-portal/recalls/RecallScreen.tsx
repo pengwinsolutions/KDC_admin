@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { useCallback, useState } from 'react'
-import { ArrowLeft, CheckCircle2, ShieldAlert, Undo2 } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Lock, ShieldAlert, Undo2 } from 'lucide-react'
 import { ErrorState, KV, PageHeader, Panel, StatRow, StatTile, StatusBadge, statusLabel } from '@/components/data/primitives'
 import { SimpleTable } from '@/components/data/simple-table'
 import { Button } from '@/components/ui/button'
@@ -45,6 +45,18 @@ export function RecallScreen({ code }: { code: string }) {
   const returnable = r.batches.reduce((t, b) => t + b.returnable, 0)
   const canReturn = caps.poEdit && returnable > 0
   const repick = r.orders.filter((o) => o.needsRepick)
+  const canClose = r.issuedHere && r.status === 'active' && caps.countApprove
+
+  const close = () =>
+    openForm<{ note: string }>({
+      title: `Close ${r.code}?`,
+      description: 'Marks the recall as done (e.g. the stock went back to the supplier). The batches stay recalled and can never be sold or received again.',
+      fields: [{ name: 'note', label: 'Closing note', type: 'textarea', full: true, placeholder: 'e.g. 12 packs returned to the distributor, debit note DN-2041', validate: (v) => (String(v).length > 255 ? 'At most 255 characters.' : undefined) }],
+      submitLabel: 'Close recall',
+      onSubmit: async (v) => {
+        setUpdated(await act(() => inFlight(`recall:close:${r.code}`, () => stock.closeRecall(r.code, v.note)), `${r.code} closed`))
+      },
+    })
 
   const acknowledge = () =>
     openForm<{ note: string }>({
@@ -73,6 +85,7 @@ export function RecallScreen({ code }: { code: string }) {
             {r.status === 'closed' ? <StatusBadge label="Recall closed" tone="neutral" /> : null}
             {canReturn ? <Button variant="secondary" onClick={() => setReturning({ kind: 'recall', code: r.code, label: `${count(returnable)} free pack${returnable === 1 ? '' : 's'} of recalled ${r.medicine.name}` })}><Undo2 />Return to supplier</Button> : null}
             {canAck ? <Button onClick={acknowledge}><CheckCircle2 />Acknowledge</Button> : null}
+            {canClose ? <Button variant="secondary" onClick={close}><Lock />Close recall</Button> : null}
           </>
         }
       />
@@ -141,6 +154,7 @@ export function RecallScreen({ code }: { code: string }) {
             ['Batch numbers', r.batchNumbers.join(', ')],
             ['Severity', r.severityLabel || SEVERITY_SHORT[r.severity]],
             ['Reference', r.reference ?? '—'],
+            ['Issued by', r.issuedHere ? 'Your store' : 'KDC+'],
             ['Issued', dateTime(r.createdAt)],
             ['Status', r.status === 'closed' ? `Closed ${dateTime(r.closedAt)}${r.closeNote ? `: ${r.closeNote}` : ''}` : 'Active'],
           ]}

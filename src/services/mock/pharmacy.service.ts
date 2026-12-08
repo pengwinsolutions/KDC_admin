@@ -144,6 +144,52 @@ export const updatePharmacy = (id: string, input: Partial<PharmacyInput>) =>
     return row
   })
 
+/** The short "Onboard a pharmacy" form: KDC+ creates the store and its owner's login; the pharmacy enters the rest. */
+export interface OnboardInput {
+  name: string
+  city?: string
+  /** Blank (null): the platform default. */
+  commissionPct?: number | null
+  owner: { name: string; email: string; mobile?: string }
+  /** Left out: the server generates one. */
+  password?: string
+}
+
+export interface OnboardResult {
+  pharmacy: PartnerPharmacy
+  owner: PharmacyStaff
+  credentials: IssuedCredentials
+}
+
+/** Demo: sign-in logins need the KDC+ server (as for createPharmacyLogin). */
+export const onboardPharmacy = (input: OnboardInput) =>
+  respond((): OnboardResult => {
+    void input
+    throw new ApiError('Onboarding a pharmacy creates a sign-in login, which needs the KDC+ server.', 422)
+  })
+
+/** Demo: in review → active. */
+export const approveOnboarding = (code: string, note?: string) =>
+  respond((): PartnerPharmacy => {
+    const row = byId(db().pharmacies, code) as PartnerPharmacy
+    if (row.status !== 'in_review') throw new ApiError('Only a pharmacy waiting for review can be approved.', 409)
+    Object.assign(row, { status: 'active', approvedAt: nowIso(), onboardingNote: note?.trim() || null })
+    commit('pharmacies')
+    audit('Approved pharmacy onboarding', code)
+    return row
+  })
+
+/** Demo: back to onboarding with KDC+'s note. */
+export const requestOnboardingChanges = (code: string, note: string) =>
+  respond((): PartnerPharmacy => {
+    const row = byId(db().pharmacies, code) as PartnerPharmacy
+    if (note.trim().length < 3) throw new ApiError('Tell the pharmacy what to change.', 422, { note: ['At least 3 characters.'] })
+    Object.assign(row, { status: 'onboarding', onboardingNote: note.trim() })
+    commit('pharmacies')
+    audit('Asked the pharmacy for onboarding changes', code)
+    return row
+  })
+
 /** Demo: pharmacy people live in memory only (the demo has no pharmacy sign-in). */
 const staffByStore = new Map<string, PharmacyStaff[]>()
 

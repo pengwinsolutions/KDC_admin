@@ -1,6 +1,5 @@
 'use client'
 import { useCallback, useEffect, useState } from 'react'
-import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Ban, Bike, Building2, CheckCircle2, ChevronRight, Clock4, Eye, FileCheck2, KeyRound, Maximize2, PauseCircle, Pencil, Plus, ScrollText, Settings2, ShieldAlert, ShieldCheck, Store, Users, XCircle } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
@@ -30,16 +29,27 @@ import { PARTNER_TABS, PartnerSheet, partnerHref, type PartnerTab } from './Part
 // Wave 3: assignment with the store rules (refusals, override), partner store status.
 import { AssignDialog } from './AssignDialog'
 import { Chip } from './partner/shared'
+import { PartnerStatusBadge, isOnboardingStatus, partnerStatusLabel } from './partner/OnboardingReview'
+import { OnboardPharmacyDialog } from './OnboardPharmacyDialog'
+import { CredentialsDialog } from './StaffManager'
+import { Dialog } from '@/components/ui/dialog'
+import type { OnboardResult } from '@/services/pharmacy.service'
 import type { AdminPharmacyOrder, PartnerPharmacy } from '@/services/pharmacy.service'
 
 const orderFilters: FilterDef[] = [
   { key: 'status', label: 'Statuses', options: opts(['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivery_failed', 'delivered', 'cancelled', 'returned']) },
   { key: 'rx', label: 'Prescription', options: [{ value: 'pending', label: 'Needs verification' }, { value: 'required', label: 'Rx required' }, { value: 'none', label: 'No Rx needed' }] },
 ]
-const partnerFilters: FilterDef[] = [
-  { key: 'status', label: 'Statuses', options: opts(['active', 'inactive']) },
-  { key: 'city', label: 'Cities', options: plainOpts(CITIES.map((c) => c.city)) },
-]
+const PARTNER_STATUSES = ['onboarding', 'in_review', 'active', 'inactive'] as const
+const statusFilter: FilterDef = { key: 'status', label: 'Statuses', options: PARTNER_STATUSES.map((s) => ({ value: s, label: partnerStatusLabel(s) })) }
+const cityFilter: FilterDef = { key: 'city', label: 'Cities', options: plainOpts(CITIES.map((c) => c.city)) }
+const partnerFilters: FilterDef[] = [statusFilter, cityFilter]
+
+/** The partner list's quick filters (?pstatus=): all, or one status. "In review" is the reviewers' queue. */
+type PartnerQueue = '' | (typeof PARTNER_STATUSES)[number]
+const PARTNER_QUEUE_LABEL: Record<PartnerQueue, string> = { '': 'All partners', in_review: 'In review', onboarding: 'Onboarding', active: 'Active', inactive: 'Inactive' }
+/** How many partners have a status (the list's total), for the quick filters' counts. */
+const countWithStatus = (status: string) => listPharmacies({ page: 1, pageSize: 1, filters: { status } }).then((r) => r.total)
 const editHref = (code: string) => `/pharmacy/partners/${encodeURIComponent(code)}/edit`
 const canCancel = (o: PharmacyOrder) => ['placed', 'confirmed', 'packed'].includes(o.status)
 
@@ -149,6 +159,9 @@ export function PharmacyScreen() {
     setPartnerState(p)
   }
   const [fleetFor, setFleetFor] = useState<PharmacyOrder | null>(null)
+  // "Onboard a pharmacy": the short form, then the owner's one-time sign-in details, then the new partner's sheet.
+  const [onboarding, setOnboarding] = useState(false)
+  const [onboarded, setOnboarded] = useState<OnboardResult | null>(null)
   const [assignFor, setAssignFor] = useState<PharmacyOrder | null>(null)
   const router = useRouter()
   const params = useSearchParams()
@@ -184,6 +197,12 @@ export function PharmacyScreen() {
   }, [orderCode])
   const [signal, reload] = useReloader()
   const stats = useResource(getPharmacyStats, String(signal))
+  // ?pstatus=in_review|onboarding|active|inactive: the partner list's quick filter; counts for the two onboarding stages.
+  const pstatusParam = params.get('pstatus')
+  const pqueue: PartnerQueue = (PARTNER_STATUSES as readonly string[]).includes(pstatusParam ?? '') ? (pstatusParam as PartnerQueue) : ''
+  const setPqueue = (q: PartnerQueue) => router.replace(q ? `/pharmacy?tab=partners&pstatus=${q}` : '/pharmacy?tab=partners', { scroll: false })
+  const fetchPartnerCounts = useCallback(() => (tab === 'partners' ? Promise.all([countWithStatus('in_review'), countWithStatus('onboarding')]).then(([inReview, onboarding]) => ({ inReview, onboarding })) : Promise.resolve(null)), [tab])
+  const partnerCounts = useResource(fetchPartnerCounts, `${tab}:${signal}`, { keepOnError: true })
   // ?queue=handed_back|late: the Wave 2 queues (counts from the stats).
   const queueParam = params.get('queue')
   // unassigned: placed or confirmed orders no pharmacy has yet (new or handed back), waiting to be assigned.
@@ -205,7 +224,7 @@ export function PharmacyScreen() {
       return openForm<{ pharmacyCode: string }>({
         title: `Confirm ${o.id}`,
         description: 'Choose the partner pharmacy that will pack this order.',
-        fields: [{ name: 'pharmacyCode', label: 'Pharmacy', type: 'select', required: true, full: true, options: (partners?.rows ?? []).map((p) => ({ value: p.id, label: `${p.name}, ${p.city}` })) }],
+        fields: [{ name: 'pharmacyCode', label: 'Pharmacy', type: 'select', required: true, full: true, options: (partners?.rows ?? []).map((p) => ({ value: p.id, label: [p.name, p.city].filter(Boolean).join(', ') })) }],
         submitLabel: 'Confirm order',
         onSubmit: async (v) => { await act(() => advanceOrder(o.id, { pharmacyCode: v.pharmacyCode }), moved); refresh() },
       })
@@ -260,7 +279,7 @@ export function PharmacyScreen() {
     openForm<{ pharmacyCode: string }>({
       title: handedBack ? `Reassign ${o.id}` : o.pharmacyId ? `Reassign ${o.id}` : `Assign ${o.id} to a pharmacy`,
       description: `${handedBack && last ? `${last.pharmacy?.name ?? 'The pharmacy'} handed it back: ${declineLabel(last.reasonCode)}${last.note ? ` (“${last.note}”)` : ''}. ` : ''}The pharmacy must have enough sellable stock: it is reserved from its batches, earliest expiry first (reassigning releases the old reservation). Its accept clock starts afresh. The pharmacy moves the order along from its portal; its status doesn’t change.`,
-      fields: [{ name: 'pharmacyCode', label: 'Pharmacy', type: 'select', required: true, full: true, options: [...(partners?.rows ?? [])].sort((a, b) => Number(declined.has(a.id)) - Number(declined.has(b.id))).map((p) => ({ value: p.id, label: `${p.name}, ${p.city}${declined.has(p.id) ? ` · declined (${declineLabel(declined.get(p.id)!.reasonCode).toLowerCase()})` : ''}` })) }],
+      fields: [{ name: 'pharmacyCode', label: 'Pharmacy', type: 'select', required: true, full: true, options: [...(partners?.rows ?? [])].sort((a, b) => Number(declined.has(a.id)) - Number(declined.has(b.id))).map((p) => ({ value: p.id, label: `${[p.name, p.city].filter(Boolean).join(', ')}${declined.has(p.id) ? ` · declined (${declineLabel(declined.get(p.id)!.reasonCode).toLowerCase()})` : ''}` })) }],
       initial: { pharmacyCode: o.pharmacyId || undefined },
       submitLabel: 'Assign',
       onSubmit: async (v) => {
@@ -373,25 +392,26 @@ export function PharmacyScreen() {
   }
 
   const partnerColumns: Column<Pharmacy>[] = [
-    { key: 'name', header: 'Store', sortable: true, cell: (p) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{p.name}</div><div className="tnum truncate text-caption text-ink-400">{p.licence}</div></div>, csv: (p) => p.name },
-    { key: 'city', header: 'City', sortable: true, hideBelow: 'md', cell: (p) => p.city, csv: (p) => p.city },
-    { key: 'gstin', header: 'GSTIN', hideBelow: 'xl', cell: (p) => <span className="tnum text-ink-500">{p.gstin}</span>, csv: (p) => p.gstin },
-    { key: 'phone', header: 'Phone', hideBelow: 'lg', cell: (p) => <span className="tnum whitespace-nowrap">{p.phone}</span>, csv: (p) => p.phone },
-    { key: 'coverageKm', header: 'Coverage', sortable: true, align: 'right', hideBelow: 'lg', cell: (p) => `${p.coverageKm} km`, csv: (p) => p.coverageKm },
+    { key: 'name', header: 'Store', sortable: true, cell: (p) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{p.name}</div><div className="tnum truncate text-caption text-ink-400">{p.licence || (isOnboardingStatus(p.status) ? 'Licence not entered yet' : '—')}</div></div>, csv: (p) => p.name },
+    { key: 'city', header: 'City', sortable: true, hideBelow: 'md', cell: (p) => p.city || <span className="text-ink-300">—</span>, csv: (p) => p.city },
+    { key: 'gstin', header: 'GSTIN', hideBelow: 'xl', cell: (p) => <span className="tnum text-ink-500">{p.gstin || '—'}</span>, csv: (p) => p.gstin },
+    { key: 'phone', header: 'Phone', hideBelow: 'lg', cell: (p) => <span className="tnum whitespace-nowrap">{p.phone || '—'}</span>, csv: (p) => p.phone },
+    { key: 'coverageKm', header: 'Coverage', sortable: true, align: 'right', hideBelow: 'lg', cell: (p) => (p.coverageKm ? `${p.coverageKm} km` : '—'), csv: (p) => p.coverageKm },
     { key: 'commissionPct', header: 'Comm.', sortable: true, align: 'right', cell: (p) => ((p as PartnerPharmacy).commissionDefault ? <span className="text-ink-400">Default</span> : `${p.commissionPct}%`), csv: (p) => ((p as PartnerPharmacy).commissionDefault ? 'Default' : p.commissionPct) },
     { key: 'rating', header: 'Rating', sortable: true, align: 'right', hideBelow: 'md', cell: (p) => p.rating.toFixed(1), csv: (p) => p.rating },
     { key: 'status', header: 'Status', sortable: true, cell: (p) => <PartnerStatusCell p={p} />, csv: (p) => p.status },
   ]
 
   const partnerActions = (p: Pharmacy): RowAction[] => [
-    { label: 'Details & staff', icon: Users, onSelect: () => setPartner(p) },
+    { label: isOnboardingStatus(p.status) ? 'Review onboarding' : 'Details & staff', icon: isOnboardingStatus(p.status) ? FileCheck2 : Users, onSelect: () => setPartner(p) },
     { label: 'Open full page', icon: Maximize2, onSelect: () => router.push(partnerHref(p.id)) },
     ...(LIVE ? [{ label: 'Store settings', icon: Settings2, onSelect: () => router.push(`${partnerHref(p.id)}?tab=settings`) }, { label: 'Documents & compliance', icon: ShieldCheck, onSelect: () => setPartner(p, 'compliance') }] : []),
     ...(canEdit ? [
     { label: 'Edit partner', icon: Pencil, onSelect: () => router.push(editHref(p.id)) },
-    p.status === 'active'
+    // Onboarding partners go live by approval (the review panel), not by switching them on here.
+    ...(isOnboardingStatus(p.status) ? [] : [p.status === 'active'
       ? { label: 'Deactivate', icon: Store, onSelect: () => confirmAction({ title: `Deactivate ${p.name}?`, description: 'The partner stops receiving new orders until activated again.', confirmLabel: 'Deactivate', destructive: true, onConfirm: async () => { await act(() => updatePharmacy(p.id, { status: 'inactive' }), 'Partner deactivated'); reload() } }) }
-      : { label: 'Activate', icon: Store, onSelect: () => fire(() => updatePharmacy(p.id, { status: 'active' }), 'Partner updated', reload) },
+      : { label: 'Activate', icon: Store, onSelect: () => fire(() => updatePharmacy(p.id, { status: 'active' }), 'Partner updated', reload) }]),
     ] : []),
   ]
 
@@ -399,7 +419,7 @@ export function PharmacyScreen() {
   const next = selected ? nextOrderStatus(selected.status) : null
   return (
     <>
-      <PageHeader title="Pharmacy" description="Medicine orders and partner stores." actions={canEdit ? <Button variant="secondary" asChild><Link href="/pharmacy/partners/new"><Plus />Add partner</Link></Button> : null} />
+      <PageHeader title="Pharmacy" description="Medicine orders and partner stores." actions={canEdit ? <Button variant="secondary" onClick={() => setOnboarding(true)}><Plus />Onboard a pharmacy</Button> : null} />
       <StatRow loading={!s}>
         {s ? (
           <>
@@ -427,7 +447,13 @@ export function PharmacyScreen() {
           <DataTable key={queue} fixedFilters={queue ? { queue } : undefined} fetcher={listOrders} columns={orderColumns} rowKey={(o) => o.id} filters={orderFilters} searchPlaceholder="Search order, patient, pharmacy" onRowClick={setSelected} actions={orderActions} reloadSignal={signal} defaultSort={{ key: 'placedAt', dir: 'desc' }} exportName="kdc-pharmacy-orders" emptyTitle={queue === 'handed_back' ? 'No handed-back orders' : queue === 'late' ? 'No late orders' : queue === 'delivery_failed' ? 'No failed deliveries' : 'No orders'} emptyBody={queue === 'handed_back' ? 'Orders a pharmacy declines wait here for you to reassign.' : queue === 'late' ? 'Orders past their accept or pack deadline appear here.' : queue === 'delivery_failed' ? 'Orders whose delivery attempt failed wait here to go out again or back to the store.' : undefined} />
         </TabsContent>
         <TabsContent value="partners">
-          <DataTable fetcher={listPharmacies} columns={partnerColumns} rowKey={(p) => p.id} filters={partnerFilters} onRowClick={(p) => setPartner(p)} searchPlaceholder="Search store, city, licence" actions={partnerActions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-pharmacy-partners" emptyTitle="No partners yet" />
+          <CountTabs<PartnerQueue>
+            label="Partner status"
+            value={pqueue}
+            onChange={setPqueue}
+            tabs={(['', 'in_review', 'onboarding', 'active', 'inactive'] as PartnerQueue[]).map((q) => ({ key: q, label: PARTNER_QUEUE_LABEL[q], count: q === 'in_review' ? (partnerCounts.data?.inReview ?? null) : q === 'onboarding' ? (partnerCounts.data?.onboarding ?? null) : undefined, tone: q === 'in_review' ? ('warn' as const) : undefined }))}
+          />
+          <DataTable key={pqueue} fixedFilters={pqueue ? { status: pqueue } : undefined} fetcher={listPharmacies} columns={partnerColumns} rowKey={(p) => p.id} filters={pqueue ? [cityFilter] : partnerFilters} onRowClick={(p) => setPartner(p)} searchPlaceholder="Search store, city, licence" actions={partnerActions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-pharmacy-partners" emptyTitle={pqueue === 'in_review' ? 'Nothing to review' : pqueue === 'onboarding' ? 'No pharmacies onboarding' : 'No partners yet'} emptyBody={pqueue === 'in_review' ? 'Pharmacies that submit their details and documents wait here for KDC+ to approve them.' : !pqueue && canEdit ? 'Onboard a pharmacy: create its owner’s login, and they fill in the rest.' : undefined} />
         </TabsContent>
       </Tabs>
       <Sheet open={Boolean(selected)} onOpenChange={(o) => {
@@ -479,6 +505,19 @@ export function PharmacyScreen() {
           setSelected((cur) => (cur && cur.id === updated.id ? updated : cur))
         }}
       />
+      <OnboardPharmacyDialog
+        open={onboarding}
+        onClose={() => setOnboarding(false)}
+        onCreated={(r) => {
+          setOnboarding(false)
+          setOnboarded(r)
+          reload()
+        }}
+      />
+      {/* The owner's one-time sign-in details; closing them opens the new partner's sheet. */}
+      <Dialog open={onboarded !== null} onOpenChange={(o) => { if (!o && onboarded) { setPartner(onboarded.pharmacy); setOnboarded(null) } }}>
+        {onboarded ? <CredentialsDialog credentials={onboarded.credentials} onDone={() => { setPartner(onboarded.pharmacy); setOnboarded(null) }} /> : null}
+      </Dialog>
       <Sheet open={Boolean(partner)} onOpenChange={(o) => !o && closePartner()}>
         {partner ? <PartnerSheet key={`${partner.id}:${partnerTab ?? ''}`} partner={partner} initialTab={partnerTab} isNew={justAdded} onEdit={() => router.push(editHref(partner.id))} onChanged={reload} /> : null}
       </Sheet>
@@ -490,7 +529,7 @@ export function PharmacyScreen() {
 function PartnerStatusCell({ p }: { p: PartnerPharmacy }) {
   return (
     <span className="flex flex-wrap items-center gap-1">
-      <StatusBadge status={p.status} />
+      <PartnerStatusBadge status={p.status} />
       {p.complianceHoldAt || (p.dlValidUntil && p.dlValidUntil < new Date().toISOString().slice(0, 10)) ? <Chip tone="bad" icon={ShieldAlert} title={p.complianceHoldReason ?? 'Drug licence expired'}>Hold</Chip> : null}
       {p.acceptingOrders === false ? <Chip tone="warn" icon={PauseCircle} title={[p.pauseReason, p.pausedUntil ? `until ${dateTime(p.pausedUntil)}` : null].filter(Boolean).join(' · ') || undefined}>Paused</Chip> : null}
     </span>

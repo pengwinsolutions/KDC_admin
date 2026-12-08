@@ -66,13 +66,16 @@ const copy = (text: string) =>
 
 export const editAgentHref = (code: string) => `/labs/agents/${encodeURIComponent(code)}/edit`
 
+/** The server takes a 3–255 character reason to deactivate (PATCH :code and bulk). */
+export const deactivateReason = (r: string) => (r.length < 3 ? 'At least 3 characters.' : r.length > 255 ? 'At most 255 characters.' : undefined)
+
 export function deactivateAgent(a: { code: string; name: string }, done: () => void) {
   confirmAction({
     title: `Deactivate ${a.name}?`,
     description: 'They get no new jobs and can’t use the agent app. Jobs already assigned stay with them until reassigned in Lab operations. Recorded in the audit log.',
     confirmLabel: 'Deactivate',
     destructive: true,
-    reason: { label: 'Reason', placeholder: 'e.g. On leave until 15 Dec' },
+    reason: { label: 'Reason', placeholder: 'e.g. On leave until 15 Dec', validate: deactivateReason },
     onConfirm: async (reason) => {
       await act(() => setAgentStatus(a.code, 'inactive', reason), 'Agent deactivated')
       done()
@@ -87,9 +90,9 @@ export function recordDeposit(a: { code: string; name: string }, inHand: number,
     title: `Record cash deposit · ${a.name}`,
     description: `Cash in hand: ${rupee(inHand)}. Enter what was handed over to KDC+ and the slip or receipt number.`,
     fields: [
-      { name: 'amount', label: 'Amount (₹)', type: 'number', required: true, min: 1, max: Math.floor(inHand * 100) / 100, validate: (v) => (Number(v) > inHand ? `At most ${rupee(inHand)}` : Number(v) <= 0 ? 'More than ₹0' : undefined) },
-      { name: 'reference', label: 'Reference', required: true, placeholder: 'Deposit slip 004512 / HDFC Banjara Hills', hint: 'Bank slip, UPI reference or cash receipt number.' },
-      { name: 'note', label: 'Note', type: 'textarea', full: true, placeholder: 'Optional' },
+      { name: 'amount', label: 'Amount (₹)', type: 'number', required: true, min: 0.01, max: Math.floor(inHand * 100) / 100, validate: (v) => (Number(v) > inHand ? `At most ${rupee(inHand)}` : Number(v) <= 0 ? 'More than ₹0' : undefined) },
+      { name: 'reference', label: 'Reference', required: true, placeholder: 'Deposit slip 004512 / HDFC Banjara Hills', hint: 'Bank slip, UPI reference or cash receipt number.', validate: (v) => (String(v).length < 2 ? 'At least 2 characters.' : String(v).length > 80 ? 'At most 80 characters.' : undefined) },
+      { name: 'note', label: 'Note', type: 'textarea', full: true, placeholder: 'Optional', validate: (v) => (String(v).length > 255 ? 'At most 255 characters.' : undefined) },
     ],
     initial: { amount: inHand },
     submitLabel: 'Record deposit',
@@ -106,7 +109,7 @@ function adjustCash(a: { code: string; name: string }, inHand: number, done: () 
     description: `A finance correction, recorded in the audit log. Positive adds to the cash in hand (${rupee(inHand)}), negative takes off; it can’t go below zero.`,
     fields: [
       { name: 'amount', label: 'Amount (₹, signed)', type: 'number', required: true, min: -inHand, max: 1_000_000, validate: (v) => (Number(v) === 0 ? 'Not zero' : inHand + Number(v) < 0 ? `At most −${rupee(inHand)}` : undefined) },
-      { name: 'note', label: 'Reason', type: 'textarea', required: true, full: true, placeholder: 'e.g. Short by ₹50 at handover, written off' },
+      { name: 'note', label: 'Reason', type: 'textarea', required: true, full: true, placeholder: 'e.g. Short by ₹50 at handover, written off', validate: (v) => (String(v).length < 3 ? 'At least 3 characters.' : String(v).length > 255 ? 'At most 255 characters.' : undefined) },
     ],
     submitLabel: 'Record adjustment',
     onSubmit: async (v) => {
@@ -453,7 +456,7 @@ function Performance({ code }: { code: string }) {
   // The current week is still running: compare the last full week with the one before.
   const last = weeks.at(-2)
   const prev = weeks.at(-3)
-  if (!collections && !total('cancelled')) return <EmptyState title="No jobs in the last 12 weeks" body="Weekly collections, on-time % and code failures appear here once the agent works." />
+  if (!total('jobs') && !total('cancelled') && !total('cashCollected')) return <EmptyState title="No jobs in the last 12 weeks" body="Weekly collections, on-time % and code failures appear here once the agent works." />
   return (
     <div className="space-y-5">
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -525,13 +528,12 @@ const ENTRY_LABEL: Record<CashEntry['type'], string> = { collected: 'Collected',
 
 function Cash({ a, onChanged }: { a: FieldAgentDetail; onChanged: () => void }) {
   const [page, setPage] = useState(1)
-  const [tick, setTick] = useState(0)
   const fetcher = useCallback(() => getAgentCash(a.code, page), [a.code, page])
-  const res = useResource(fetcher, `${a.code}|${page}|${tick}`)
+  // The agent's cash summary is in the key: a deposit or adjustment (here or from the header) reloads the agent and so the ledger.
+  const res = useResource(fetcher, `${a.code}|${page}|${a.cash.cashInHand}|${a.cash.collected}|${a.cash.deposited}|${a.cash.adjusted}`)
   const s: CashSummary = res.data?.summary ?? a.cash
   const changed = () => {
     setPage(1)
-    setTick((t) => t + 1)
     onChanged()
   }
   const pages = res.data ? Math.max(1, Math.ceil(res.data.total / res.data.pageSize)) : 1
@@ -770,23 +772,27 @@ const ACTOR_LABEL: Record<string, string> = { admin: 'Staff', system: 'System', 
 
 function Activity({ code }: { code: string }) {
   const [page, setPage] = useState(1)
-  const [state, setState] = useState<{ rows: AgentTimelineEntry[]; total: number; error: string | null; page: number } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const key = `${page}|${attempt}`
+  const [state, setState] = useState<{ rows: AgentTimelineEntry[]; total: number; error: string | null; key: string } | null>(null)
   useEffect(() => {
     let alive = true
     getAgentTimeline(code, page).then(
-      (r) => alive && setState((s) => ({ rows: page > 1 && s ? [...s.rows, ...r.rows.filter((x) => !s.rows.some((y) => y.id === x.id))] : r.rows, total: r.total, error: null, page })),
-      (e: Error) => alive && setState((s) => ({ rows: s?.rows ?? [], total: s?.total ?? 0, error: e.message, page })),
+      (r) => alive && setState((s) => ({ rows: page > 1 && s ? [...s.rows, ...r.rows.filter((x) => !s.rows.some((y) => y.id === x.id))] : r.rows, total: r.total, error: null, key })),
+      (e: Error) => alive && setState((s) => ({ rows: s?.rows ?? [], total: s?.total ?? 0, error: e.message, key })),
     )
     return () => {
       alive = false
     }
-  }, [code, page])
+  }, [code, page, key])
   const rows = state?.rows ?? []
-  const loading = state?.page !== page
+  const loading = state?.key !== key
+  const failed = !loading && state?.error ? state.error : null
+  const retry = () => setAttempt((n) => n + 1)
   return (
     <div>
       <p className="mb-3 flex items-center gap-1.5 text-caption text-ink-500"><History className="size-4" />From the audit log: who did what, when and from where.</p>
-      {state?.error && !rows.length ? <ErrorState message={state.error} onRetry={() => setPage(1)} /> : !state ? <Skeleton className="h-40" /> : !rows.length ? <AllClearLine>No activity recorded.</AllClearLine> : (
+      {failed && !rows.length ? <ErrorState message={failed} onRetry={retry} /> : !state || (loading && !rows.length) ? <Skeleton className="h-40" /> : !rows.length ? <AllClearLine>No activity recorded.</AllClearLine> : (
         <ol className="relative border-l border-ink-100 pl-4">
           {rows.map((e) => {
             const tone = /deactivated|blocked/.test(e.action) ? 'bg-critical-500' : /activated|created|deposited/.test(e.action) ? 'bg-vital-500' : /revealed|exported|login/.test(e.action) ? 'bg-ink-300' : 'bg-brand-500'
@@ -813,7 +819,13 @@ function Activity({ code }: { code: string }) {
           })}
         </ol>
       )}
-      {state && rows.length < state.total ? <Button variant="secondary" size="sm" className="mt-3" onClick={() => setPage((n) => n + 1)} disabled={loading}>{loading ? 'Loading…' : 'Load older'}</Button> : null}
+      {failed && rows.length ? (
+        <p role="alert" className="mt-3 text-caption text-critical-700">
+          Couldn’t load older entries: {failed}{' '}
+          <button type="button" className="underline" onClick={retry}>Retry</button>
+        </p>
+      ) : null}
+      {state && !failed && rows.length < state.total ? <Button variant="secondary" size="sm" className="mt-3" onClick={() => setPage((n) => n + 1)} disabled={loading}>{loading ? 'Loading…' : 'Load older'}</Button> : null}
       {state && rows.length ? <p className="tnum mt-2 text-caption text-ink-400">{count(rows.length)} of {count(state.total)} entries</p> : null}
     </div>
   )

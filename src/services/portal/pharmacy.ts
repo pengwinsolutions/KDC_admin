@@ -8,9 +8,9 @@
  * detail's prescriptions and history.
  */
 import { api } from '@/lib/api/http'
-import type { InviteOutcome, ListParams, Paged, PharmacyOrder, PharmacyStaff, PharmacyStaffAccessInput, PharmacyStaffInput, PharmacyStaffProfile } from '@/types'
+import type { InviteOutcome, IssuedCredentials, ListParams, Paged, PharmacyOrder, PharmacyStaff, PharmacyStaffAccessInput, PharmacyStaffInput, PharmacyStaffProfile } from '@/types'
 import { inviteExtras, rowsOf, toOutcome, toStaff, type StaffRow } from './staff'
-import { toOrder, type OrderRow } from '../live/pharmacy.service'
+import { toCredentials, toOrder, type CredentialsReply, type OrderRow } from '../live/pharmacy.service'
 import { nextOrderStatus } from '../mock/pharmacy.service'
 import type { BatchPick, StoreApiBase } from './inventory'
 import { toOps, type OrderOps } from './delivery'
@@ -141,6 +141,17 @@ export async function listStaff(): Promise<PharmacyStaff[]> {
 export async function inviteStaff(input: Omit<PharmacyStaffInput, 'role'>): Promise<InviteOutcome | null> {
   const r = await api.post<{ invitation?: InviteOutcome }>('/pharmacy-portal/staff', { name: input.name, email: input.email, ...(input.mobile ? { mobile: input.mobile } : {}), ...inviteExtras({ ...input, role: 'employee' }) })
   return toOutcome(r?.invitation)
+}
+
+/** POST /pharmacy-portal/staff/credentials: an employee's login (user ID = email) with a temporary password (left out: generated); they change it at first sign-in. The password comes back once. */
+export async function createStaffLogin(input: Omit<PharmacyStaffInput, 'role'> & { password?: string }): Promise<IssuedCredentials> {
+  const r = await api.post<CredentialsReply>('/pharmacy-portal/staff/credentials', { name: input.name, email: input.email, ...(input.mobile ? { mobile: input.mobile } : {}), ...(input.password ? { password: input.password } : {}), ...inviteExtras({ ...input, role: 'employee' }) })
+  return toCredentials(r)
+}
+
+/** POST /pharmacy-portal/staff/:id/credentials: a new temporary password for an employee, sent to them; signed out everywhere. */
+export async function resetStaffPassword(id: string): Promise<IssuedCredentials> {
+  return toCredentials(await api.post<CredentialsReply>(`/pharmacy-portal/staff/${encodeURIComponent(id)}/credentials`, {}))
 }
 
 /** PUT {base}/staff/:id/permissions {permissions | null}: the old coarse permissions (translated by the server). Kept for older callers; use setStaffAccess. */

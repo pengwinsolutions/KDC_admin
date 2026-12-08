@@ -10,7 +10,8 @@
  */
 import { api } from '@/lib/api/http'
 import type { Paged } from '@/types'
-import { toOrder, type AdminPharmacyOrder, type OrderRow } from './live/pharmacy.service'
+import { listMedicineRequests } from './medicine-requests.service'
+import { listPharmaciesInReview, toOrder, type AdminPharmacyOrder, type OrderRow } from './live/pharmacy.service'
 
 type Raw = Record<string, unknown>
 const enc = encodeURIComponent
@@ -618,8 +619,8 @@ export async function assignToPharmacy(orderCode: string, pharmacyCode: string, 
 
 /* ---------------------------------------------------------------- review queue counts */
 
-/** Pending change requests + documents waiting for review (one row each is enough for the totals). */
-export async function getReviewCounts(): Promise<{ changes: number; documents: number; expiring: number }> {
-  const [c, d, e] = await Promise.all([listChangeRequests({ status: 'pending', limit: 1 }), listDocuments({ status: 'pending', limit: 1 }), listDocuments({ status: 'verified', expiringWithin: 30, limit: 1 })])
-  return { changes: c.total, documents: d.total, expiring: e.total }
+/** Pharmacies in review, pending change requests and documents waiting for review (one row each is enough for the totals). */
+export async function getReviewCounts(): Promise<{ pharmacies: number; medicines: number; changes: number; documents: number; expiring: number }> {
+  const [p, m, c, d, e] = await Promise.all([listPharmaciesInReview(1), listMedicineRequests({ status: 'pending', limit: 1 }), listChangeRequests({ status: 'pending', limit: 1 }), listDocuments({ status: 'pending', limit: 1 }), listDocuments({ status: 'verified', expiringWithin: 30, limit: 1 })])
+  return { pharmacies: p.total, medicines: m.total, changes: c.total, documents: d.total, expiring: e.total }
 }

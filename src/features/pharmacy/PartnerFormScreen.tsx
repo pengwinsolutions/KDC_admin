@@ -15,6 +15,7 @@ import { GSTIN, INDIAN_STATES } from '@/lib/india'
 import { cn } from '@/lib/utils'
 import { createPharmacy, getPharmacy, updatePharmacy, type PartnerPharmacy, type PharmacyInput } from '@/services/pharmacy.service'
 import { CITIES } from '@/services/reference.service'
+import { isOnboardingStatus } from './partner/OnboardingReview'
 import { can } from '@/store/session.store'
 import type { Pharmacy } from '@/types'
 
@@ -33,6 +34,8 @@ function fromPartner(p: Pharmacy | null): Values {
   }
   // On the platform default: blank (an explicit 0 % shows as 0).
   if ((p as PartnerPharmacy).commissionDefault) v.commissionPct = ''
+  // Not entered yet by an onboarding pharmacy (the server has none): blank, not 0.
+  if (isOnboardingStatus(p.status) && !p.coverageKm) v.coverageKm = ''
   return v
 }
 
@@ -44,11 +47,13 @@ const intIn = (v: string, lo: number, hi: number) => /^\d+$/.test(v.trim()) && N
 /** What the browser can check; the server stays the authority. */
 function validate(v: Values): Partial<Record<Key, string>> {
   const e: Partial<Record<Key, string>> = {}
+  // A pharmacy still onboarding enters these itself: KDC+ may correct them, but needn't fill them in.
+  const optional = (k: Key) => isOnboardingStatus(v.status) && !v[k].trim()
   if (v.name.trim().length < 2) e.name = 'At least 2 characters.'
-  if (!GSTIN.test(v.gstin.trim().toUpperCase())) e.gstin = '15 characters, starting with the 2-digit state code.'
-  if (v.licence.trim().length < 5) e.licence = 'The drug licence number is required.'
+  if (!optional('gstin') && !GSTIN.test(v.gstin.trim().toUpperCase())) e.gstin = '15 characters, starting with the 2-digit state code.'
+  if (!optional('licence') && v.licence.trim().length < 5) e.licence = 'The drug licence number is required.'
   // The server takes a mobile only (no landlines).
-  if (!/^(?:91|0)?[6-9]\d{9}$/.test(v.phone.replace(/\D/g, ''))) e.phone = 'A 10-digit mobile number (landlines aren’t accepted).'
+  if (!optional('phone') && !/^(?:91|0)?[6-9]\d{9}$/.test(v.phone.replace(/\D/g, ''))) e.phone = 'A 10-digit mobile number (landlines aren’t accepted).'
   if (v.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) e.email = 'Enter a valid email.'
   // Map position: both or neither, up to 6 decimals.
   const lat = v.lat.trim()
@@ -57,11 +62,11 @@ function validate(v: Values): Partial<Record<Key, string>> {
     if (!/^-?\d{1,2}(\.\d{1,6})?$/.test(lat) || Math.abs(Number(lat)) > 90) e.lat = lat ? '−90 to 90, up to 6 decimals.' : 'Enter the latitude too.'
     if (!/^-?\d{1,3}(\.\d{1,6})?$/.test(lng) || Math.abs(Number(lng)) > 180) e.lng = lng ? '−180 to 180, up to 6 decimals.' : 'Enter the longitude too.'
   }
-  if (!v.city) e.city = 'Choose the city.'
-  if (v.locality.trim().length < 2) e.locality = 'Required.'
+  if (!optional('city') && !v.city) e.city = 'Choose the city.'
+  if (!optional('locality') && v.locality.trim().length < 2) e.locality = 'Required.'
   if (v.pincode.trim() && !/^[1-9]\d{5}$/.test(v.pincode.trim())) e.pincode = '6 digits.'
   if (v.invoicePrefix.trim() && !/^[A-Za-z0-9]{2,5}$/.test(v.invoicePrefix.trim())) e.invoicePrefix = '2–5 letters or digits.'
-  if (!intIn(v.coverageKm, 1, 50)) e.coverageKm = '1–50 km.'
+  if (!optional('coverageKm') && !intIn(v.coverageKm, 1, 50)) e.coverageKm = '1–50 km.'
   if (v.commissionPct.trim() && (!/^\d+(\.\d{1,2})?$/.test(v.commissionPct.trim()) || Number(v.commissionPct) > 40)) e.commissionPct = '0–40 %, or blank for the platform default.'
   if (!intIn(v.nearExpiryDays, 30, 365)) e.nearExpiryDays = '30–365 days.'
   if (!intIn(v.minShelfLifeDays, 0, 365)) e.minShelfLifeDays = '0–365 days.'
@@ -136,7 +141,12 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
     }
     setBusy(true)
     try {
-      const input = { ...v, email: v.email.trim() || null, lat: v.lat.trim() ? Number(v.lat) : null, lng: v.lng.trim() ? Number(v.lng) : null, coverageKm: Number(v.coverageKm), commissionPct: v.commissionPct.trim() ? Number(v.commissionPct) : null, nearExpiryDays: Number(v.nearExpiryDays), minShelfLifeDays: Number(v.minShelfLifeDays), defaultReorderLevel: Number(v.defaultReorderLevel), dlValidUntil: v.dlValidUntil || null } as unknown as PharmacyInput
+      // Onboarding partners go live by approval (the review panel), never from this form.
+      const { status, ...rest } = v
+      // An onboarding pharmacy's blank required fields aren't sent (it fills them in itself).
+      const blanks = isOnboardingStatus(status) ? (['city', 'locality', 'licence', 'gstin', 'phone', 'coverageKm'] as const).filter((k) => !rest[k].trim()) : []
+      for (const k of blanks) delete (rest as Partial<Values>)[k]
+      const input = { ...rest, ...(isOnboardingStatus(status) ? {} : { status }), email: v.email.trim() || null, lat: v.lat.trim() ? Number(v.lat) : null, lng: v.lng.trim() ? Number(v.lng) : null, coverageKm: v.coverageKm.trim() ? Number(v.coverageKm) : undefined, commissionPct: v.commissionPct.trim() ? Number(v.commissionPct) : null, nearExpiryDays: Number(v.nearExpiryDays), minShelfLifeDays: Number(v.minShelfLifeDays), defaultReorderLevel: Number(v.defaultReorderLevel), dlValidUntil: v.dlValidUntil || null } as unknown as PharmacyInput
       const result = partner ? await updatePharmacy(partner.id, input) : await createPharmacy(input)
       setSaved(true)
       toast.success(partner ? `${result.name} updated` : `${result.name} added as ${result.id}`)
@@ -197,7 +207,14 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
               {field('name', 'Store name', { required: true, maxLength: 120, placeholder: 'e.g. Apollo Pharmacy, Jubilee Hills' })}
               {field('phone', 'Phone', { required: true, type: 'tel', inputMode: 'tel', maxLength: 14, placeholder: '98765 43210', className: 'tnum' })}
               {field('email', 'Email', { type: 'email', inputMode: 'email', maxLength: 191, placeholder: 'store@example.in', hint: 'Store notices and compliance reminders.' })}
-              {select('status', 'Status', [{ value: 'active', label: 'Active: receives orders' }, { value: 'inactive', label: 'Inactive: no new orders' }], { required: true })}
+              {isOnboardingStatus(v.status) ? (
+                <div>
+                  <Label>Status</Label>
+                  <p className="flex h-9 items-center text-body-sm text-ink-600">{v.status === 'in_review' ? 'In review: approve it from the partner’s sheet' : 'Onboarding: the pharmacy is filling in its details'}</p>
+                </div>
+              ) : (
+                select('status', 'Status', [{ value: 'active', label: 'Active: receives orders' }, { value: 'inactive', label: 'Inactive: no new orders' }], { required: true })
+              )}
             </div>
           </Panel>
 

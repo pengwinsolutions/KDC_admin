@@ -1,14 +1,16 @@
 'use client'
 import { useRouter } from 'next/navigation'
 import { useCallback, useState } from 'react'
-import { Eye, ShieldAlert } from 'lucide-react'
+import Link from 'next/link'
+import { Eye, Plus, ShieldAlert } from 'lucide-react'
 import { DataTable, type Column, type RowAction } from '@/components/data/data-table'
 import { PageHeader, StatusBadge } from '@/components/data/primitives'
+import { Button } from '@/components/ui/button'
 import { count, dateTime } from '@/lib/format'
 import { SEVERITY_SHORT, SEVERITY_TONE, type RecallSummary } from '@/services/portal/stock-control'
 import type { ListParams } from '@/types'
 import { CountTabs, useListUrl, useUrlSync } from '../../kdc-store/ui'
-import { useStoreScope } from '../store-scope'
+import { useStoreCaps, useStoreScope } from '../store-scope'
 
 export type RecallTab = 'pending' | 'active' | 'closed' | 'all'
 const TABS: { key: RecallTab; label: string }[] = [
@@ -19,10 +21,11 @@ const TABS: { key: RecallTab; label: string }[] = [
 ]
 const fixedOf = (t: RecallTab): Record<string, string> | undefined => (t === 'pending' ? { pending: 'true' } : t === 'all' ? undefined : { status: t })
 
-/** Batch recalls KDC+ issued that reached this store: what is affected here, and what to do about it. */
+/** Batch recalls on this store's stock, issued by the store itself or by KDC+: what is affected here, and what to do about it. */
 export function RecallsScreen({ initialTab, initialSearch, initialPage }: { initialTab?: RecallTab; initialSearch?: string; initialPage?: number }) {
   const router = useRouter()
   const { href, stock } = useStoreScope()
+  const caps = useStoreCaps()
   const sync = useUrlSync()
   const onQueryChange = useListUrl([])
   const [tab, setTabState] = useState<RecallTab>(initialTab ?? 'active')
@@ -50,6 +53,7 @@ export function RecallsScreen({ initialTab, initialSearch, initialPage }: { init
         <div className="min-w-0">
           <div className="font-medium text-ink-800">{r.medicine.name || r.medicine.code}</div>
           <div className="tnum text-caption text-ink-400">{r.code}{r.reference ? ` · ${r.reference}` : ''}</div>
+          <span className={r.issuedHere ? 'mt-1 inline-block rounded-chip bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold text-brand-700' : 'mt-1 inline-block rounded-chip bg-ink-50 px-1.5 py-0.5 text-[11px] font-semibold text-ink-600'}>{r.issuedHere ? 'Issued by your store' : 'Issued by KDC+'}</span>
         </div>
       ),
       csv: (r) => r.medicine.name,
@@ -87,7 +91,11 @@ export function RecallsScreen({ initialTab, initialSearch, initialPage }: { init
 
   return (
     <>
-      <PageHeader title="Recalls" description="Batches KDC+ has recalled that your store holds or held. Recalled batches can’t be sold, reserved or packed; return them to the supplier and re-pick any order flagged here." />
+      <PageHeader
+        title="Recalls"
+        description="Batches withdrawn from sale at your store: recalls you issue (manufacturer or CDSCO notices, damaged stock, quality complaints) and any KDC+ sends. Recalled batches can’t be sold, reserved or packed; return them to the supplier and re-pick any order flagged here."
+        actions={caps.countApprove ? <Button variant="destructive" asChild><Link href={href('/recalls/new')}><Plus />New recall</Link></Button> : null}
+      />
       {pending ? (
         <p className="mb-4 flex items-center gap-2 rounded-tile bg-critical-50 px-4 py-3 text-body-sm text-critical-700 ring-1 ring-critical-100" role="alert">
           <ShieldAlert className="size-4 shrink-0" aria-hidden />
@@ -110,7 +118,7 @@ export function RecallsScreen({ initialTab, initialSearch, initialPage }: { init
         rowClassName={(r) => (!r.acknowledged ? 'bg-critical-50/30' : undefined)}
         exportName={`pharmacy-recalls-${tab}`}
         emptyTitle={tab === 'pending' ? 'Nothing to acknowledge' : 'No recalls'}
-        emptyBody={tab === 'pending' ? 'Every recall that reached your store has been acknowledged.' : 'Recalls KDC+ issues for batches you hold appear here.'}
+        emptyBody={tab === 'pending' ? 'Every recall that reached your store has been acknowledged.' : 'Recalls you issue, and any KDC+ sends for batches you hold, appear here.'}
       />
     </>
   )

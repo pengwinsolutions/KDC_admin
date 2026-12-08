@@ -1,5 +1,5 @@
 import { can } from '@/store/session.store'
-import { Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Pill, Settings, ShieldAlert, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
+import { Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Settings, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
 import type { ComponentType } from 'react'
 
 export interface NavItem {
@@ -32,12 +32,9 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     { href: '/pharmacy', label: 'Pharmacy', icon: Building2, perm: 'pharmacy.view' },
     // Wave 3: partners' legal change requests and compliance documents waiting for KDC+.
     { href: '/pharmacy/approvals', label: 'Pharmacy approvals', icon: FileCheck2, badge: 'pharmacy', perm: 'pharmacy.view' },
-    // Wave 4: batch recalls KDC+ issues across every pharmacy (issuing and closing: pharmacy.approve).
-    { href: '/pharmacy/recalls', label: 'Batch recalls', icon: ShieldAlert, perm: 'pharmacy.view' },
     // Wave 5: post-delivery returns at every partner, and partners' KPIs side by side.
     { href: '/pharmacy/returns', label: 'Pharmacy returns', icon: Undo2, perm: 'pharmacy.view' },
     { href: '/pharmacy/insights', label: 'Partner KPIs', icon: Gauge, perm: 'pharmacy.view' },
-    { href: '/pharmacy/medicines', label: 'Medicines', icon: Pill, perm: 'pharmacy.view' },
     // KDC+'s own pharmacy (its sub-pages are tabs inside /pharmacy/store).
     { href: '/pharmacy/store', label: 'KDC+ Store', icon: Store, perm: 'pharmacy.view' },
     { href: '/pharmacy/store/purchase-orders', label: 'Purchase orders', icon: ClipboardList, perm: 'pharmacy.view' },

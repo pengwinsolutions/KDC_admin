@@ -2,7 +2,7 @@ import { api } from '@/lib/api/http'
 import { allPages, listQuery, mapPage, pagedList } from '@/lib/api/list'
 import type { InviteOutcome, IssuedCredentials, ListParams, OrderLine, OrderStatus, Paged, Pharmacy, PharmacyOrder, PharmacyStaff, PharmacyStaffAccessInput, PharmacyStaffInput, PharmacyStaffProfile } from '@/types'
 import { nextOrderStatus } from '../mock/pharmacy.service'
-import type { PartnerPharmacy, PharmacyInput } from '../mock/pharmacy.service'
+import type { OnboardInput, OnboardResult, PartnerPharmacy, PharmacyInput } from '../mock/pharmacy.service'
 import { localPage } from './labs.service'
 import { inviteExtras, rowsOf, toOutcome, toStaff, type StaffRow } from '../portal/staff'
 import { inventoryQuery, movementQuery, toInventoryRow, toMovement, type InventoryRow, type Movement } from '../portal/inventory'
@@ -180,15 +180,16 @@ export async function cancelOrder(id: string, reason: string): Promise<PharmacyO
 
 /* ---------------------------------------------------------------- partners */
 
+/** Onboarding pharmacies (status onboarding / in_review) may have no licence, GSTIN, phone, city or locality yet. */
 interface PharmacyRow {
   id: string
   name: string
-  city: string
-  locality: string
-  licenceNo: string
-  gstin: string
-  phone: string
-  coverageKm: number
+  city: string | null
+  locality: string | null
+  licenceNo: string | null
+  gstin: string | null
+  phone: string | null
+  coverageKm: number | null
   commissionPct: number | null
   rating: number | null
   status: Pharmacy['status']
@@ -212,6 +213,10 @@ interface PharmacyRow {
   pauseReason?: string | null
   complianceHoldAt?: string | null
   complianceHoldReason?: string | null
+  // Self-service onboarding
+  onboardingSubmittedAt?: string | null
+  onboardingNote?: string | null
+  approvedAt?: string | null
 }
 
 /** The Phase 1 seller-of-record fields: text as text, numbers as numbers, absent as absent. */
@@ -222,14 +227,14 @@ const PARTNER_NUMBERS = ['nearExpiryDays', 'minShelfLifeDays', 'defaultReorderLe
 const toPharmacy = (p: PharmacyRow): PartnerPharmacy => {
   return {
     id: p.id,
-    name: p.name,
-    city: p.city,
-    locality: p.locality,
-    licence: p.licenceNo,
-    gstin: p.gstin,
-    phone: p.phone,
+    name: p.name ?? '',
+    city: p.city ?? '',
+    locality: p.locality ?? '',
+    licence: p.licenceNo ?? '',
+    gstin: p.gstin ?? '',
+    phone: p.phone ?? '',
     rating: Number(p.rating ?? 0),
-    coverageKm: p.coverageKm,
+    coverageKm: Number(p.coverageKm ?? 0),
     commissionPct: Number(p.commissionPct ?? 0),
     commissionDefault: p.commissionPct === null,
     status: p.status,
@@ -245,6 +250,9 @@ const toPharmacy = (p: PharmacyRow): PartnerPharmacy => {
     pauseReason: p.pauseReason ?? null,
     complianceHoldAt: p.complianceHoldAt ?? null,
     complianceHoldReason: p.complianceHoldReason ?? null,
+    onboardingSubmittedAt: p.onboardingSubmittedAt ?? null,
+    onboardingNote: p.onboardingNote ?? null,
+    approvedAt: p.approvedAt ?? null,
   }
 }
 
@@ -252,6 +260,12 @@ const toPharmacy = (p: PharmacyRow): PartnerPharmacy => {
 export async function listPharmacies(params: ListParams): Promise<Paged<Pharmacy>> {
   const page = await allPages((p, limit) => api.get<Paged<PharmacyRow>>('/admin/pharmacies', { page: p, limit, q: params.q?.trim() || undefined, status: params.filters?.status || undefined }), 5000)
   return localPage(page.rows.map(toPharmacy), { ...params, filters: { city: params.filters?.city } })
+}
+
+/** Self-onboarded pharmacies that submitted their details and wait for KDC+ (oldest first by the caller). */
+export async function listPharmaciesInReview(limit = 100): Promise<Paged<PartnerPharmacy>> {
+  const r = await api.get<Paged<PharmacyRow>>('/admin/pharmacies', { status: 'in_review', page: 1, limit })
+  return { ...r, rows: (r.rows ?? []).map(toPharmacy) }
 }
 
 function body(code: string | null, input: Partial<PharmacyInput>) {
@@ -318,6 +332,38 @@ export async function updatePharmacy(id: string, input: Partial<PharmacyInput>):
   return toPharmacy(await api.patch<PharmacyRow>(`/admin/pharmacies/${encodeURIComponent(id)}`, body(id, input)))
 }
 
+/* ---------------------------------------------------------------- self-service onboarding */
+
+/**
+ * POST /admin/pharmacies/onboard (pharmacy.edit) {name, city?, commissionPct?, owner{name, email, mobile?}, password?}:
+ * the store (status onboarding) and its owner's login; the pharmacy fills in everything else from its portal.
+ * The temporary password comes back once (left out: generated).
+ */
+export async function onboardPharmacy(input: OnboardInput): Promise<OnboardResult> {
+  const r = await api.post<{ pharmacy: PharmacyRow; owner: StaffRow; credentials: CredentialsReply | CredentialsReply['credentials'] }>('/admin/pharmacies/onboard', {
+    name: input.name.trim(),
+    ...(input.city ? { city: input.city } : {}),
+    ...(input.commissionPct !== null && input.commissionPct !== undefined ? { commissionPct: Number(input.commissionPct) } : {}),
+    owner: { name: input.owner.name.trim(), email: input.owner.email.trim().toLowerCase(), ...(input.owner.mobile ? { mobile: input.owner.mobile } : {}) },
+    ...(input.password ? { password: input.password } : {}),
+  })
+  const owner = toStaff(r.owner)
+  // The credentials as …/staff/credentials returns them ({name, email, credentials}); a bare credentials object is accepted too.
+  const c = r.credentials as Partial<CredentialsReply>
+  const reply: CredentialsReply = c && typeof c === 'object' && 'credentials' in c && c.credentials ? (c as CredentialsReply) : { name: owner.name, email: owner.email, credentials: r.credentials as CredentialsReply['credentials'] }
+  return { pharmacy: toPharmacy(r.pharmacy), owner, credentials: toCredentials(reply) }
+}
+
+/** POST /admin/pharmacies/:code/onboarding/approve (pharmacy.approve) {note?}: in_review → active (409 otherwise; 422 lists what's missing or unverified). */
+export async function approveOnboarding(code: string, note?: string): Promise<PartnerPharmacy> {
+  return toPharmacy(await api.post<PharmacyRow>(`/admin/pharmacies/${encodeURIComponent(code)}/onboarding/approve`, note?.trim() ? { note: note.trim() } : {}))
+}
+
+/** POST /admin/pharmacies/:code/onboarding/request-changes (pharmacy.approve) {note 3–500}: back to onboarding, with the note for the pharmacy. */
+export async function requestOnboardingChanges(code: string, note: string): Promise<PartnerPharmacy> {
+  return toPharmacy(await api.post<PharmacyRow>(`/admin/pharmacies/${encodeURIComponent(code)}/onboarding/request-changes`, { note: note.trim() }))
+}
+
 /* ---------------------------------------------------------------- partner stock (read-only mirrors) */
 
 /** GET /admin/pharmacies/:code/inventory?q=&stock=&expiry=&page=&limit= */
@@ -345,10 +391,10 @@ export async function invitePharmacyStaff(code: string, input: PharmacyStaffInpu
   return toOutcome(r?.invitation)
 }
 
-type CredentialsReply = { name: string | null; email: string; credentials: Omit<IssuedCredentials, 'name'> }
+export type CredentialsReply = { name: string | null; email: string; credentials: Omit<IssuedCredentials, 'name'> }
 
 /** The sign-in page is this panel's own (/partner/login on the address the admin is using). */
-const toCredentials = (r: CredentialsReply): IssuedCredentials => ({
+export const toCredentials = (r: CredentialsReply): IssuedCredentials => ({
   ...r.credentials,
   name: r.name ?? r.email,
   loginUrl: typeof window !== 'undefined' ? new URL('/partner/login', window.location.origin).toString() : r.credentials.loginUrl,

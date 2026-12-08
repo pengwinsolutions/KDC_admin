@@ -31,9 +31,9 @@ export interface StaffActions {
   setAccess?: (id: string, input: PharmacyStaffAccessInput) => Promise<unknown>
   /** Designation and pharmacist registration. */
   updateProfile?: (id: string, profile: PharmacyStaffProfile) => Promise<unknown>
-  /** KDC+ operations only: a login with a user ID (email) and temporary password instead of an invitation link (password left out: generated). */
+  /** A login with a user ID (email) and temporary password instead of an invitation link (password left out: generated). */
   createLogin?: (input: PharmacyStaffInput & { password?: string }) => Promise<IssuedCredentials>
-  /** KDC+ operations only: a new temporary password, sent to them; signed out everywhere. */
+  /** A new temporary password, sent to them; signed out everywhere. */
   resetPassword?: (id: string) => Promise<IssuedCredentials>
 }
 
@@ -308,7 +308,7 @@ function sentText(c: IssuedCredentials | null) {
  * The user ID, temporary password and sign-in address, shown once (only a hash of the password is
  * kept), with copy buttons and which channels they were sent on.
  */
-function CredentialsDialog({ credentials: c, onDone }: { credentials: IssuedCredentials; onDone: () => void }) {
+export function CredentialsDialog({ credentials: c, onDone }: { credentials: IssuedCredentials; onDone: () => void }) {
   const [copied, setCopied] = useState<string | null>(null)
   const copy = async (what: string, text: string) => {
     try {
@@ -365,7 +365,7 @@ function CredentialsDialog({ credentials: c, onDone }: { credentials: IssuedCred
 }
 
 /** A strong, readable temporary password (no 0/O, 1/l/I), e.g. "Kq7m-Xa3P-wz9R"; the server checks it like any other. */
-function generatePassword(): string {
+export function generatePassword(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
   for (;;) {
     const bytes = crypto.getRandomValues(new Uint32Array(12))
@@ -403,7 +403,7 @@ function DiscardPrompt({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: (
  * The invite form: name, email, mobile, the role (KDC+ only), designation and
  * pharmacist registration and, for staff, their access (a role preset, or
  * custom ticks in the matrix; the standard staff preset to start). With
- * `createLogin` (KDC+ only) it creates a login instead: the email is the user
+ * `createLogin` it creates a login instead: the email is the user
  * ID, with a temporary password typed or generated (blank: the server makes one).
  */
 function InviteDialog({ pharmacyName, withRole, withAccess, limitTo, suggestOwner, invite, createLogin, onInvited, onLoginCreated, onCancel }: { pharmacyName: string; withRole: boolean; withAccess: boolean; limitTo?: readonly string[] | null; suggestOwner: boolean; invite: StaffActions['invite']; createLogin?: StaffActions['createLogin']; onInvited: (name: string, email: string, outcome: InviteOutcome | null) => void; onLoginCreated: (credentials: IssuedCredentials) => void; onCancel: () => void }) {

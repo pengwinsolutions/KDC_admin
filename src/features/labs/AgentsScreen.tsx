@@ -21,7 +21,7 @@ import { can } from '@/store/session.store'
 import type { SortDir } from '@/types'
 import { Kpi } from '../kdc-store/ui'
 import { usePatientUrl, When } from '../patients/shared'
-import { activateAgent, deactivateAgent, editAgentHref, recordDeposit } from './AgentDetailScreen'
+import { activateAgent, deactivateAgent, deactivateReason, editAgentHref, recordDeposit } from './AgentDetailScreen'
 import { AGENTS_TITLE, AgentCell, AgentContactCell, AgentStatusBadge, CASH_WARN_TOTAL, CashCell, DeliveriesCell, LiveState, LoadCell, ON_TIME_TARGET, OnTimeCell, OVERLOADED_PCT, pctText, ServiceBadges } from './agent-shared'
 
 const FILTER_KEYS = ['service', 'city', 'status', 'liveState', 'hasCash', 'pincode', 'utilisationMin', 'onTimeBelow'] as const
@@ -131,7 +131,7 @@ export function AgentsScreen() {
             <Power />
             Activate
           </Button>
-          <Button size="sm" variant="destructive-soft" onClick={() => confirmAction({ title: `Deactivate ${plural(rows.length)}?`, description: 'They get no new jobs and can’t use the agent app. Jobs already assigned stay with them until reassigned. Each one is checked and recorded in the audit log on its own.', confirmLabel: 'Deactivate', destructive: true, reason: { label: 'Reason', placeholder: 'e.g. Monsoon roster: off until Monday' }, onConfirm: (reason) => runBulk(rows, 'deactivate', clear, { reason }) })}>
+          <Button size="sm" variant="destructive-soft" onClick={() => confirmAction({ title: `Deactivate ${plural(rows.length)}?`, description: 'They get no new jobs and can’t use the agent app. Jobs already assigned stay with them until reassigned. Each one is checked and recorded in the audit log on its own.', confirmLabel: 'Deactivate', destructive: true, reason: { label: 'Reason', placeholder: 'e.g. Monsoon roster: off until Monday', validate: deactivateReason }, onConfirm: (reason) => runBulk(rows, 'deactivate', clear, { reason }) })}>
             <Power />
             Deactivate
           </Button>

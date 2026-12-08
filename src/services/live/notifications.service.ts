@@ -61,10 +61,13 @@ export function noticeHref(type: string | undefined, code: string | null | undef
       return '/pharmacy/store/inventory'
     // A partner pharmacy (paused, resumed, deactivated; its documents and change requests, which its Compliance tab holds).
     case 'pharmacy':
-      return c ? `/pharmacy/partners/${c}${event && /document|change_requested/.test(event) ? '?tab=compliance' : ''}` : '/pharmacy?tab=partners'
-    // Wave 4: a pharmacy acknowledged a recall / a recall reached the KDC+ Store.
+      return c ? `/pharmacy/partners/${c}${event && /document|change_requested/.test(event) ? '?tab=compliance' : event === 'admin.pharmacy_recall_issued' ? '?tab=activity' : ''}` : '/pharmacy?tab=partners'
+    // A recall reached the KDC+ Store (its recall inbox; pharmacies issue their own recalls in their portal).
+    // A pharmacy asked for a new medicine (KDC+ reviews it in Pharmacy approvals).
+    case 'medicine_request':
+      return '/pharmacy/approvals?tab=medicines'
     case 'recall':
-      return c ? `/pharmacy/recalls/${c}` : '/pharmacy/recalls'
+      return c ? `/pharmacy/store/recalls/${c}` : '/pharmacy/store/recalls'
     case 'payment':
       // admin.refund_failed carries the refund's code (KDC-RF…).
       return code?.startsWith('KDC-RF') ? '/finance/refunds' : '/finance/transactions'

@@ -12,6 +12,9 @@ import { useCartHydration } from './cart'
 import { usePatientPlace } from './place'
 import { CartBar, LabsTabs, TestCard, TestCardSkeleton } from './ui'
 
+/** The server's page size cap (TestSearchDto limit ≤ 50). */
+const PAGE = 50
+
 const chip = (on: boolean) => cn('h-8 shrink-0 rounded-full px-3.5 text-body-sm font-medium ring-1 ring-inset transition-colors focus-visible:outline-2 focus-visible:outline-brand-600', on ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-ink-600 ring-ink-100 hover:bg-ink-50')
 
 /** The app's test search: text, category and quick filters, all kept in the URL. */
@@ -45,8 +48,16 @@ export function TestSearchScreen() {
   const cats = useResource(listTestCategories)
   const place = usePatientPlace()
   // "Starts from" is the cheapest lab in the patient's city: wait for it so prices don't change under them.
-  const fetcher = useCallback(() => (place ? searchTests({ text: q, category, filter, city: place.city }) : new Promise<never>(() => undefined)), [q, category, filter, place])
-  const res = useResource(fetcher, `${q}|${category}|${filter}|${place ? (place.city ?? '-') : ''}`)
+  // Pages 1…n of the server's list for this search; "Show more" asks for one more page.
+  const listKey = `${q}|${category}|${filter}|${place ? (place.city ?? '-') : ''}`
+  const [more, setMore] = useState<{ key: string; pages: number }>({ key: listKey, pages: 1 })
+  const pages = more.key === listKey ? more.pages : 1
+  const fetcher = useCallback(async () => {
+    if (!place) return new Promise<never>(() => undefined)
+    const all = await Promise.all(Array.from({ length: pages }, (_, i) => searchTests({ text: q, category, filter, city: place.city, page: i + 1, limit: PAGE })))
+    return { rows: all.flatMap((p) => p.rows), total: all[0]?.total ?? 0 }
+  }, [q, category, filter, place, pages])
+  const res = useResource(fetcher, `${listKey}|${pages}`)
   const catName = cats.data?.find((c) => c.slug === category)?.name
 
   return (
@@ -85,7 +96,7 @@ export function TestSearchScreen() {
       <div className="mt-5" aria-live="polite" aria-busy={res.loading}>
         {res.error ? (
           <ErrorState message={res.error} onRetry={res.reload} />
-        ) : res.loading || !res.data ? (
+        ) : !res.data || (res.loading && pages === 1) ? (
           <div className="space-y-3">{[0, 1, 2, 3].map((i) => <TestCardSkeleton key={i} />)}</div>
         ) : res.data.rows.length ? (
           <>
@@ -93,6 +104,13 @@ export function TestSearchScreen() {
               {res.data.total} {res.data.total === 1 ? 'test' : 'tests'} found
             </p>
             <div className="space-y-3">{res.data.rows.map((t) => <TestCard key={t.code} test={t} />)}</div>
+            {res.data.rows.length < res.data.total ? (
+              <div className="mt-4 flex justify-center">
+                <Button variant="secondary" disabled={res.loading} onClick={() => setMore({ key: listKey, pages: pages + 1 })}>
+                  {res.loading ? 'Loading…' : `Show more (${res.data.total - res.data.rows.length} more)`}
+                </Button>
+              </div>
+            ) : null}
           </>
         ) : (
           <EmptyState

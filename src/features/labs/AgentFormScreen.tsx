@@ -207,9 +207,9 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
               {field('name', 'Full name', { required: true, maxLength: 120, autoComplete: 'off', placeholder: 'e.g. Ravi Kumar', span: true })}
               {editing ? (
                 <div>
-                  <Label>Mobile <Lock className="ml-1 inline size-3 text-ink-300" aria-label="Read-only" /></Label>
-                  <Input value={agent!.mobile ?? ''} disabled readOnly />
-                  <p className="mt-1 text-caption text-ink-400">The sign-in number; change it under Admin users.</p>
+                  <Label htmlFor="agent-mobile">Mobile <Lock className="ml-1 inline size-3 text-ink-300" aria-label="Read-only" /></Label>
+                  <Input id="agent-mobile" value={agent!.mobile ?? ''} disabled readOnly aria-describedby="agent-mobile-hint" />
+                  <p id="agent-mobile-hint" className="mt-1 text-caption text-ink-400">The sign-in number; change it under Admin users.</p>
                 </div>
               ) : (
                 field('mobile', 'Mobile', { required: true, type: 'tel', inputMode: 'tel', maxLength: 14, placeholder: '98765 43210', className: 'tnum', hint: 'They sign in with this number.' })
@@ -258,6 +258,7 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
 
           <Panel title="Service areas" description="The PIN codes this agent covers. New home collections there are assigned to them automatically (the nearest covering agent first). None set: anywhere in their city.">
             <ServiceAreaPicker
+              id="agent-servicePincodes"
               city={v.city}
               value={pins(v.servicePincodes)}
               onChange={(list) => set('servicePincodes', list.join(', '))}

@@ -83,6 +83,8 @@ export function hrefOf(n: Pick<PortalNotification, 'data' | 'event'>): string | 
       return code ? `/pharmacy-portal/supplier-returns/${encodeURIComponent(code)}` : '/pharmacy-portal/supplier-returns'
     case 'stock_count':
       return code ? `/pharmacy-portal/stock-counts/${encodeURIComponent(code)}` : '/pharmacy-portal/stock-counts'
+    case 'medicine_request':
+      return '/pharmacy-portal/medicine-requests'
     case 'recall':
       return code ? `/pharmacy-portal/recalls/${encodeURIComponent(code)}` : '/pharmacy-portal/recalls'
     // Settlements (ready, paid).

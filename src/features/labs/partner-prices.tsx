@@ -188,7 +188,7 @@ export function PricesPanel({ lab, onChanged }: { lab: string; onChanged: () => 
                     <td className="tnum px-3 py-1.5 text-right">{rupee(r.mrp)}</td>
                     <td className="tnum px-3 py-1.5 text-right">{rupee(r.basePrice)}</td>
                     <td className="px-3 py-1.5">
-                      <Input type="number" min={1} max={r.mrp} step="any" value={x.price} disabled={!edit} onChange={(e) => setEdits((s) => ({ ...s, [r.testCode]: { ...x, price: e.target.value } }))} placeholder="Not offered" aria-label={`${r.name} price`} aria-invalid={Boolean(errors[r.testCode])} className="tnum h-8 w-32" />
+                      <Input type="number" min={1} max={r.mrp} step="any" value={x.price} disabled={!edit} onChange={(e) => setEdits((s) => ({ ...s, [r.testCode]: { ...x, price: e.target.value, ...(x.price === '' && e.target.value !== '' ? { active: true } : {}) } }))} placeholder="Not offered" aria-label={`${r.name} price`} aria-invalid={Boolean(errors[r.testCode])} className="tnum h-8 w-32" />
                       {errors[r.testCode] ? <p className="mt-0.5 text-caption text-critical-700">{errors[r.testCode]}</p> : null}
                     </td>
                     <td className="px-3 py-1.5 pr-5"><Switch checked={x.active && x.price !== ''} disabled={!edit || x.price === ''} onCheckedChange={(v) => setEdits((s) => ({ ...s, [r.testCode]: { ...x, active: v } }))} aria-label={`${r.name} offered`} /></td>

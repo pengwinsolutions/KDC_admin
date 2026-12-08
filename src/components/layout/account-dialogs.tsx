@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useState } from 'react'
-import { Laptop, LogOut } from 'lucide-react'
+import { KeyRound, Laptop, LogOut, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input, Label } from '@/components/ui/input'
@@ -11,6 +11,8 @@ import { api } from '@/lib/api/http'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { dateTime } from '@/lib/format'
 import { act } from '@/lib/task'
+import { cn } from '@/lib/utils'
+import { Logo } from './sidebar'
 
 /** Change password (POST /auth/password/change). The server signs out every other session of the account. */
 export function ChangePasswordDialog({ email, onDone }: { email?: string; onDone: () => void }) {
@@ -25,26 +27,86 @@ export function ChangePasswordDialog({ email, onDone }: { email?: string; onDone
  * The Partner portal's first step after signing in with a password KDC+ set (a login it created or
  * reset): the server allows nothing else until it is changed, so this replaces the whole portal.
  */
-export function ForcedPasswordChange({ email, onChanged, onSignOut }: { email?: string; onChanged: () => void; onSignOut: () => void }) {
+const JOURNEY = {
+  pharmacy: [
+    { t: 'Secure your account', d: 'Replace the temporary password from KDC+.' },
+    { t: 'Set up your store', d: 'Licence, pharmacist, address and documents, about 10 minutes.' },
+    { t: 'Go live on KDC+', d: 'KDC+ verifies your store, then orders start coming in.' },
+  ],
+  patient: [
+    { t: 'Secure your account', d: 'Replace the temporary password you were given.' },
+    { t: 'Your health, in one place', d: 'Consultations, prescriptions, lab reports and orders.' },
+  ],
+} as const
+
+/**
+ * First sign-in with a temporary password: a branded welcome on the left (what happens
+ * next) and the change-password form on the right. Nothing else opens until it's done.
+ */
+export function ForcedPasswordChange({ email, name, audience = 'pharmacy', onChanged, onSignOut }: { email?: string; name?: string; audience?: 'pharmacy' | 'patient'; onChanged: () => void; onSignOut: () => void }) {
+  const first = name?.trim().split(/\s+/)[0]
+  const steps = JOURNEY[audience]
   return (
-    <main className="grid min-h-dvh place-items-center bg-ink-50 p-4">
-      <div className="w-full max-w-md rounded-card bg-white shadow-lift" role="region" aria-labelledby="forced-password-title">
-        <div className="px-5 pt-5 pb-3">
-          <h1 id="forced-password-title" className="font-display text-title-sm text-ink-900">Choose your own password</h1>
-          <p className="mt-0.5 text-body-sm text-ink-500">You signed in with a temporary password from KDC+. Choose a new one to continue{email ? ` as ${email}` : ''}.</p>
+    <main className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <section className="sidebar-dark relative hidden overflow-hidden px-12 py-10 text-white lg:flex lg:flex-col">
+        <div aria-hidden className="pointer-events-none absolute -right-24 -bottom-24 size-[420px] rounded-full bg-[radial-gradient(circle,rgba(42,132,236,0.35),transparent_65%)]" />
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-10 place-items-center rounded-[12px] bg-white px-3 shadow-[0_6px_16px_-6px_rgba(0,0,0,0.5)]"><Logo /></span>
+          <span className="text-[13px] font-semibold text-white/80">{audience === 'pharmacy' ? 'Partner portal' : 'Patient portal'}</span>
         </div>
-        <ChangePasswordForm
-          email={email}
-          temporary
-          onChanged={onChanged}
-          secondary={(busy) => (
-            <Button type="button" variant="secondary" onClick={onSignOut} disabled={busy}>
-              <LogOut />
-              Sign out
-            </Button>
-          )}
-        />
-      </div>
+        <div className="relative my-auto max-w-md py-10">
+          <p className="text-caption font-semibold tracking-[0.14em] text-sky-300 uppercase">Welcome{first ? `, ${first}` : ''}</p>
+          <h2 className="mt-2 font-display text-title-xl">{audience === 'pharmacy' ? 'Your pharmacy is joining KDC+' : 'Welcome to KDC+'}</h2>
+          <p className="mt-3 text-body text-white/70">{audience === 'pharmacy' ? 'KDC+ has created your partner account. Three short steps and your store is ready for online orders.' : 'Your account is ready. One quick step to keep it secure.'}</p>
+          <ol className="mt-8 space-y-0">
+            {steps.map((s, i) => (
+              <li key={s.t} className="relative flex gap-4 pb-6 last:pb-0">
+                {i < steps.length - 1 ? <span aria-hidden className="absolute top-9 bottom-1 left-[17px] w-px bg-white/15" /> : null}
+                <span className={cn('grid size-9 shrink-0 place-items-center rounded-full text-body-sm font-bold', i === 0 ? 'bg-white text-brand-700 shadow-[0_0_0_6px_rgba(255,255,255,0.12)]' : 'bg-white/10 text-white/70 ring-1 ring-white/20')}>{i + 1}</span>
+                <div className="pt-1">
+                  <p className={cn('text-body-sm font-semibold', i === 0 ? 'text-white' : 'text-white/80')}>{s.t}{i === 0 ? <span className="ml-2 rounded-full bg-sky-400/20 px-2 py-0.5 text-micro font-semibold text-sky-200">Now</span> : null}</p>
+                  <p className="mt-0.5 text-caption text-white/55">{s.d}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <p className="flex items-center gap-2 text-caption text-white/50"><ShieldCheck className="size-4" />Your password is encrypted and never visible to KDC+ staff.</p>
+      </section>
+
+      <section className="flex flex-col items-center justify-center bg-ink-50/60 px-4 py-10 sm:px-8">
+        <div className="mb-6 flex items-center gap-2.5 lg:hidden">
+          <span className="grid h-10 place-items-center rounded-[12px] bg-white px-3 shadow-tile"><Logo /></span>
+          <span className="text-[13px] font-semibold text-ink-500">{audience === 'pharmacy' ? 'Partner portal' : 'Patient portal'}</span>
+        </div>
+        <div className="w-full max-w-[440px] overflow-hidden rounded-card bg-white shadow-lift ring-1 ring-ink-100/70" role="region" aria-labelledby="forced-password-title">
+          <div className="h-1 bg-[linear-gradient(90deg,var(--color-brand-600),#7c3aed,#0891b2)]" />
+          <div className="px-6 pt-6 pb-2">
+            <span className="grid size-11 place-items-center rounded-[14px] bg-brand-50 text-brand-700 ring-1 ring-brand-100"><KeyRound className="size-5" /></span>
+            <p className="mt-4 text-caption font-semibold text-brand-700">{audience === 'pharmacy' ? 'Step 1 of 3' : 'One last step'}</p>
+            <h1 id="forced-password-title" className="mt-0.5 font-display text-title-md text-ink-900">Choose your own password</h1>
+            <p className="mt-1 text-body-sm text-ink-500">You signed in with a temporary password from KDC+. Set a new one to continue.</p>
+            {email ? (
+              <p className="mt-3 inline-flex max-w-full items-center gap-2 rounded-full bg-ink-50 py-1 pr-3 pl-1 text-caption text-ink-600 ring-1 ring-ink-100">
+                <span className="grid size-5 place-items-center rounded-full bg-brand-600 text-[10px] font-bold text-white uppercase">{(first ?? email)[0]}</span>
+                <span className="truncate">{email}</span>
+              </p>
+            ) : null}
+          </div>
+          <ChangePasswordForm
+            email={email}
+            temporary
+            onChanged={onChanged}
+            secondary={(busy) => (
+              <Button type="button" variant="ghost" onClick={onSignOut} disabled={busy}>
+                <LogOut />
+                Sign out
+              </Button>
+            )}
+          />
+        </div>
+        <p className="mt-5 max-w-[440px] text-center text-caption text-ink-400">Didn’t get a temporary password, or it doesn’t work? Ask your KDC+ contact to reset it.</p>
+      </section>
     </main>
   )
 }

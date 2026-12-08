@@ -174,7 +174,7 @@ function PincodeEditor({ area, canEdit, onSaved }: { area: ServiceArea; canEdit:
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6
 
 /** The panel's Permissions-Policy may switch geolocation off; then the button isn't offered. */
-const geoAllowed = () => {
+export const geoAllowed = () => {
   if (typeof document === 'undefined' || typeof navigator === 'undefined' || !navigator.geolocation) return false
   const policy = (document as Document & { permissionsPolicy?: { allowsFeature(f: string): boolean }; featurePolicy?: { allowsFeature(f: string): boolean } }).permissionsPolicy ?? (document as Document & { featurePolicy?: { allowsFeature(f: string): boolean } }).featurePolicy
   return policy ? policy.allowsFeature('geolocation') : true

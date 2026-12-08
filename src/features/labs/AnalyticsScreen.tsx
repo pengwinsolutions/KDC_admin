@@ -12,6 +12,7 @@ import { useResource } from '@/hooks/useResource'
 import { downloadCsv } from '@/lib/csv'
 import { count, dayMonth, humanize, rupee } from '@/lib/format'
 import { allLabs, getAnalytics, type LabAnalytics } from '@/services/portal/labs'
+import { can } from '@/store/session.store'
 import { addDays, today, useUrlState } from './shared'
 
 const SERIES = [
@@ -124,7 +125,7 @@ export function AnalyticsScreen() {
                 {d.cancellations.byActor.length ? <p className="mt-2 text-caption text-ink-500">By: {d.cancellations.byActor.map((x) => `${humanize(x.actor)} ${x.count}`).join(' · ')}</p> : null}
               </Panel>
               <Panel title="Agents" className="xl:col-span-2" flush>
-                <SimpleTable rows={d.agents} rowKey={(a) => a.code} href={(a) => `/labs/agents/${encodeURIComponent(a.code)}`} emptyTitle="No agent jobs in this range" columns={[
+                <SimpleTable rows={d.agents} rowKey={(a) => a.code} href={can('agents.view') ? (a) => `/labs/agents/${encodeURIComponent(a.code)}` : undefined} emptyTitle="No agent jobs in this range" columns={[
                   { key: 'name', header: 'Agent', cell: (a) => a.name },
                   { key: 'jobs', header: 'Jobs', align: 'right', cell: (a) => count(a.jobs) },
                   { key: 'on', header: 'On time', align: 'right', cell: (a) => pct(a.onTimePct) },

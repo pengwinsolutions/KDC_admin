@@ -80,8 +80,9 @@ export function PatientOverviewScreen() {
   const liveCall = upcoming.data?.find((a) => callLive(a) && a.mode !== 'clinic') ?? null
   const [now] = useState(() => Date.now())
   const next = [...(upcoming.data ?? [])].filter((a) => Date.parse(a.endsAt) > now - 30 * 60_000).sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0] ?? null
-  // Bookings still ahead come first; one whose window passed says so rather than "Booking confirmed".
-  const nextLab = [...(labs.data ?? [])].sort((a, b) => Number(Boolean(a.missed)) - Number(Boolean(b.missed)) || (a.slot?.startsAt ?? '').localeCompare(b.slot?.startsAt ?? ''))[0] ?? null
+  // Collections still ahead come first (not a sample already at the lab); one whose window passed says so rather than "Booking confirmed".
+  const atLab = (b: { status: string }) => Number(['sample_collected', 'processing'].includes(b.status))
+  const nextLab = [...(labs.data ?? [])].sort((a, b) => atLab(a) - atLab(b) || Number(Boolean(a.missed)) - Number(Boolean(b.missed)) || (a.slot?.startsAt ?? '').localeCompare(b.slot?.startsAt ?? ''))[0] ?? null
   const nextOrder = orders.data?.[0] ?? null
   // As on Medicine orders: an order past its delivery window says so.
   const orderLate = nextOrder ? isDelayed(nextOrder, new Date(now)) : false
@@ -191,7 +192,7 @@ export function PatientOverviewScreen() {
             ) : null}
           </UpcomingCard>
 
-          <UpcomingCard title="Sample collection" all="/my/lab-tests" loading={labs.loading && !labs.data} error={labs.error} empty={{ text: 'No tests booked', cta: 'Book a lab test', href: '/my/lab-tests' }}>
+          <UpcomingCard title="Sample collection" all="/my/lab-tests/bookings" loading={labs.loading && !labs.data} error={labs.error} empty={{ text: 'No tests booked', cta: 'Book a lab test', href: '/my/lab-tests' }}>
             {nextLab ? (
               <>
                 <div className="flex items-start gap-3">
@@ -203,7 +204,7 @@ export function PatientOverviewScreen() {
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <p className="tnum flex items-center gap-1.5 text-body-sm font-semibold text-ink-700"><Clock className="size-4 text-ink-400" />{nextLab.slot ? `${dayMonth(nextLab.slot.startsAt)} · ${nextLab.slot.window}` : '—'}</p>
-                  {nextLab.missed ? <Badge tone="caution" dot>{nextLab.method === 'lab_visit' ? 'Visit window passed' : 'Collection window passed'}</Badge> : <Badge tone="vital" dot>{nextLab.stage}</Badge>}
+                  {nextLab.paymentRequired ? <Badge tone="caution" dot>Payment pending</Badge> : nextLab.missed ? <Badge tone="caution" dot>{nextLab.method === 'lab_visit' ? 'Visit window passed' : 'Collection window passed'}</Badge> : <Badge tone="vital" dot>{nextLab.stage}</Badge>}
                 </div>
                 <Button asChild variant="secondary" className="mt-4 w-full"><Link href={`/my/lab-tests/bookings/${encodeURIComponent(nextLab.code)}`}>Track booking</Link></Button>
               </>

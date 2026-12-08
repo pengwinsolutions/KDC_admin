@@ -120,8 +120,10 @@ function CapacityEditor({ lab, cap, onSaved }: { lab: string; cap: Capacity; onS
         at.push(k)
       }
     }
-    const bl = blackouts.filter((b) => b.date || b.reason.trim())
-    bl.forEach((b, i) => {
+    // Blank rows are left out; errors stay keyed by the row's place on screen.
+    const kept = blackouts.map((b, i) => ({ b, i })).filter(({ b }) => b.date || b.reason.trim())
+    const bl = kept.map(({ b }) => b)
+    kept.forEach(({ b, i }) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date)) e[`blackouts.${i}.date`] = 'Choose the date.'
       if (b.reason.trim().length < 2) e[`blackouts.${i}.reason`] = 'Say why the lab is closed.'
     })
@@ -137,9 +139,12 @@ function CapacityEditor({ lab, cap, onSaved }: { lab: string; cap: Capacity; onS
         // overrides.<i>.<field> → the grid cell it came from.
         setErrors(Object.fromEntries(Object.entries(err.fields).map(([k, v]) => {
           const m = /^overrides\.(\d+)/.exec(k)
-          return [m ? (at[Number(m[1])] ?? k) : k, v[0]]
+          const b = /^blackouts\.(\d+)(.*)$/.exec(k)
+          return [m ? (at[Number(m[1])] ?? k) : b ? `blackouts.${kept[Number(b[1])]?.i ?? b[1]}${b[2]}` : k, v[0]]
         })))
       }
+    } finally {
+      // Saving the same values reloads the same data, so the editor isn't remounted.
       setBusy(false)
     }
   }

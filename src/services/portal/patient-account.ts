@@ -330,6 +330,8 @@ export interface LabBookingView {
   method: 'home_collection' | 'lab_visit' | string
   /** Past its window without the collection starting (operations reschedule it). */
   missed?: boolean
+  /** An online booking held until it's paid. */
+  paymentRequired?: boolean
   lab: { name: string; locality?: string | null } | null
   slot: { date: string; window: string; startsAt: string } | null
   people: { name: string; tests: { name: string }[] }[]
@@ -337,7 +339,8 @@ export interface LabBookingView {
 }
 export async function listActiveLabBookings(): Promise<LabBookingView[]> {
   const r = await api.get<{ rows: LabBookingView[] }>('/patient/diagnostics/bookings', { scope: 'active', limit: 10 })
-  return (r?.rows ?? []).filter((b) => b.status !== 'pending_payment')
+  // A lapsed unpaid hold isn't a booking; one still held for payment is (the patient pays from its page).
+  return (r?.rows ?? []).filter((b) => b.status !== 'pending_payment' || b.paymentRequired)
 }
 
 /* ---------------------------------------------------------------- KDC+ Plus */

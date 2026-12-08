@@ -209,7 +209,7 @@ function MustChangePassword({ session, kind }: { session: Session; kind: PortalC
     else signOut()
     router.replace(LOGIN[kind])
   }
-  return <ForcedPasswordChange email={session.email} onChanged={changed} onSignOut={() => void leave()} />
+  return <ForcedPasswordChange email={session.email} name={session.name} audience={kind} onChanged={changed} onSignOut={() => void leave()} />
 }
 
 /**

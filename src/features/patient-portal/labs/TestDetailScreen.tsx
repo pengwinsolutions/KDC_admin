@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback } from 'react'
 import { AlertTriangle, Check, Clock, Droplets, FlaskConical, Home, SearchX, ShieldCheck, UtensilsCrossed } from 'lucide-react'
+import { toast } from 'sonner'
 import { ErrorState } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { useResource } from '@/hooks/useResource'
@@ -10,7 +11,7 @@ import { ApiError } from '@/lib/api/errors'
 import { num } from '@/services/portal/patient'
 import { getTest, labsNear, needsFasting, paramsText, reportTime, sampleText } from '@/services/portal/patient-labs'
 import { Badge, CardSkeleton, EmptyState, PageHeader, Section } from '../ui/premium'
-import { bookHref, useCartHydration, useLabCart } from './cart'
+import { bookHref, MAX_TESTS, useCartHydration, useLabCart } from './cart'
 import { useMemberRate, usePatientPlace } from './place'
 import { AddButton, CartBar, LabsTabs, offPct, PlusTag, Price } from './ui'
 
@@ -57,6 +58,8 @@ export function TestDetailScreen({ code }: { code: string }) {
   const covers = t.covers ?? []
   const audience = t.audience ?? []
   const bookNow = () => {
+    // A booking takes up to 10 tests: with a full one, say so rather than leave this test out.
+    if (cart.length >= MAX_TESTS && !cart.some((x) => x.code === t.code)) return void toast.error(`Up to ${MAX_TESTS} tests in one booking. Remove one to add this test.`)
     add(t)
     const codes = [...new Set([...cart.map((x) => x.code), t.code])]
     router.push(bookHref(codes))
@@ -155,12 +158,14 @@ export function TestDetailScreen({ code }: { code: string }) {
             <p className="mt-2 text-caption text-ink-500">
               {labs.loading
                 ? 'Checking partner labs…'
-                : offers.length
+                : labs.error
+                  ? 'We couldn’t check the partner labs. You can still book; the labs are listed on the next step.'
+                  : offers.length
                   ? `At ${offers.length} partner ${offers.length === 1 ? 'lab' : 'labs'}${labs.data?.local && place?.city ? ` in ${place.city}` : ''}. Prices vary by lab.`
                   : 'No partner lab offers this test yet.'}
             </p>
             <div className="mt-5 grid gap-2">
-              <Button size="lg" className="shadow-cta" onClick={bookNow} disabled={!labs.loading && !offers.length}>
+              <Button size="lg" className="shadow-cta" onClick={bookNow} disabled={!labs.loading && !labs.error && !offers.length}>
                 Book test
               </Button>
               <AddButton test={t} size="md" className="w-full" />

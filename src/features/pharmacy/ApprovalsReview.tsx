@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { BadgeCheck, CalendarClock, Eye, FileCheck2, FilePen, FileText, Landmark, Receipt, ShieldCheck, Store, UserRound, Utensils, XCircle, type LucideIcon } from 'lucide-react'
+import { PillBottle, BadgeCheck, CalendarClock, Eye, FileCheck2, FilePen, FileText, Landmark, Receipt, ShieldCheck, Store, UserRound, Utensils, XCircle, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { date, dateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -15,22 +15,24 @@ export interface QueueTile<K extends string> {
   hint: string
   count: number | null
   Icon: LucideIcon
-  tone: 'brand' | 'caution' | 'critical'
+  tone: 'brand' | 'caution' | 'critical' | 'vital'
 }
 
 const TONE = {
-  brand: { icon: 'bg-brand-50 text-brand-600', ring: 'ring-brand-500', count: 'text-brand-700' },
-  caution: { icon: 'bg-caution-50 text-caution-700', ring: 'ring-caution-500', count: 'text-caution-700' },
-  critical: { icon: 'bg-critical-50 text-critical-600', ring: 'ring-critical-500', count: 'text-critical-700' },
+  brand: { icon: 'bg-brand-50 text-brand-600 ring-brand-100', ring: 'ring-brand-500', count: 'text-brand-700', bar: 'bg-brand-500', on: 'from-brand-50/80' },
+  caution: { icon: 'bg-caution-50 text-caution-700 ring-caution-100', ring: 'ring-caution-500', count: 'text-caution-700', bar: 'bg-caution-500', on: 'from-caution-50/80' },
+  critical: { icon: 'bg-critical-50 text-critical-600 ring-critical-100', ring: 'ring-critical-500', count: 'text-critical-700', bar: 'bg-critical-500', on: 'from-critical-50/80' },
+  vital: { icon: 'bg-vital-50 text-vital-700 ring-vital-100', ring: 'ring-vital-600', count: 'text-vital-700', bar: 'bg-vital-600', on: 'from-vital-50/80' },
 } as const
 
 /** The approval queues as summary cards: what is waiting in each, and which one is open (a tab list). */
 export function QueueTiles<K extends string>({ tiles, value, onChange }: { tiles: QueueTile<K>[]; value: K; onChange: (k: K) => void }) {
   return (
-    <div role="tablist" aria-label="Approval queue" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div role="tablist" aria-label="Approval queue" className={cn('mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2', tiles.length >= 5 ? 'lg:grid-cols-3 2xl:grid-cols-5' : tiles.length === 4 ? 'xl:grid-cols-4' : 'lg:grid-cols-3')}>
       {tiles.map((t) => {
         const on = t.key === value
         const tone = TONE[t.tone]
+        const waiting = Boolean(t.count)
         return (
           <button
             key={t.key}
@@ -39,18 +41,24 @@ export function QueueTiles<K extends string>({ tiles, value, onChange }: { tiles
             aria-selected={on}
             onClick={() => onChange(t.key)}
             className={cn(
-              'group relative flex items-center gap-3.5 overflow-hidden rounded-card bg-white p-4 text-left shadow-tile transition-all',
-              on ? `ring-2 ${tone.ring} shadow-card` : 'ring-1 ring-ink-100 hover:-translate-y-0.5 hover:shadow-card',
+              'group relative flex flex-col gap-3 overflow-hidden rounded-card p-4 text-left shadow-tile transition-all',
+              on ? `bg-gradient-to-br ${tone.on} to-white ring-2 ${tone.ring} shadow-card` : 'bg-white ring-1 ring-ink-100 hover:-translate-y-0.5 hover:shadow-card',
             )}
           >
-            <span className={cn('flex size-11 shrink-0 items-center justify-center rounded-tile', tone.icon)}>
-              <t.Icon className="size-5" aria-hidden />
+            <span className="flex items-start justify-between gap-3">
+              <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-tile ring-1 ring-inset', tone.icon)}>
+                <t.Icon className="size-5" aria-hidden />
+              </span>
+              <span className="flex items-center gap-2">
+                {waiting ? <span className={cn('size-2 animate-pulse rounded-full', tone.bar)} aria-hidden /> : null}
+                <span className={cn('tnum font-display text-[30px] font-extrabold leading-none', waiting ? tone.count : 'text-ink-300')}>{t.count ?? '–'}</span>
+              </span>
             </span>
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0">
               <span className="block text-body-sm font-semibold text-ink-900">{t.label}</span>
               <span className="block truncate text-caption text-ink-500">{t.hint}</span>
             </span>
-            <span className={cn('tnum font-display text-[28px] font-extrabold leading-none', t.count ? tone.count : 'text-ink-300')}>{t.count ?? '–'}</span>
+            <span className={cn('absolute inset-x-0 bottom-0 h-1 transition-opacity', tone.bar, on ? 'opacity-100' : 'opacity-0')} aria-hidden />
           </button>
         )
       })}
@@ -156,4 +164,4 @@ export function DocumentReviewCard({ doc: d, approve, done }: { doc: PharmacyDoc
   )
 }
 
-export const QUEUE_ICONS = { changes: FilePen, documents: FileText, expiring: CalendarClock } as const
+export const QUEUE_ICONS = { pharmacies: Store, medicines: PillBottle, changes: FilePen, documents: FileText, expiring: CalendarClock } as const

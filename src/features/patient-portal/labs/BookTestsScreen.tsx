@@ -73,6 +73,28 @@ const writeHeld = (h: Held | null) => {
 }
 
 /**
+ * The booking request's Idempotency-Key for these choices, kept for this tab: a retry after a
+ * timeout (or a refresh mid-request) gets the first booking back instead of booking twice.
+ */
+const BOOK_KEY = 'kdc-portal-lab-book-key'
+function bookingKey(choice: string): string {
+  try {
+    const k = JSON.parse(sessionStorage.getItem(BOOK_KEY) ?? 'null') as { choice: string; key: string } | null
+    if (k?.choice === choice) return k.key
+  } catch {}
+  const key = newIdempotencyKey()
+  try {
+    sessionStorage.setItem(BOOK_KEY, JSON.stringify({ choice, key }))
+  } catch {}
+  return key
+}
+const forgetBookingKey = () => {
+  try {
+    sessionStorage.removeItem(BOOK_KEY)
+  } catch {}
+}
+
+/**
  * The flow's step and choices live in the URL (?step=&lab=&m=&addr=&date=&win=&who=&pay=), so a
  * refresh keeps them, each step is a history entry (browser Back goes to the previous step), and
  * the "add an address / family member" links can bring the patient back here (?next=).
@@ -326,6 +348,7 @@ export function BookTestsScreen() {
   /** Lets go of an unpaid hold (it takes a place in the window until it lapses). */
   const release = async (h: Held | null) => {
     writeHeld(null)
+    forgetBookingKey()
     if (h) await cancelLabBooking(h.code).catch(() => undefined)
   }
 
@@ -345,11 +368,18 @@ export function BookTestsScreen() {
       if (booking && !booking.paymentRequired) {
         // Lapsed or already settled: start again.
         writeHeld(null)
+        if (booking.status !== 'scheduled') forgetBookingKey()
         held = null
         booking = booking.status === 'scheduled' ? booking : null
       }
       if (!booking) {
-        booking = await bookLabTests({ testCodes: codes, labCode: lab.code, method, date, window: win.time, ...(home && address ? { addressId: address.id } : {}), memberIds, paymentType: pay })
+        const body = { testCodes: codes, labCode: lab.code, method, date, window: win.time, ...(home && address ? { addressId: address.id } : {}), memberIds, paymentType: pay }
+        booking = await bookLabTests(body, bookingKey(choiceKey))
+        // The key's earlier booking was let go (a released or lapsed hold): book afresh.
+        if (booking.status === 'cancelled' || (booking.status === 'pending_payment' && !booking.paymentRequired)) {
+          forgetBookingKey()
+          booking = await bookLabTests(body, bookingKey(choiceKey))
+        }
         if (pay === 'online' && booking.paymentRequired) {
           held = { key: choiceKey, code: booking.code, idempotencyKey: newIdempotencyKey() }
           writeHeld(held)
@@ -387,6 +417,7 @@ export function BookTestsScreen() {
       }
       useLabCart.getState().clear()
       clearDraft()
+      forgetBookingKey()
       router.push(`/my/lab-tests/bookings/${encodeURIComponent(booking.code)}?booked=1`)
     } catch (e) {
       const text = errorText(e)
@@ -576,7 +607,7 @@ export function BookTestsScreen() {
                 </div>
               ) : null}
               {localLabs.length ? (
-                <div className="grid gap-3 md:grid-cols-2" role="radiogroup" aria-label="Lab">
+                <div className="grid gap-3 md:grid-cols-2" role="group" aria-label="Lab">
                   {localLabs.map(labTile)}
                 </div>
               ) : null}
@@ -592,7 +623,7 @@ export function BookTestsScreen() {
                     </button>
                   ) : null}
                   {otherOpen ? (
-                    <div className={cn('grid gap-3 md:grid-cols-2', localLabs.length && 'mt-3')} role="radiogroup" aria-label="Labs in other cities">
+                    <div className={cn('grid gap-3 md:grid-cols-2', localLabs.length && 'mt-3')} role="group" aria-label="Labs in other cities">
                       {otherLabs.map(labTile)}
                     </div>
                   ) : null}

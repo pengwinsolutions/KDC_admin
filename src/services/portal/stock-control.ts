@@ -429,6 +429,10 @@ export interface RecallSummary {
   severity: RecallSeverity
   severityLabel: string
   reference: string | null
+  /** `pharmacy`: a store recalled its own stock; `kdc`: KDC+ recalled it everywhere. */
+  issuer: 'pharmacy' | 'kdc'
+  /** This store issued it (it can close it). */
+  issuedHere: boolean
   acknowledged: boolean
   acknowledgedAt: string | null
   progress: RecallProgress
@@ -486,6 +490,8 @@ const toRecallSummary = (r: Raw): RecallSummary => {
     severity: (str(r.severity) || 'class_ii') as RecallSeverity,
     severityLabel: str(r.severityLabel),
     reference: strOrNull(r.reference),
+    issuer: str(r.issuer) === 'pharmacy' ? 'pharmacy' : 'kdc',
+    issuedHere: Boolean(r.issuedHere),
     acknowledged: Boolean(r.acknowledged),
     acknowledgedAt: strOrNull(r.acknowledgedAt),
     progress: toProgress(r.progress),
@@ -515,6 +521,32 @@ async function getRecallAt(b: StoreApiBase, code: string): Promise<Recall> {
 
 async function acknowledgeRecallAt(b: StoreApiBase, code: string, note?: string): Promise<Recall> {
   return toRecall(await api.post<Raw>(`${b}/recalls/${enc(code)}/acknowledge`, note?.trim() ? { note: note.trim().slice(0, 255) } : {}))
+}
+
+export interface RecallInput {
+  medicineCode: string
+  batchNumbers: string[]
+  reason: string
+  severity: RecallSeverity
+  reference?: string
+}
+export interface RecallIssued {
+  pharmacies: number
+  batches: number
+  packs: number
+  orders: number
+}
+
+/** POST {base}/recalls: the store recalls batches of its own stock (inventory.approve; the KDC+ Store: pharmacy.approve). */
+async function issueRecallAt(b: StoreApiBase, input: RecallInput): Promise<Recall & { issued: RecallIssued }> {
+  const r = await api.post<Raw>(`${b}/recalls`, { ...input, reference: input.reference?.trim() || undefined })
+  const i = obj(r.issued)
+  return { ...toRecall(r), issued: { pharmacies: num(i.pharmacies), batches: num(i.batches), packs: num(i.packs), orders: num(i.orders) } }
+}
+
+/** POST {base}/recalls/:code/close: only a recall this store issued; the batches stay recalled. */
+async function closeRecallAt(b: StoreApiBase, code: string, note?: string): Promise<Recall> {
+  return toRecall(await api.post<Raw>(`${b}/recalls/${enc(code)}/close`, note?.trim() ? { note: note.trim().slice(0, 255) } : {}))
 }
 
 /** Draft supplier returns (reason recall, linked to the recall) for this store's recalled batches. */
@@ -567,6 +599,8 @@ export function stockControlApi(b: StoreApiBase) {
     listRecalls: (params: ListParams) => listRecallsAt(b, params),
     getRecall: (code: string) => getRecallAt(b, code),
     acknowledgeRecall: (code: string, note?: string) => acknowledgeRecallAt(b, code, note),
+    issueRecall: (input: RecallInput) => issueRecallAt(b, input),
+    closeRecall: (code: string, note?: string) => closeRecallAt(b, code, note),
     returnRecalled: (code: string, supplierCode?: string) => returnRecalledAt(b, code, supplierCode),
     purchaseOrdersCsv: (query: ReportQuery) => purchaseOrdersCsvAt(b, query),
     supplierReturnsCsv: (query: ReportQuery) => supplierReturnsCsvAt(b, query),

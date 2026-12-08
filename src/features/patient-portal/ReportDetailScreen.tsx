@@ -27,6 +27,7 @@ const FLAG: Record<string, { label: string; tone: Tone; text: string }> = {
   borderline: { label: 'Borderline', tone: 'caution', text: 'text-caution-700' },
   high: { label: 'High', tone: 'critical', text: 'text-critical-600' },
   low: { label: 'Low', tone: 'critical', text: 'text-critical-600' },
+  critical: { label: 'Critical', tone: 'critical', text: 'text-critical-700' },
 }
 
 export function PatientReportDetailScreen({ code }: { code: string }) {
@@ -56,7 +57,8 @@ export function PatientReportDetailScreen({ code }: { code: string }) {
     )
 
   const ready = r.status === 'ready'
-  const bookingCode = (r as typeof r & { bookingCode?: string | null }).bookingCode ?? null
+  const extra = r as typeof r & { bookingCode?: string | null; version?: number; amendedAt?: string | null }
+  const bookingCode = extra.bookingCode ?? null
   const files = [...(r.files ?? [])].sort((a, b) => Number(b.primary) - Number(a.primary))
   const results = r.results ?? []
   const flagged = results.filter((x) => x.flag !== 'normal').length
@@ -200,6 +202,7 @@ export function PatientReportDetailScreen({ code }: { code: string }) {
                   ['Report ID', r.code],
                   ['Sample collected', dateTime(r.collectedAt)],
                   ['Reported', dateTime(r.reportedAt)],
+                  ...(extra.version && extra.version > 1 ? [['Amended', `${extra.amendedAt ? dateTime(extra.amendedAt) : 'By the lab'} (v${extra.version})`]] : []),
                   ['Lab', [r.lab, r.branch].filter(Boolean).join(', ') || '—'],
                   ['NABL', r.nabl ?? '—'],
                 ].map(([k, v]) => (

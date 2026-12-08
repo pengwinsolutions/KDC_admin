@@ -22,7 +22,7 @@ export function MedicinePicker({ value, onPick, onClear, label, invalid, describ
   describedBy?: string
   disabled?: boolean
 }) {
-  const { inv } = useStoreScope()
+  const { inv, kind } = useStoreScope()
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const [q, setQ] = useState('')
@@ -140,7 +140,7 @@ export function MedicinePicker({ value, onPick, onClear, label, invalid, describ
             <ul id={listId} role="listbox" aria-label="Matching medicines" style={{ left: rect.left, top: rect.top, width: rect.width }} className="scrollbar-thin fixed z-[80] max-h-72 overflow-y-auto rounded-chip bg-white p-1 shadow-lift ring-1 ring-ink-100">
               {!current ? <li className="px-3 py-2 text-caption text-ink-400">Searching…</li> : null}
               {current?.error ? <li className="px-3 py-2 text-caption text-critical-700">{current.error}</li> : null}
-              {current && !current.error && !rows.length ? <li className="px-3 py-2 text-caption text-ink-400">No active medicine matches “{term}”.</li> : null}
+              {current && !current.error && !rows.length ? <li className="px-3 py-2 text-caption text-ink-400">No active medicine matches “{term}”.{kind === 'portal' ? <> Not in the KDC+ catalogue? <a href="/pharmacy-portal/medicine-requests" className="font-medium text-brand-700 hover:underline">Request it</a>.</> : null}</li> : null}
               {rows.map((m, i) => (
                 <li
                   key={m.code}

@@ -48,5 +48,5 @@ async function loadNavCounts(): Promise<NavCounts> {
   ])
   const ph = can('pharmacy.view') ? await getReviewCounts().catch(() => null) : null
   const labs = q ? q.unassigned + q.overdueReports + q.codeLocked : 0
-  return { verification: b.verification ?? 0, approvals: b.approvals ?? 0, support: b.support ?? 0, notifications: b.notifications ?? 0, labs, pharmacy: ph ? ph.changes + ph.documents : 0 }
+  return { verification: b.verification ?? 0, approvals: b.approvals ?? 0, support: b.support ?? 0, notifications: b.notifications ?? 0, labs, pharmacy: ph ? ph.pharmacies + ph.medicines + ph.changes + ph.documents : 0 }
 }

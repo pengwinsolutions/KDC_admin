@@ -67,13 +67,13 @@ function Body({ booking, mode, people, onClose, onDone }: { booking: BookingDeta
       {mode === 'amend' && (report.loading || !report.data) ? (
         report.error ? <DialogBody><p className="text-caption text-critical-700">{report.error}</p></DialogBody> : <DialogBody><Skeleton className="h-40 w-full" /></DialogBody>
       ) : (
-        <Editor key={`${person.id}:${report.data?.version ?? 0}`} booking={booking} mode={mode} person={person} report={report.data} signatories={(signatories.data ?? []).filter((s) => s.active || s.id === report.data?.signatory?.id)} signatoriesLoading={signatories.loading} onClose={onClose} onDone={onDone} />
+        <Editor key={`${person.id}:${report.data?.version ?? 0}`} booking={booking} mode={mode} person={person} report={report.data} signatories={(signatories.data ?? []).filter((s) => s.active || s.id === report.data?.signatory?.id)} signatoriesLoading={signatories.loading} signatoriesError={signatories.error} onClose={onClose} onDone={onDone} />
       )}
     </DialogContent>
   )
 }
 
-function Editor({ booking, mode, person, report, signatories, signatoriesLoading, onClose, onDone }: { booking: BookingDetail; mode: Mode; person: BookingPerson; report: LabReport | null; signatories: { id: number; name: string; qualification: string; regNo: string; active: boolean }[]; signatoriesLoading: boolean; onClose: () => void; onDone: () => void }) {
+function Editor({ booking, mode, person, report, signatories, signatoriesLoading, signatoriesError, onClose, onDone }: { booking: BookingDetail; mode: Mode; person: BookingPerson; report: LabReport | null; signatories: { id: number; name: string; qualification: string; regNo: string; active: boolean }[]; signatoriesLoading: boolean; signatoriesError: string | null; onClose: () => void; onDone: () => void }) {
   const [files, setFiles] = useState<FileItem[]>([])
   const [uploading, setUploading] = useState(0)
   const [picked, setSignatoryId] = useState(report?.signatory?.id ? String(report.signatory.id) : '')
@@ -193,8 +193,8 @@ function Editor({ booking, mode, person, report, signatories, signatoriesLoading
           <section className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <Label htmlFor="rp-sig">Signatory<span className="text-critical-600"> *</span></Label>
-              <Select id="rp-sig" value={signatoryId} onValueChange={setSignatoryId} options={signatories.map((s) => ({ value: String(s.id), label: `${s.name}, ${s.qualification} (${s.regNo})${s.active ? '' : ' — inactive'}` }))} placeholder={signatoriesLoading ? 'Loading…' : signatories.length ? 'Choose the pathologist' : 'No active signatories'} invalid={Boolean(err('signatoryId'))} ariaLabel="Signatory" />
-              <FieldMsg error={err('signatoryId')} hint={!signatoriesLoading && !signatories.length ? 'Add one under the lab’s Signatories tab.' : undefined} />
+              <Select id="rp-sig" value={signatoryId} onValueChange={setSignatoryId} options={signatories.map((s) => ({ value: String(s.id), label: `${s.name}, ${s.qualification} (${s.regNo})${s.active ? '' : ' — inactive'}` }))} placeholder={signatoriesLoading ? 'Loading…' : signatories.length ? 'Choose the pathologist' : signatoriesError ? 'Couldn’t load signatories' : 'No active signatories'} invalid={Boolean(err('signatoryId'))} ariaLabel="Signatory" />
+              <FieldMsg error={err('signatoryId') ?? (!signatoriesLoading ? (signatoriesError ?? undefined) : undefined)} hint={!signatoriesLoading && !signatories.length ? 'Add one under the lab’s Signatories tab.' : undefined} />
             </div>
             {mode === 'publish' ? (
               <div>

@@ -277,7 +277,8 @@ export interface BookLabTests {
   paymentType: 'online' | 'cash'
 }
 
-export const bookLabTests = (body: BookLabTests) => api.post<LabBooking>('/patient/diagnostics/bookings', body)
+/** With an `idempotencyKey`, sending the same booking again (a retry after a timeout) returns the first booking instead of holding a second slot. */
+export const bookLabTests = (body: BookLabTests, idempotencyKey?: string) => api.post<LabBooking>('/patient/diagnostics/bookings', body, idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined)
 
 export type BookingScope = 'all' | 'active' | 'completed'
 export async function listLabBookings(scope: BookingScope = 'all'): Promise<LabBooking[]> {

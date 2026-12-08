@@ -1,15 +1,15 @@
 'use client'
-import { useCallback, useState } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { Maximize2, Pencil } from 'lucide-react'
+import { Boxes, ExternalLink, MapPin, Maximize2, Pencil, ShieldCheck, Store, UsersRound, type LucideIcon } from 'lucide-react'
 import { DataTable } from '@/components/data/data-table'
-import { KV, SectionTitle, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { SheetContent } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useResource } from '@/hooks/useResource'
 import { LIVE } from '@/lib/api/config'
 import { date } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { createPharmacyLogin, invitePharmacyStaff, listPartnerInventory, listPartnerMovements, listPharmacyStaff, resendPharmacyInvite, resetPharmacyLogin, revokePharmacyInvite, setPharmacyStaffAccess, setPharmacyStaffBlocked, signOutPharmacyStaff, updatePharmacyStaffProfile, type PartnerPharmacy } from '@/services/pharmacy.service'
 import { getCompliance, getStoreProfile } from '@/services/pharmacy-partner.service'
 import { can } from '@/store/session.store'
@@ -21,6 +21,7 @@ import { ComplianceTab } from './partner/ComplianceTab'
 import { ActivityTab, AvailabilityTab, RegistersTab } from './partner/RecordTabs'
 import { SettingsTab, mapsUrl } from './partner/SettingsTab'
 import { StoreStatusPill } from './partner/shared'
+import { OnboardingReview, PartnerStatusBadge, isOnboardingStatus } from './partner/OnboardingReview'
 
 export const partnerHref = (code: string) => `/pharmacy/partners/${encodeURIComponent(code)}`
 
@@ -32,8 +33,9 @@ const TAB_LABEL: Record<PartnerTab, string> = { details: 'Details', settings: 'S
 export function PartnerStatus({ partner, tick = 0 }: { partner: Pharmacy; tick?: number }) {
   const fetcher = useCallback(() => getStoreProfile(partner.id), [partner.id])
   const res = useResource(fetcher, `${partner.id}:${partner.status}:${tick}`, { keepOnError: true })
-  if (!LIVE || !res.data) return <StatusBadge status={partner.status} />
-  return <span className="flex flex-wrap items-center gap-1.5"><StatusBadge status={partner.status} /><StoreStatusPill status={res.data.storeStatus} active={partner.status === 'active'} /></span>
+  // Onboarding / in review: not trading yet, so no Open / Closed pill.
+  if (!LIVE || !res.data || isOnboardingStatus(partner.status)) return <PartnerStatusBadge status={partner.status} />
+  return <span className="flex flex-wrap items-center gap-1.5"><PartnerStatusBadge status={partner.status} /><StoreStatusPill status={res.data.storeStatus} active={partner.status === 'active'} /></span>
 }
 
 /**
@@ -59,6 +61,14 @@ export function PartnerTabs({ partner: initial, tab, onTab, onPartnerChange, onS
   const alert = Boolean(compliance.data?.complianceHold)
   const p = partner
   return (
+    <>
+    <OnboardingReview
+      partner={p}
+      compliance={compliance.data ?? null}
+      onChanged={(x) => { changed(x); setTick((n) => n + 1); onStatusChange?.() }}
+      onOpenDocuments={() => setTab('compliance')}
+      onDocumentsChanged={() => { setTick((n) => n + 1); onStatusChange?.() }}
+    />
     <Tabs value={current} onValueChange={setTab}>
       <TabsList>
         {PARTNER_TABS.map((t) => (
@@ -84,6 +94,7 @@ export function PartnerTabs({ partner: initial, tab, onTab, onPartnerChange, onS
       <TabsContent value="finance">{LIVE ? <FinanceProfileTab code={p.id} name={p.name} commissionPct={p.commissionPct} /> : <NeedsServer what="Settlements" />}</TabsContent>
       <TabsContent value="activity">{LIVE ? <ActivityTab code={p.id} /> : <NeedsServer what="The activity log" />}</TabsContent>
     </Tabs>
+    </>
   )
 }
 
@@ -105,34 +116,72 @@ function DetailsTab({ partner: p }: { partner: PartnerPharmacy }) {
   }
   return (
     <>
-      <KV
-        items={[
-          ['Partner ID', p.id],
-          ['Legal name', p.legalName || '—'],
-          ['Address', [p.addressLine, p.locality, p.city, p.pincode].filter(Boolean).join(', ') || '—'],
-          ['State', p.state || '—'],
-          ['Drug licence', `${p.licence}${p.dlValidUntil ? ` · valid until ${date(p.dlValidUntil)}` : ''}`],
-          ['GSTIN', p.gstin],
-          ['Pharmacist', [p.pharmacistName, p.pharmacistRegNo ? `Reg. ${p.pharmacistRegNo}` : null].filter(Boolean).join(' · ') || '—'],
-          ['Rx verification', p.requirePharmacistReg ? 'Registered pharmacist required' : 'Anyone with the permission'],
-          ['Phone', p.phone],
-          ['Email', p.email || '—'],
-          ['Map position', p.lat !== null && p.lat !== undefined && p.lng !== null && p.lng !== undefined ? <a key="m" href={mapsUrl(p.lat, p.lng)} target="_blank" rel="noopener noreferrer" className="text-brand-700 hover:underline">{p.lat.toFixed(5)}, {p.lng.toFixed(5)}</a> : '—'],
-          ['Coverage', `${p.coverageKm} km`],
-          ['Commission', p.commissionDefault ? 'Platform default' : `${p.commissionPct}%`],
-          ['Invoice prefix', p.invoicePrefix || '—'],
-          ['Stock rules', `Near expiry ${p.nearExpiryDays ?? 90} d · min. shelf life ${p.minShelfLifeDays ?? 30} d · reorder at ${p.defaultReorderLevel ?? 10}`],
-        ]}
-      />
-      <SectionTitle className="mt-6 mb-1">Partner portal accounts</SectionTitle>
-      <p className="mb-2 text-caption text-ink-400">
-        People who sign in to this store’s KDC+ Partner portal. Each invitation is a single-use link that expires after 72 hours.
-        {canManage && staff.data && !hasOwner ? <span className="font-medium text-caution-700"> No owner yet: invite the owner first.</span> : null}
-      </p>
-      <div className="-mx-5 [&>div:first-child]:px-5">
-        <StaffManager pharmacyName={p.name} rows={staff.data} loading={staff.loading} error={staff.error} reload={staff.reload} actions={staffActions} withRole manageable={() => true} canManage={canManage} inviteLabel={hasOwner ? 'Invite' : 'Invite owner'} />
+      <div className="@container">
+        <div className="grid grid-cols-1 gap-4 @3xl:grid-cols-2">
+          <InfoCard Icon={ShieldCheck} title="Business & licensing" rows={[
+            ['Legal name', p.legalName || null],
+            ['Drug licence', p.licence || null],
+            ['Licence valid until', p.dlValidUntil ? date(p.dlValidUntil) : null],
+            ['GSTIN', p.gstin || null],
+            ['Pharmacist', [p.pharmacistName, p.pharmacistRegNo ? `Reg. ${p.pharmacistRegNo}` : null].filter(Boolean).join(' · ') || null],
+            ['Rx verification', p.requirePharmacistReg ? 'Registered pharmacist required' : 'Anyone with the permission'],
+          ]} />
+          <InfoCard Icon={MapPin} title="Contact & location" rows={[
+            ['Phone', p.phone ? `+91 ${p.phone}` : null],
+            ['Email', p.email || null],
+            ['Address', [p.addressLine, p.locality, p.city, p.pincode].filter(Boolean).join(', ') || null],
+            ['State', p.state || null],
+            ['Map position', p.lat !== null && p.lat !== undefined && p.lng !== null && p.lng !== undefined ? <a key="m" href={mapsUrl(p.lat, p.lng)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand-700 hover:underline">{p.lat.toFixed(5)}, {p.lng.toFixed(5)}<ExternalLink className="size-3" aria-hidden /></a> : null],
+          ]} />
+          <InfoCard Icon={Store} title="Commercial" rows={[
+            ['Partner ID', p.id],
+            ['Delivery radius', p.coverageKm ? `${p.coverageKm} km` : null],
+            ['Commission', p.commissionDefault ? 'Platform default' : `${p.commissionPct}%`],
+            ['Invoice prefix', p.invoicePrefix || null],
+          ]} />
+          <InfoCard Icon={Boxes} title="Stock rules" rows={[
+            ['Near expiry', `${p.nearExpiryDays ?? 90} days`],
+            ['Min. shelf life', `${p.minShelfLifeDays ?? 30} days`],
+            ['Reorder at', `${p.defaultReorderLevel ?? 10} units`],
+          ]} />
+        </div>
+      </div>
+      <div className="mt-6 overflow-hidden rounded-card ring-1 ring-ink-100">
+        <div className="flex items-start gap-3 border-b border-ink-100 bg-ink-50/60 px-4 py-3">
+          <span className="grid size-8 shrink-0 place-items-center rounded-tile bg-white text-brand-600 ring-1 ring-ink-100"><UsersRound className="size-4" aria-hidden /></span>
+          <div className="min-w-0">
+            <h3 className="text-body-sm font-semibold text-ink-900">Partner portal accounts</h3>
+            <p className="text-caption text-ink-500">
+              People who sign in to this store’s KDC+ Partner portal. Each invitation is a single-use link that expires after 72 hours.
+              {canManage && staff.data && !hasOwner ? <span className="font-medium text-caution-700"> No owner yet: invite the owner first.</span> : null}
+            </p>
+          </div>
+        </div>
+        <div className="pt-3 [&>div:first-child]:px-4">
+          <StaffManager pharmacyName={p.name} rows={staff.data} loading={staff.loading} error={staff.error} reload={staff.reload} actions={staffActions} withRole manageable={() => true} canManage={canManage} inviteLabel={hasOwner ? 'Invite' : 'Invite owner'} />
+        </div>
       </div>
     </>
+  )
+}
+
+/** A titled group of label / value rows; empty values read "Not entered". */
+function InfoCard({ Icon, title, rows }: { Icon: LucideIcon; title: string; rows: [string, ReactNode][] }) {
+  return (
+    <section className="overflow-hidden rounded-card bg-white ring-1 ring-ink-100">
+      <h3 className="flex items-center gap-2 border-b border-ink-100 bg-ink-50/60 px-4 py-2.5 text-body-sm font-semibold text-ink-900">
+        <Icon className="size-4 text-brand-600" aria-hidden />
+        {title}
+      </h3>
+      <dl className="divide-y divide-ink-50">
+        {rows.map(([k, v]) => (
+          <div key={k} className="grid grid-cols-[minmax(0,140px)_minmax(0,1fr)] gap-3 px-4 py-2.5">
+            <dt className="text-caption text-ink-500">{k}</dt>
+            <dd className={cn('tnum min-w-0 break-words text-body-sm', v === null || v === '' ? 'italic text-ink-300' : 'font-medium text-ink-900')}>{v === null || v === '' ? 'Not entered' : v}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   )
 }
 
@@ -159,11 +208,12 @@ function PartnerMovements({ partner: p }: { partner: Pharmacy }) {
 /** A partner pharmacy in a side sheet (from the partner list); "Full page" opens the same tabs wider. */
 export function PartnerSheet({ partner, onEdit, onChanged, initialTab, isNew }: { partner: PartnerPharmacy; onEdit: () => void; onChanged?: () => void; initialTab?: PartnerTab; isNew?: boolean }) {
   const [tick, setTick] = useState(0)
-  const p = partner
+  // The latest copy after an action in the tabs (approval changes the status in the header).
+  const [p, setP] = useState<PartnerPharmacy>(partner)
   return (
     <SheetContent
       title={p.name}
-      description={`${p.locality}, ${p.city}`}
+      description={[p.locality, p.city].filter(Boolean).join(', ') || (isOnboardingStatus(p.status) ? 'Details to come from the pharmacy' : p.id)}
       badge={<PartnerStatus partner={p} tick={tick} />}
       className="sm:max-w-[820px]"
       footer={
@@ -173,7 +223,7 @@ export function PartnerSheet({ partner, onEdit, onChanged, initialTab, isNew }: 
         </>
       }
     >
-      <PartnerTabs partner={p} initialTab={initialTab} isNew={isNew} onPartnerChange={() => { setTick((n) => n + 1); onChanged?.() }} onStatusChange={() => setTick((n) => n + 1)} />
+      <PartnerTabs partner={partner} initialTab={initialTab} isNew={isNew} onPartnerChange={(x) => { setP(x); setTick((n) => n + 1); onChanged?.() }} onStatusChange={() => setTick((n) => n + 1)} />
     </SheetContent>
   )
 }

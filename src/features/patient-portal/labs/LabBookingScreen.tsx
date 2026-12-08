@@ -540,6 +540,9 @@ function CancelDialog({ open, onOpenChange, b, onDone }: { open: boolean; onOpen
       toast.success('Booking cancelled', { description: back > 0 ? `${rupees(back)} refund is on its way` : undefined })
     } catch (e) {
       toast.error(errorText(e) || 'We could not cancel this booking. Please try again.')
+      // The booking may have moved on (technician set off, already cancelled): show where it is now.
+      void getLabBooking(b.code).then(onDone).catch(() => undefined)
+      onOpenChange(false)
     } finally {
       setBusy(false)
     }
@@ -583,6 +586,8 @@ function RescheduleDialog({ open, onOpenChange, b, onDone }: { open: boolean; on
     } catch (e) {
       toast.error(errorText(e))
       res.reload()
+      // No longer reschedulable (technician set off, limit reached): show the booking as it is now.
+      void getLabBooking(b.code).then(onDone).catch(() => undefined)
     } finally {
       busyRef.current = false
       setBusy(false)

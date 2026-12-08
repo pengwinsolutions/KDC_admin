@@ -5,7 +5,7 @@ import { RecallsScreen, type RecallTab } from '@/features/pharmacy-portal/recall
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)
 const TABS: RecallTab[] = ['pending', 'active', 'closed', 'all']
 
-/** Recalls that reached the KDC+ Store (its inbox: acknowledge, return to supplier). KDC+'s own list of every recall is /pharmacy/recalls. */
+/** Recalls that reached the KDC+ Store (its inbox: acknowledge, return to supplier). */
 export function ClientPage() {
   const sp = useSearchRecord()
   const tab = one(sp.tab) as RecallTab | undefined

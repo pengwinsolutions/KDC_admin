@@ -91,7 +91,7 @@ export function LabTestsScreen() {
     ...(LIVE ? [] : [{ label: 'Delete', icon: Trash2, destructive: true, onSelect: () => confirmAction({ title: `Delete ${t.short}?`, confirmLabel: 'Delete', destructive: true, onConfirm: async () => { await act(() => deleteLabTest(t.id), 'Test deleted'); reload() } }) }]),
   ]
 
-  const table = <DataTable fetcher={listLabTests} columns={columns} rowKey={(t) => t.id} filters={filters()} searchPlaceholder="Search test or category" actions={edit ? actions : undefined} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-lab-tests" emptyTitle="No tests" />
+  const table = <DataTable fetcher={listLabTests} columns={columns} rowKey={(t) => t.id} filters={filters()} searchPlaceholder={LIVE ? 'Search test name or code' : 'Search test or category'} actions={edit ? actions : undefined} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-lab-tests" emptyTitle="No tests" />
   return (
     <>
       <PageHeader title="Lab tests" description="The diagnostics catalogue shown in the patient app." actions={edit ? <Button onClick={() => void form()}><Plus />Add test</Button> : undefined} />

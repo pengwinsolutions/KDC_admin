@@ -17,6 +17,7 @@ const PIN = /^[1-9]\d{5}$/
  * booking's exact PIN code; none listed means the whole city.
  */
 export function ServiceAreaPicker({
+  id = 'service-areas',
   city,
   value,
   onChange,
@@ -24,6 +25,8 @@ export function ServiceAreaPicker({
   disabled,
   error,
 }: {
+  /** The search box's id (the label points at it; a form focuses it on an error). */
+  id?: string
   city: string
   value: string[]
   onChange: (pins: string[]) => void
@@ -72,7 +75,7 @@ export function ServiceAreaPicker({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <Label>Service areas</Label>
+        <Label htmlFor={id}>Service areas</Label>
         <span className="text-caption text-ink-400">
           {value.length ? `${value.length} PIN code${value.length === 1 ? '' : 's'} · jobs here come to this agent first` : `Whole of ${city || 'their city'}`}
         </span>
@@ -104,7 +107,7 @@ export function ServiceAreaPicker({
           No areas set: this agent can be given home collections anywhere in {city || 'their city'}. Add areas so jobs there come to them first.
         </p>
       )}
-      {error ? <p className="text-caption text-critical-700">{error}</p> : null}
+      {error ? <p id={`${id}-err`} className="text-caption text-critical-700">{error}</p> : null}
 
       {!disabled && (
         <>
@@ -127,11 +130,14 @@ export function ServiceAreaPicker({
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-400" aria-hidden />
             <Input
+              id={id}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder={`Search an area or PIN code in ${city || 'the city'}`}
               className="pl-9"
               aria-label="Search service areas"
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? `${id}-err` : undefined}
               disabled={!city}
             />
           </div>

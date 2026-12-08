@@ -1,5 +1,8 @@
 export type ActiveStatus = 'active' | 'inactive'
 
+/** A partner pharmacy's lifecycle: KDC+ creates the login (onboarding), the pharmacy fills in its details and submits (in_review), KDC+ approves (active). */
+export type PharmacyStatus = 'onboarding' | 'in_review' | ActiveStatus
+
 export interface Pharmacy {
   id: string
   name: string
@@ -11,7 +14,11 @@ export interface Pharmacy {
   rating: number
   coverageKm: number
   commissionPct: number
-  status: ActiveStatus
+  status: PharmacyStatus
+  /** Self-service onboarding: when the pharmacy submitted its details, KDC+'s last note (changes requested or approval), when KDC+ approved it. */
+  onboardingSubmittedAt?: string | null
+  onboardingNote?: string | null
+  approvedAt?: string | null
   /** Seller-of-record details (Pharmacy Phase 1). The drug licence number is `licence`. */
   legalName?: string
   addressLine?: string

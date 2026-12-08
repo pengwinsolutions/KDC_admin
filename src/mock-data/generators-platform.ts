@@ -55,7 +55,7 @@ export function generateNotifications(): AdminNotification[] {
     { category: 'Payments', title: 'Payment gateway latency', body: 'UPI success rate dipped below 94% in the last hour.', href: '/finance/transactions' },
     { category: 'Support', title: 'Urgent ticket opened', body: 'An urgent support ticket is waiting to be assigned.', href: '/support' },
     { category: 'Pharmacy', title: 'Prescription awaiting verification', body: 'A pharmacy order is on hold until the prescription is verified.', href: '/pharmacy' },
-    { category: 'Pharmacy', title: 'Medicine out of stock', body: 'Montek LC Tablet is out of stock across partner stores.', href: '/pharmacy/medicines' },
+    { category: 'Pharmacy', title: 'Medicine out of stock', body: 'Montek LC Tablet is out of stock across partner stores.', href: '/pharmacy/store/inventory' },
     { category: 'Diagnostics', title: 'NABL certificate expiring', body: 'A partner lab’s NABL accreditation expires within 30 days.', href: '/labs' },
     { category: 'System', title: 'Scheduled maintenance', body: 'Video relay maintenance on Sunday, 2:00–3:00 AM IST.' },
   ]

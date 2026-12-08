@@ -1,7 +1,7 @@
 'use client'
 import { PageHeader, Panel } from '@/components/data/primitives'
 import { useResource } from '@/hooks/useResource'
-import { activateStaff, blockStaff, inviteStaff, listStaff, resendStaffInvite, revokeStaffInvite, setStaffAccess, updateStaffProfile } from '@/services/portal/pharmacy'
+import { activateStaff, blockStaff, createStaffLogin, inviteStaff, listStaff, resendStaffInvite, resetStaffPassword, revokeStaffInvite, setStaffAccess, updateStaffProfile } from '@/services/portal/pharmacy'
 import { useSessionStore } from '@/store/session.store'
 import type { PharmacyStaff } from '@/types'
 import { StaffManager, type StaffActions } from '../pharmacy/StaffManager'
@@ -14,6 +14,9 @@ const ACTIONS: StaffActions = {
   setBlocked: (id, blocked) => (blocked ? blockStaff(id) : activateStaff(id)),
   setAccess: (id, input) => setStaffAccess(id, input),
   updateProfile: (id, profile) => updateStaffProfile(id, profile),
+  // A ready login (user ID + temporary password, sent to them) instead of an invitation link.
+  createLogin: (input) => createStaffLogin(input),
+  resetPassword: (id) => resetStaffPassword(id),
 }
 
 /**
@@ -34,7 +37,7 @@ export function PharmacyStaffScreen() {
   const within = (r: PharmacyStaff) => owner || r.permissions.every((p) => mine?.includes(p))
   return (
     <>
-      <PageHeader title="Staff" description="The people who work in your store’s Partner portal, and what each of them can do. Each invitation is a single-use link that expires after 72 hours." />
+      <PageHeader title="Staff" description="The people who work in your store’s Partner portal, and what each of them can do. Create a login (their email and a temporary password they change at first sign-in) or send an invitation link that expires after 72 hours." />
       <Panel>
         <StaffManager
           pharmacyName={store}
