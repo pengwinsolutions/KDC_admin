@@ -132,3 +132,17 @@ export async function setAppointmentStatus(id: string, status: Appointment['stat
   if (status !== 'completed' && status !== 'no_show') throw new ApiError('Only “completed” and “no-show” can be set by hand. Not available yet.', 501)
   return toRow(await api.post<ApiAppointment>(`/admin/appointments/${encodeURIComponent(id)}/status`, { status, reason: reason || undefined }))
 }
+
+/** One bookable time on a doctor's day (GET /public/doctors/:code/slots). */
+export interface DoctorSlot {
+  time: string
+  period: string
+  startsAt: string
+  available: boolean
+}
+
+/** The doctor's slots on one day for this kind of consultation; past and blocked times are left out. */
+export async function getDoctorSlots(doctorCode: string, date: string, mode: Appointment['mode']): Promise<{ slots: DoctorSlot[]; onLeave: boolean }> {
+  const res = await api.get<{ slots: DoctorSlot[]; onLeave: boolean }>(`/public/doctors/${encodeURIComponent(doctorCode)}/slots?date=${date}&mode=${mode}`)
+  return { slots: res.slots ?? [], onLeave: Boolean(res.onLeave) }
+}

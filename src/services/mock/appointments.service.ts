@@ -72,3 +72,24 @@ export const setAppointmentStatus = (id: string, status: Appointment['status'], 
     audit(reason ? `Set appointment status to ${status}: ${reason}` : `Set appointment status to ${status}`, id)
     return row
   })
+
+export interface DoctorSlot {
+  time: string
+  period: string
+  startsAt: string
+  available: boolean
+}
+
+/** Demo: every half hour from 09:00 to 13:00 and 17:00 to 21:00, a few taken. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- same signature as the live service
+export const getDoctorSlots = (_doctorCode: string, date: string, _mode: Appointment['mode']) =>
+  respond(() => {
+    const slots: DoctorSlot[] = []
+    for (const [from, to, period] of [[9, 13, 'morning'], [17, 21, 'evening']] as const)
+      for (let m = from * 60; m < to * 60; m += 30) {
+        const time = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+        const startsAt = new Date(`${date}T${time}:00+05:30`).toISOString()
+        if (Date.parse(startsAt) > nowMs()) slots.push({ time, period, startsAt, available: m % 90 !== 0 })
+      }
+    return { slots, onLeave: false }
+  })

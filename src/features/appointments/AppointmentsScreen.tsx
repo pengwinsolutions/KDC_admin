@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Ban, CalendarClock, CalendarDays, CheckCircle2, Clock4, Eye, Hourglass, UserX } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { KV, PageHeader, PersonCell, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
@@ -7,13 +7,14 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
-import { dateTime, humanize, rupee, count, fromDateTimeInputs, toDateInput, toTimeInput } from '@/lib/format'
+import { dateTime, humanize, rupee, count } from '@/lib/format'
 import { opts, plainOpts } from '@/lib/options'
 import { act } from '@/lib/task'
 import { SPECIALTIES } from '@/services/reference.service'
-import { cancelAppointment, getAppointment, getAppointmentSummary, listAppointments, rescheduleAppointment, setAppointmentStatus } from '@/services/appointments.service'
+import { cancelAppointment, getAppointment, getAppointmentSummary, listAppointments, setAppointmentStatus } from '@/services/appointments.service'
 import { PrescriptionSheet } from '@/features/consultations/PrescriptionSheet'
-import { confirmAction, openForm } from '@/store/overlay.store'
+import { RescheduleDialog } from './RescheduleDialog'
+import { confirmAction } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { Appointment } from '@/types'
 
@@ -64,20 +65,8 @@ export function AppointmentsScreen() {
     if (id) setSelected(null)
   }
 
-  const reschedule = (a: Appointment) =>
-    openForm<{ date: string; time: string }>({
-      title: `Reschedule ${a.id}`, description: `${a.patientName} with ${a.doctorName}`,
-      fields: [
-        { name: 'date', label: 'New date', type: 'date', required: true },
-        { name: 'time', label: 'New time', type: 'time', required: true },
-      ],
-      initial: { date: toDateInput(a.scheduledAt), time: toTimeInput(a.scheduledAt) },
-      submitLabel: 'Reschedule',
-      onSubmit: async (v) => {
-        await act(() => rescheduleAppointment(a.id, fromDateTimeInputs(v.date, v.time)), 'Appointment rescheduled')
-        refresh(a)
-      },
-    })
+  const [moving, setMoving] = useState<Appointment | null>(null)
+  const reschedule = (a: Appointment) => setMoving(a)
 
   const cancel = (a: Appointment) =>
     confirmAction({
@@ -142,13 +131,16 @@ export function AppointmentsScreen() {
         {selected ? <AppointmentSheet row={selected} signal={signal} onCancel={cancel} onReschedule={reschedule} onPrescription={(code) => { setSelected(null); setRxCode(code) }} /> : null}
       </Sheet>
       <PrescriptionSheet code={rxCode} onClose={() => setRxCode(null)} />
+      {moving ? <RescheduleDialog appointment={moving} onClose={() => setMoving(null)} onDone={() => refresh(moving)} /> : null}
     </>
   )
 }
 
 /** The list row, then the full record (status history, cancellation and refund) once it loads. */
 function AppointmentSheet({ row, signal, onCancel, onReschedule, onPrescription }: { row: Appointment; signal: number | string; onCancel: (a: Appointment) => void; onReschedule: (a: Appointment) => void; onPrescription: (code: string) => void }) {
-  const detail = useResource(() => getAppointment(row.id), `${row.id}#${signal}`)
+  // A stable fetcher: an inline one is new on every render and would reload the sheet in a loop.
+  const fetchDetail = useCallback(() => getAppointment(row.id), [row.id])
+  const detail = useResource(fetchDetail, `${row.id}#${signal}`)
   const a = detail.data ?? row
   const ok = allowed(a)
   const c = a.cancellation

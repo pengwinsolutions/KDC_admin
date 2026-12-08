@@ -1,4 +1,5 @@
 'use client'
+import { useCallback } from 'react'
 import { KV, StatusBadge } from '@/components/data/primitives'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { useResource } from '@/hooks/useResource'
@@ -15,7 +16,9 @@ export function PrescriptionSheet({ code, onClose }: { code: string | null; onCl
 }
 
 function PrescriptionBody({ code }: { code: string }) {
-  const rx = useResource(() => getPrescription(code), code)
+  // A stable fetcher: an inline one is new on every render and would reload the sheet in a loop.
+  const fetchRx = useCallback(() => getPrescription(code), [code])
+  const rx = useResource(fetchRx, code)
   const p = rx.data
   return (
     <SheetContent title={code} description={p ? `Appointment ${p.appointmentCode}` : 'Prescription'} badge={p ? <StatusBadge status={p.status} /> : undefined}>
