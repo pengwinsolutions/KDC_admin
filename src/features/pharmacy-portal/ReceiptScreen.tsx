@@ -3,8 +3,9 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowLeft, Ban, CheckCircle2, Download, FileSpreadsheet, FileText, Paperclip, Plus, Save, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Download, FileSpreadsheet, FileText, Paperclip, Plus, Save, Search, Sparkles, Trash2, Upload, X } from 'lucide-react'
 import { ErrorState, KV, PageHeader, Panel, StatusBadge } from '@/components/data/primitives'
+import { NoAccess } from '@/components/layout/no-access'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input, Label } from '@/components/ui/input'
@@ -16,11 +17,12 @@ import { saveBlob } from '@/lib/api/http'
 import { GSTIN } from '@/lib/india'
 import { count, date, dateTime, rupee } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { fileContent, lineAmounts, uploadSupplierInvoice, type Receipt, type ReceiptInput } from '@/services/portal/inventory'
+import { fileContent, lineAmounts, uploadSupplierInvoice, type CatalogueMatch, type MatchedMedicine, type Receipt, type ReceiptInput } from '@/services/portal/inventory'
+import { downloadBlob } from '@/lib/xlsx'
 import { confirmAction } from '@/store/overlay.store'
 import { GST_RATES } from '@/types'
 import { MedicinePicker } from './MedicinePicker'
-import { downloadTemplate, parseReceiptCsv, type CsvResult } from './receipt-csv'
+import { BillError, billTemplate, HEADER_LABEL, readBill, type Bill, type BillHeader } from './receipt-sheet'
 import { LinkedPoPanel, useLinkedPo, type LinkedPo } from '../kdc-store/linked-po'
 import { SupplierPicker, type SupplierRef } from '../kdc-store/SupplierPicker'
 import { RECEIPT_TONE } from './ReceiptsScreen'
@@ -125,7 +127,7 @@ const fieldErrors = (e: unknown) => (e instanceof ApiError ? Object.fromEntries(
 /* ---------------------------------------------------------------- screen */
 
 export function PharmacyReceiptScreen({ code }: { code?: string }) {
-  const { inv } = useStoreScope()
+  const { inv, href } = useStoreScope()
   const caps = useStoreCaps()
   const fetchReceipt = useCallback(() => (code ? inv.getReceipt(code) : Promise.resolve(null)), [inv, code])
   const res = useResource(fetchReceipt, code ?? 'new')
@@ -143,7 +145,7 @@ export function PharmacyReceiptScreen({ code }: { code?: string }) {
   }
   // Read-only (admin pharmacy.view): drafts are shown, not edited.
   if (receipt && (receipt.status !== 'draft' || !caps.receive)) return <ReceiptView receipt={receipt} />
-  if (!caps.receive) return <ErrorState message="You can view receipts but not create them." onRetry={() => history.back()} />
+  if (!caps.receive) return <NoAccess what="receiving stock" home={href('/receipts')} homeLabel="Back to receipts" hint="You can view receipts. Ask the store’s owner if you need to receive stock." />
   return <ReceiptEditor key={receipt?.code ?? 'new'} receipt={receipt ?? null} onChanged={setUpdated} />
 }
 
@@ -267,7 +269,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
   const router = useRouter()
   const { inv, href } = useStoreScope()
   const { poView } = useStoreCaps()
-  const { cancelReceipt, createReceipt, postReceipt, searchCatalogue, updateReceipt } = inv
+  const { cancelReceipt, createReceipt, matchCatalogue, postReceipt, updateReceipt } = inv
   const poCode = receipt?.purchaseOrderCode ?? null
   // Manual receipts: optionally linked to one of the store's suppliers (a PO receipt keeps its PO's supplier); partners since Wave 4.
   const pickSupplier = poView && !poCode
@@ -280,8 +282,8 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [general, setGeneral] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
-  const [busy, setBusy] = useState<null | 'save' | 'post' | 'cancel' | 'upload' | 'import'>(null)
-  const [csv, setCsv] = useState<(CsvResult & { name: string }) | null>(null)
+  const [busy, setBusy] = useState<null | 'save' | 'post' | 'cancel' | 'upload' | 'import' | 'read'>(null)
+  const [bill, setBill] = useState<ReviewedBill | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const csvRef = useRef<HTMLInputElement>(null)
   const code = receipt?.code ?? null
@@ -330,17 +332,17 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
   )
 
   /** Saves the draft (create or update); returns it, or null when something needs fixing. */
-  async function save(source: DraftLine[] = lines, quiet = false): Promise<Receipt | null> {
+  async function save(source: DraftLine[] = lines, quiet = false, h: Header = header): Promise<Receipt | null> {
     const kept = source.filter((l) => !isBlank(l))
     if (kept.length !== source.length) setLines(kept.length ? kept : [blankLine()])
-    const problems = validate(header, kept, linked)
+    const problems = validate(h, kept, linked)
     setErrors(problems)
     if (Object.keys(problems).length) {
       setGeneral(`Fix ${count(Object.keys(problems).length)} problem${Object.keys(problems).length > 1 ? 's' : ''} before saving.`)
       return null
     }
     try {
-      const input = toInput(header, kept, attachment?.id ?? null, pickSupplier ? (supplier?.code ?? null) : undefined)
+      const input = toInput(h, kept, attachment?.id ?? null, pickSupplier ? (supplier?.code ?? null) : undefined)
       const saved = code ? await updateReceipt(code, input) : await createReceipt(input)
       // The server stores the lines afresh (new ids): edit those from now on, or a hidden rate sent back by its old id is lost.
       if (saved.lines.length) setLines(fromReceipt(saved))
@@ -442,53 +444,53 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
     }
   }
 
-  async function onCsvFile(file: File | undefined) {
+  /** Reads the supplier's bill, then finds its medicines in the catalogue for the review. */
+  async function onBillFile(file: File | undefined) {
+    if (csvRef.current) csvRef.current.value = ''
     if (!file) return
+    if (file.size > 5 * 1024 * 1024) return void toast.error('That file is over 5 MB. Save just the bill’s sheet and try again.')
+    setBusy('read')
     try {
-      const text = await file.text()
-      setCsv({ ...parseReceiptCsv(text), name: file.name })
-    } catch {
-      toast.error('Couldn’t read that file.')
+      const read = await readBill(file)
+      const matches = await matchCatalogue(read.lines.map((l) => ({ row: l.row, medicineCode: l.medicineCode, name: l.name, pack: l.pack })))
+      const replaces = (Object.keys(read.header) as (keyof BillHeader)[]).some((k) => read.header[k] && header[k].trim() && header[k].trim() !== read.header[k])
+      setBill({ ...read, name: file.name, matches: new Map(matches.map((m) => [m.row, m])), picked: new Map(), useHeader: !replaces })
+    } catch (e) {
+      toast.error(e instanceof BillError ? e.message : errorText(e), { duration: 8000 })
     } finally {
-      if (csvRef.current) csvRef.current.value = ''
+      setBusy(null)
     }
   }
 
-  /** Adds the previewed lines (names looked up in the catalogue), then saves so the server checks them. */
-  async function importCsv() {
-    if (!csv) return
+  /** Adds the bill's matched lines (and its invoice details), then saves the draft so the server checks every line. */
+  async function importBill() {
+    if (!bill) return
     setBusy('import')
     try {
-      const codes = [...new Set(csv.lines.map((l) => l.values.medicineCode).filter(Boolean))].slice(0, 60)
-      const found = new Map<string, { name: string; pack: string; price: number }>()
-      await Promise.all(
-        codes.map((c) =>
-          searchCatalogue(c).then(
-            (rows) => {
-              const m = rows.find((r) => r.code.toUpperCase() === c)
-              if (m) found.set(c, { name: m.name, pack: m.pack, price: m.price })
-            },
-            () => undefined,
-          ),
-        ),
-      )
-      const added: DraftLine[] = csv.lines.map((r) => {
-        const v = r.values
-        const m = found.get(v.medicineCode)
-        return { key: newKey(), medicineCode: v.medicineCode, medicineName: m?.name ?? `${v.medicineCode} (not found in the catalogue)`, pack: m?.pack ?? '', price: m?.price ?? null, batchNo: v.batchNo, mfgDate: v.mfgDate, expiryDate: v.expiryDate, qty: v.qty, freeQty: v.freeQty, purchaseRate: v.purchaseRate, discountPct: v.discountPct, gstRate: v.gstRate, mrp: v.mrp, rackLocation: v.rackLocation, poLineId: null, id: null, rateHidden: false }
+      const added: DraftLine[] = bill.lines.flatMap((l) => {
+        const m = bill.picked.get(l.row) ?? bill.matches.get(l.row)?.medicine
+        if (!m) return []
+        const v = l.values
+        return [{ key: newKey(), medicineCode: m.code, medicineName: m.name, pack: m.pack, price: m.price, batchNo: v.batchNo, mfgDate: v.mfgDate, expiryDate: v.expiryDate, qty: v.qty, freeQty: v.freeQty === '0' ? '' : v.freeQty, purchaseRate: v.purchaseRate, discountPct: v.discountPct === '0' ? '' : v.discountPct, gstRate: v.gstRate || (m.gstRate === null ? '' : String(m.gstRate)), mrp: v.mrp || String(m.mrp), rackLocation: v.rackLocation, poLineId: null, id: null, rateHidden: false }]
       })
+      const h: Header = bill.useHeader
+        ? { supplierName: bill.header.supplierName ?? header.supplierName, supplierGstin: bill.header.supplierGstin ?? header.supplierGstin, supplierInvoiceNo: bill.header.supplierInvoiceNo ?? header.supplierInvoiceNo, supplierInvoiceDate: bill.header.supplierInvoiceDate ?? header.supplierInvoiceDate }
+        : header
       const next = [...lines.filter((l) => !isBlank(l)), ...added]
+      setHeader(h)
       setLines(next)
-      setCsv(null)
+      setBill(null)
       setDirty(true)
-      toast.success(`${count(added.length)} lines added`)
+      const left = bill.lines.length - added.length
+      toast.success(`${count(added.length)} line${added.length === 1 ? '' : 's'} added from ${bill.name}${left ? ` · ${count(left)} left out` : ''}`)
       // Header first: the server can only check the lines with a valid header.
-      if (validate(header, []).supplierName || validate(header, []).supplierInvoiceNo || validate(header, []).supplierInvoiceDate) {
-        setErrors(validate(header, next))
+      const missing = validate(h, [])
+      if (missing.supplierName || missing.supplierInvoiceNo || missing.supplierInvoiceDate) {
+        setErrors(validate(h, next))
         setGeneral('Lines added. Fill in the supplier and invoice, then save the draft to check them.')
         return
       }
-      const saved = await save(next)
+      const saved = await save(next, false, h)
       if (saved && !code) router.replace(href(`/receipts/${encodeURIComponent(saved.code)}`))
       else if (saved) onChanged(saved)
     } finally {
@@ -580,9 +582,9 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
         flush
         actions={
           <span className="flex flex-wrap gap-2">
-            <input ref={csvRef} type="file" accept=".csv,text/csv" className="sr-only" id="r-csv" onChange={(e) => void onCsvFile(e.target.files?.[0])} />
-            <Button variant="ghost" size="sm" onClick={downloadTemplate}><FileText />CSV template</Button>
-            <Button variant="secondary" size="sm" onClick={() => csvRef.current?.click()} disabled={Boolean(busy)}><FileSpreadsheet />Import CSV</Button>
+            <input ref={csvRef} type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" id="r-csv" onChange={(e) => void onBillFile(e.target.files?.[0])} />
+            <Button variant="ghost" size="sm" onClick={() => downloadBlob('kdc-supplier-bill-template.xlsx', billTemplate())}><FileText />Bill template (XLSX)</Button>
+            <Button variant="secondary" size="sm" onClick={() => csvRef.current?.click()} disabled={Boolean(busy)}><FileSpreadsheet />{busy === 'read' ? 'Reading the bill…' : 'Upload supplier bill'}</Button>
           </span>
         }
       >
@@ -670,7 +672,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
         </div>
       </Panel>
 
-      <CsvPreview data={csv} busy={busy === 'import'} onClose={() => setCsv(null)} onImport={() => void importCsv()} />
+      <BillReview data={bill} current={header} busy={busy === 'import'} onChange={setBill} onClose={() => setBill(null)} onImport={() => void importBill()} />
     </>
   )
 }
@@ -688,50 +690,150 @@ function Field({ id, label, required, error, children }: { id: string; label: st
   )
 }
 
-function CsvPreview({ data, busy, onClose, onImport }: { data: (CsvResult & { name: string }) | null; busy: boolean; onClose: () => void; onImport: () => void }) {
-  const bad = data?.lines.filter((l) => l.problems.length).length ?? 0
+interface ReviewedBill extends Bill {
+  name: string
+  matches: Map<number, CatalogueMatch>
+  /** Medicines chosen in the review for lines the server couldn't match (or to correct one). */
+  picked: Map<number, MatchedMedicine>
+  /** Fill the receipt's supplier and invoice from the bill. */
+  useHeader: boolean
+}
+
+const money2 = (v: string) => (v ? `₹${Number(v).toFixed(2)}` : '—')
+
+/** The bill as read: invoice details, each line's medicine (matched, or to choose), and what's wrong. */
+function BillReview({ data, current, busy, onChange, onClose, onImport }: { data: ReviewedBill | null; current: Header; busy: boolean; onChange: (b: ReviewedBill) => void; onClose: () => void; onImport: () => void }) {
+  const [picking, setPicking] = useState<number | null>(null)
+  const [filter, setFilter] = useState<'all' | 'choose' | 'problems'>('all')
+  if (!data) return <Dialog open={false} onOpenChange={() => undefined}>{null}</Dialog>
+  const medicineOf = (row: number) => data.picked.get(row) ?? data.matches.get(row)?.medicine ?? null
+  const pick = (row: number, m: MatchedMedicine) => {
+    const picked = new Map(data.picked)
+    picked.set(row, m)
+    onChange({ ...data, picked })
+    setPicking(null)
+  }
+  const ready = data.lines.filter((l) => medicineOf(l.row)).length
+  const unmatched = data.lines.length - ready
+  const problems = data.lines.filter((l) => l.problems.length).length
+  const headerKeys = (Object.keys(data.header) as (keyof BillHeader)[]).filter((k) => data.header[k])
+  const shown = data.lines.filter((l) => (filter === 'choose' ? !medicineOf(l.row) : filter === 'problems' ? l.problems.length > 0 : true))
+  const packs = data.lines.reduce((t, l) => t + (medicineOf(l.row) ? Number(l.values.qty || 0) + Number(l.values.freeQty || 0) : 0), 0)
   return (
-    <Dialog open={Boolean(data)} onOpenChange={(o) => !o && !busy && onClose()}>
-      {data ? (
-        <DialogContent title={`Import ${data.name}`} description="Check the lines read from the file. They are added to this receipt and saved as a draft, which the server then checks line by line." className="max-w-4xl">
-          <DialogBody>
-            {data.errors.map((e) => <p key={e} role="alert" className="mb-2 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">{e}</p>)}
-            {data.ignoredColumns.length ? <p className="mb-2 text-caption text-ink-500">Ignored columns: {data.ignoredColumns.join(', ')}.</p> : null}
-            {data.lines.length ? (
-              <>
-                <p className="mb-2 text-body-sm text-ink-600">{count(data.lines.length)} lines{bad ? <>, <span className="font-medium text-critical-700">{count(bad)} with problems</span> (you can import and fix them in the grid)</> : null}.</p>
-                <div className="scrollbar-thin max-h-[50vh] overflow-auto rounded-chip ring-1 ring-ink-100">
-                  <table className="w-full text-caption">
-                    <caption className="sr-only">Lines in the file</caption>
-                    <thead className="sticky top-0 bg-ink-50 text-left text-ink-500">
-                      <tr>{['Row', 'Code', 'Batch', 'Mfg', 'Expiry', 'Qty', 'Free', 'Rate', 'Disc', 'GST', 'MRP', 'Rack', 'Problems'].map((h) => <th key={h} scope="col" className="px-2 py-1.5 font-medium whitespace-nowrap">{h}</th>)}</tr>
-                    </thead>
-                    <tbody className="tnum divide-y divide-ink-50">
-                      {data.lines.map((l) => {
-                        const v = l.values
-                        return (
-                          <tr key={l.row} className={l.problems.length ? 'bg-critical-50/50' : undefined}>
-                            <td className="px-2 py-1 text-ink-400">{l.row}</td>
-                            {[v.medicineCode, v.batchNo, v.mfgDate, v.expiryDate, v.qty, v.freeQty, v.purchaseRate, v.discountPct, v.gstRate, v.mrp, v.rackLocation].map((x, k) => <td key={k} className="px-2 py-1 whitespace-nowrap">{x || '—'}</td>)}
-                            <td className="px-2 py-1 text-critical-700">{l.problems.join('; ')}</td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            ) : !data.errors.length ? (
-              <p className="text-body-sm text-ink-500">No lines in this file.</p>
-            ) : null}
-          </DialogBody>
-          <DialogFooter>
-            <Button variant="ghost" onClick={downloadTemplate}><FileText />Template</Button>
-            <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-            <Button onClick={onImport} disabled={busy || !data.lines.length}>{busy ? 'Adding…' : `Add ${count(data.lines.length)} lines`}</Button>
-          </DialogFooter>
-        </DialogContent>
-      ) : null}
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent title="Review the supplier bill" description={`${data.name}${data.sheetName ? ` · sheet “${data.sheetName}”` : ''}. Check the medicines before they’re added; nothing goes into stock until you post the receipt.`} className="max-w-6xl">
+        <DialogBody className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-4">
+            {[
+              { label: 'Lines on the bill', value: count(data.lines.length), tone: 'text-ink-900' },
+              { label: 'Medicine found', value: count(ready), tone: 'text-vital-700' },
+              { label: 'Choose a medicine', value: count(unmatched), tone: unmatched ? 'text-caution-700' : 'text-ink-400' },
+              { label: 'Packs (incl. free)', value: count(packs), tone: 'text-ink-900' },
+            ].map((t) => (
+              <div key={t.label} className="rounded-tile bg-ink-50/70 px-4 py-3 ring-1 ring-ink-100">
+                <p className="text-caption text-ink-500">{t.label}</p>
+                <p className={cn('tnum font-display text-title-md', t.tone)}>{t.value}</p>
+              </div>
+            ))}
+          </div>
+
+          {headerKeys.length ? (
+            <div className="rounded-tile bg-brand-50/50 px-4 py-3 ring-1 ring-brand-100">
+              <label className="flex items-center gap-2 text-body-sm font-semibold text-ink-800">
+                <input type="checkbox" className="size-4 accent-brand-600" checked={data.useHeader} onChange={(e) => onChange({ ...data, useHeader: e.target.checked })} />
+                Fill the supplier and invoice from the bill
+              </label>
+              <dl className="mt-2 grid gap-x-6 gap-y-1 text-body-sm sm:grid-cols-2 lg:grid-cols-4">
+                {headerKeys.map((k) => (
+                  <div key={k}>
+                    <dt className="text-caption text-ink-500">{HEADER_LABEL[k]}</dt>
+                    <dd className="font-medium text-ink-900">{k === 'supplierInvoiceDate' ? date(data.header[k]!) : data.header[k]}</dd>
+                    {data.useHeader && current[k].trim() && current[k].trim() !== data.header[k] ? <dd className="text-micro text-caution-700">Replaces “{current[k]}”</dd> : null}
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : (
+            <p className="rounded-tile bg-ink-50/70 px-4 py-2.5 text-caption text-ink-500">No supplier or invoice details found above the table: fill them in on the receipt.</p>
+          )}
+
+          {data.notes.map((n) => <p key={n} className="flex items-start gap-2 text-caption text-ink-500"><AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-caution-600" />{n}</p>)}
+
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Show lines">
+            {([['all', `All ${data.lines.length}`], ['choose', `Choose a medicine ${unmatched}`], ['problems', `Problems ${problems}`]] as const).map(([k, label]) => (
+              <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k} className={cn('rounded-full px-3 py-1 text-caption font-medium ring-1 transition-colors', filter === k ? 'bg-ink-900 text-white ring-ink-900' : 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50')}>{label}</button>
+            ))}
+          </div>
+
+          <div className="scrollbar-thin max-h-[48vh] overflow-auto rounded-tile ring-1 ring-ink-100">
+            <table className="w-full min-w-[980px] text-caption">
+              <caption className="sr-only">Lines on the bill</caption>
+              <thead className="sticky top-0 z-10 bg-ink-50 text-left text-ink-500">
+                <tr>{['Row', 'Medicine', 'Batch', 'Expiry', 'Qty + free', 'Rate', 'Disc', 'GST', 'MRP', ''].map((h) => <th key={h} scope="col" className="px-2.5 py-2 font-medium whitespace-nowrap">{h}</th>)}</tr>
+              </thead>
+              <tbody className="tnum divide-y divide-ink-50">
+                {shown.map((l) => {
+                  const match = data.matches.get(l.row)
+                  const m = medicineOf(l.row)
+                  const chosen = data.picked.has(l.row)
+                  const v = l.values
+                  return (
+                    <tr key={l.row} className={cn('align-top', !m ? 'bg-caution-50/40' : l.problems.length ? 'bg-critical-50/40' : undefined)}>
+                      <td className="px-2.5 py-2 text-ink-400">{l.row}</td>
+                      <td className="min-w-[280px] px-2.5 py-2">
+                        {m && picking !== l.row ? (
+                          <div className="flex items-start gap-2">
+                            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-vital-600" aria-hidden />
+                            <div className="min-w-0">
+                              <p className="font-semibold text-ink-900">{m.name}</p>
+                              <p className="text-ink-500">{m.pack}{l.name && l.name.toLowerCase() !== m.name.toLowerCase() ? <> · bill: “{l.name}”</> : null}</p>
+                              {!chosen && match?.match === 'similar' ? <p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-caution-50 px-2 py-0.5 text-micro font-medium text-caution-700"><Sparkles className="size-3" />Similar name: check it</p> : null}
+                            </div>
+                            <button type="button" onClick={() => setPicking(l.row)} className="ml-auto shrink-0 text-brand-700 hover:underline">Change</button>
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5">
+                            <p className="font-semibold text-caution-800">{l.name ?? l.medicineCode ?? 'No name'}{l.pack ? <span className="font-normal text-ink-500"> · {l.pack}</span> : null}</p>
+                            {match?.candidates.length && picking !== l.row ? (
+                              <div className="flex flex-wrap gap-1">
+                                <span className="text-ink-500">Did you mean</span>
+                                {match.candidates.map((c) => <button key={c.code} type="button" onClick={() => pick(l.row, c)} className="rounded-full bg-white px-2 py-0.5 font-medium text-brand-700 ring-1 ring-brand-200 hover:bg-brand-50">{c.name} · {c.pack}</button>)}
+                              </div>
+                            ) : null}
+                            {picking === l.row ? (
+                              <div className="flex items-start gap-2">
+                                <div className="flex-1"><MedicinePicker value={null} label={`Medicine for row ${l.row}`} onPick={(c) => pick(l.row, { code: c.code, name: c.name, pack: c.pack, strength: c.strength, price: c.price, mrp: c.mrp, gstRate: c.gstRate })} onClear={() => undefined} /></div>
+                                <Button variant="ghost" size="sm" onClick={() => setPicking(null)}>Cancel</Button>
+                              </div>
+                            ) : (
+                              <button type="button" onClick={() => setPicking(l.row)} className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"><Search className="size-3.5" />Search the catalogue</button>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-2 font-medium whitespace-nowrap text-ink-800">{v.batchNo || '—'}</td>
+                      <td className="px-2.5 py-2 whitespace-nowrap">{v.expiryDate ? date(v.expiryDate) : '—'}</td>
+                      <td className="px-2.5 py-2 whitespace-nowrap">{v.qty || '—'}{v.freeQty && v.freeQty !== '0' ? <span className="text-vital-700"> + {v.freeQty}</span> : null}</td>
+                      <td className="px-2.5 py-2 whitespace-nowrap">{money2(v.purchaseRate)}</td>
+                      <td className="px-2.5 py-2 whitespace-nowrap">{v.discountPct && v.discountPct !== '0' ? `${v.discountPct}%` : '—'}</td>
+                      <td className="px-2.5 py-2 whitespace-nowrap">{v.gstRate ? `${v.gstRate}%` : m?.gstRate != null ? <span className="text-ink-400">{m.gstRate}%*</span> : '—'}</td>
+                      <td className="px-2.5 py-2 whitespace-nowrap">{v.mrp ? money2(v.mrp) : m ? <span className="text-ink-400">₹{m.mrp.toFixed(2)}*</span> : '—'}</td>
+                      <td className="max-w-[220px] px-2.5 py-2 text-critical-700">{l.problems.join('; ')}</td>
+                    </tr>
+                  )
+                })}
+                {!shown.length ? <tr><td colSpan={10} className="px-3 py-6 text-center text-ink-400">Nothing here.</td></tr> : null}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-micro text-ink-400">* Not on the bill: taken from the KDC+ catalogue. Problems on a line can be fixed in the receipt after it’s added; the server checks every line when the draft is saved.</p>
+        </DialogBody>
+        <DialogFooter>
+          <span className="mr-auto text-caption text-ink-500">{unmatched ? `${count(unmatched)} line${unmatched === 1 ? '' : 's'} without a medicine will be left out.` : 'Every line has its medicine.'}</span>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button onClick={onImport} disabled={busy || !ready}><Upload />{busy ? 'Adding…' : `Add ${count(ready)} line${ready === 1 ? '' : 's'} to the receipt`}</Button>
+        </DialogFooter>
+      </DialogContent>
     </Dialog>
   )
 }

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-react'
 import { ErrorState, PageHeader, Panel } from '@/components/data/primitives'
+import { NoAccess } from '@/components/layout/no-access'
 import { Button } from '@/components/ui/button'
 import { Input, Label, Textarea } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -40,7 +41,8 @@ export function SupplierReturnEditorScreen({ code }: { code?: string }) {
   const caps = useStoreCaps()
   const fetchReturn = useCallback(() => (code ? stock.getSupplierReturn(code) : Promise.resolve(null)), [code, stock])
   const res = useResource(fetchReturn, code ?? 'new')
-  if (!caps.poEdit) return <ErrorState message="You can view supplier returns but not create or edit them." onRetry={() => history.back()} />
+  // A permission gap gets the standard no-access screen, not an error whose "Try again" can never succeed.
+  if (!caps.poEdit) return <NoAccess what="creating or editing supplier returns" home={href('/supplier-returns')} homeLabel="Back to supplier returns" hint="You can view supplier returns. Ask the store’s owner if you need to raise them." />
   if (res.error) return <ErrorState message={res.error} onRetry={res.reload} />
   if (code && !res.data) {
     return (

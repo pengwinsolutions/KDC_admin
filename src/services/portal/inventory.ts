@@ -424,6 +424,28 @@ export interface CatalogueItem {
 }
 
 /** GET {base}/catalogue?q= (active medicines only). */
+/** A supplier bill's line found in the catalogue (POST {base}/catalogue/match). */
+export interface CatalogueMatch {
+  row: number
+  match: 'code' | 'name' | 'similar' | null
+  medicine: MatchedMedicine | null
+  candidates: MatchedMedicine[]
+}
+export interface MatchedMedicine {
+  code: string
+  name: string
+  pack: string
+  strength: string | null
+  price: number
+  mrp: number
+  gstRate: number | null
+}
+
+/** Finds bill lines in the catalogue by KDC+ code or name (up to 2,000 a call). */
+async function matchCatalogue(b: StoreApiBase, items: { row: number; medicineCode: string | null; name: string | null; pack: string | null }[]): Promise<CatalogueMatch[]> {
+  return (await api.post<{ items: CatalogueMatch[] }>(`${b}/catalogue/match`, { items })).items
+}
+
 async function searchCatalogue(b: StoreApiBase, q: string): Promise<CatalogueItem[]> {
   const r = await api.get<Raw[] | { rows: Raw[] }>(`${b}/catalogue`, { q: q.trim().slice(0, 100) || undefined })
   return rowsOf(r).map((m) => ({ code: str(m.code ?? m.medicineCode), name: str(m.name), pack: str(m.pack), strength: strOrNull(m.strength), manufacturer: strOrNull(m.manufacturer), mrp: num(m.mrp), price: num(m.price), gstRate: numOrNull(m.gstRate), hsnCode: strOrNull(m.hsnCode), salts: Array.isArray(m.salts) ? m.salts.map(String) : [] }))
@@ -670,6 +692,7 @@ export function inventoryApi(b: StoreApiBase) {
     getAlerts: () => getAlerts(b),
     getExpiryReport: (tier: ExpiryTier) => getExpiryReport(b, tier),
     searchCatalogue: (q: string) => searchCatalogue(b, q),
+    matchCatalogue: (items: Parameters<typeof matchCatalogue>[1]) => matchCatalogue(b, items),
     listReceipts: (params: ListParams) => listReceipts(b, params),
     getReceipt: (code: string) => getReceipt(b, code),
     createReceipt: (input: ReceiptInput) => createReceipt(b, input),
