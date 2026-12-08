@@ -41,6 +41,7 @@ const allowed = (a: Appointment) => {
     cancel: ['pending_payment', 'requested', 'confirmed', 'waiting'].includes(r),
   }
 }
+const atMost255 = (r: string) => (r.length > 255 ? 'At most 255 characters.' : undefined)
 const paid = (a: Appointment) => (a.paymentStatus ? a.paymentStatus === 'paid' : true)
 const payable = (a: Appointment) => a.total ?? a.fee + a.platformFee - a.memberDiscount
 
@@ -83,7 +84,7 @@ export function AppointmentsScreen() {
   const markCompleted = (a: Appointment) =>
     confirmAction({
       title: `Mark ${a.id} completed?`, description: `Closes the visit between ${a.patientName} and ${a.doctorName} and opens record access. This can't be undone.`, confirmLabel: 'Mark completed',
-      reason: { label: 'Reason', placeholder: 'Why is an admin completing this visit?' },
+      reason: { label: 'Reason', placeholder: 'Why is an admin completing this visit?', validate: atMost255 },
       onConfirm: async (reason) => {
         await act(() => setAppointmentStatus(a.id, 'completed', reason), 'Marked completed')
         refresh(a)
@@ -93,7 +94,7 @@ export function AppointmentsScreen() {
   const markNoShow = (a: Appointment) =>
     confirmAction({
       title: `Mark ${a.id} as a no-show?`, description: `${a.patientName} didn't attend. The booking closes without a refund. This can't be undone.`, confirmLabel: 'Mark no-show', destructive: true,
-      reason: { label: 'Reason', placeholder: 'For example: patient didn’t join and couldn’t be reached' },
+      reason: { label: 'Reason', placeholder: 'For example: patient didn’t join and couldn’t be reached', validate: atMost255 },
       onConfirm: async (reason) => {
         await act(() => setAppointmentStatus(a.id, 'no_show', reason), 'Marked no-show')
         refresh(a)

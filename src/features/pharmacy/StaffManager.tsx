@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { Ban, CheckCircle2, Copy, IdCard, KeyRound, Link2, LogOut, MailPlus, MoreHorizontal, UserPlus, XCircle } from 'lucide-react'
+import { Ban, CheckCircle2, Copy, IdCard, KeyRound, Link2, LockKeyhole, LogOut, MailPlus, MoreHorizontal, RotateCcwKey, Sparkles, UserPlus, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
@@ -12,9 +12,10 @@ import { dateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { act } from '@/lib/task'
 import { confirmAction } from '@/store/overlay.store'
-import type { InviteOutcome, PharmacyStaff, PharmacyStaffAccessInput, PharmacyStaffInput, PharmacyStaffProfile } from '@/types'
+import type { InviteOutcome, IssuedCredentials, PharmacyStaff, PharmacyStaffAccessInput, PharmacyStaffInput, PharmacyStaffProfile } from '@/types'
 import { DEFAULT_PRESET } from '../pharmacy-portal/permissions'
 import { AccessChanges, StaffAccessEditor, StaffProfileFields, accessInput, draftOf, presetDraft, profileErrors, profileFieldLabel, profileOf, profilePatch, sameDraft, type AccessDraft, type ProfileDraft } from '../pharmacy-portal/StaffAccessEditor'
+import { passwordProblems } from '../auth/PasswordStrength'
 import { StaffList, accessOf, mobileDigits, staffFields } from './StaffList'
 
 /** What a staff screen can do; the admin partner sheet and the owner's Staff page each bind their own routes. */
@@ -30,6 +31,10 @@ export interface StaffActions {
   setAccess?: (id: string, input: PharmacyStaffAccessInput) => Promise<unknown>
   /** Designation and pharmacist registration. */
   updateProfile?: (id: string, profile: PharmacyStaffProfile) => Promise<unknown>
+  /** KDC+ operations only: a login with a user ID (email) and temporary password instead of an invitation link (password left out: generated). */
+  createLogin?: (input: PharmacyStaffInput & { password?: string }) => Promise<IssuedCredentials>
+  /** KDC+ operations only: a new temporary password, sent to them; signed out everywhere. */
+  resetPassword?: (id: string) => Promise<IssuedCredentials>
 }
 
 interface Props {
@@ -58,8 +63,9 @@ interface Props {
  */
 export function StaffManager({ pharmacyName, rows, loading, error, reload, actions, withRole, manageable, canManage, inviteLabel = 'Invite', profileEditable, limitTo }: Props) {
   const [shown, setShown] = useState<{ name: string; email: string; outcome: InviteOutcome } | null>(null)
-  const [inviting, setInviting] = useState(false)
+  const [inviting, setInviting] = useState<'invite' | 'login' | null>(null)
   const [editing, setEditing] = useState<PharmacyStaff | null>(null)
+  const [issued, setIssued] = useState<IssuedCredentials | null>(null)
 
   /** The link came back: email can't go out, or it was asked for. Shown once. */
   const reveal = (name: string, email: string, outcome: InviteOutcome | null) => {
@@ -67,10 +73,28 @@ export function StaffManager({ pharmacyName, rows, loading, error, reload, actio
   }
 
   const invited = (name: string, email: string, outcome: InviteOutcome | null) => {
-    setInviting(false)
+    setInviting(null)
     reload()
     reveal(name, email, outcome)
   }
+
+  const loginCreated = (credentials: IssuedCredentials) => {
+    setInviting(null)
+    reload()
+    setIssued(credentials)
+  }
+
+  const resetPassword = (r: PharmacyStaff) =>
+    confirmAction({
+      title: `Reset ${r.name}’s password?`,
+      description: `They are signed out everywhere and get a new temporary password${r.status === 'pending' ? ' (their invitation link stops working)' : ''}, sent to ${r.email} when email is set up. They choose their own password when they next sign in.`,
+      confirmLabel: 'Reset & send',
+      onConfirm: async () => {
+        const credentials = await act(() => actions.resetPassword!(r.id), (c) => sentText(c))
+        reload()
+        setIssued(credentials)
+      },
+    })
 
   const resend = async (r: PharmacyStaff, shareLink: boolean) => {
     try {
@@ -164,6 +188,12 @@ export function StaffManager({ pharmacyName, rows, loading, error, reload, actio
               {r.role === 'employee' && actions.setAccess ? 'Access & profile' : 'Edit profile'}
             </DropdownMenuItem>
           ) : null}
+          {actions.resetPassword && r.status !== 'blocked' && r.status !== 'deactivated' ? (
+            <DropdownMenuItem onSelect={() => resetPassword(r)}>
+              <RotateCcwKey />
+              Reset password & send
+            </DropdownMenuItem>
+          ) : null}
           {actions.signOut && r.status === 'active' ? (
             <DropdownMenuItem onSelect={() => signOut(r)}>
               <LogOut />
@@ -182,15 +212,34 @@ export function StaffManager({ pharmacyName, rows, loading, error, reload, actio
   return (
     <>
       {canManage ? (
-        <div className="mb-2 flex justify-end">
-          <Button size="sm" onClick={() => setInviting(true)}>
+        <div className="mb-2 flex justify-end gap-2">
+          {actions.createLogin ? (
+            <Button size="sm" variant="secondary" onClick={() => setInviting('login')}>
+              <LockKeyhole />
+              Create login
+            </Button>
+          ) : null}
+          <Button size="sm" onClick={() => setInviting('invite')}>
             <UserPlus />
             {inviteLabel}
           </Button>
         </div>
       ) : null}
       <StaffList rows={rows} loading={loading} error={error} onRetry={reload} actions={canManage || profileEditable ? rowActions : undefined} />
-      {inviting ? <InviteDialog pharmacyName={pharmacyName} withRole={withRole} withAccess={Boolean(actions.setAccess)} limitTo={limitTo} suggestOwner={withRole && !rows?.some((s) => s.role === 'owner' && s.status !== 'blocked')} invite={actions.invite} onInvited={invited} onCancel={() => setInviting(false)} /> : null}
+      {inviting ? (
+        <InviteDialog
+          pharmacyName={pharmacyName}
+          withRole={withRole}
+          withAccess={Boolean(actions.setAccess)}
+          limitTo={limitTo}
+          suggestOwner={withRole && !rows?.some((s) => s.role === 'owner' && s.status !== 'blocked')}
+          invite={actions.invite}
+          createLogin={inviting === 'login' ? actions.createLogin : undefined}
+          onInvited={invited}
+          onLoginCreated={loginCreated}
+          onCancel={() => setInviting(null)}
+        />
+      ) : null}
       {editing ? (
         <AccessDialog
           person={editing}
@@ -206,6 +255,9 @@ export function StaffManager({ pharmacyName, rows, loading, error, reload, actio
       ) : null}
       <Dialog open={shown !== null} onOpenChange={(o) => !o && setShown(null)}>
         {shown ? <InviteLinkDialog {...shown} onDone={() => setShown(null)} /> : null}
+      </Dialog>
+      <Dialog open={issued !== null} onOpenChange={(o) => !o && setIssued(null)}>
+        {issued ? <CredentialsDialog credentials={issued} onDone={() => setIssued(null)} /> : null}
       </Dialog>
     </>
   )
@@ -244,6 +296,84 @@ function InviteLinkDialog({ name, email, outcome, onDone }: { name: string; emai
   )
 }
 
+const CHANNEL = { email: 'email', sms: 'SMS' } as const
+
+/** The toast after a login is created or reset: where the details went. */
+function sentText(c: IssuedCredentials | null) {
+  if (!c) return 'Done'
+  return c.sentVia.length ? `Sign-in details sent by ${c.sentVia.map((x) => CHANNEL[x]).join(' and ')}` : 'Login ready. Share the sign-in details yourself.'
+}
+
+/**
+ * The user ID, temporary password and sign-in address, shown once (only a hash of the password is
+ * kept), with copy buttons and which channels they were sent on.
+ */
+function CredentialsDialog({ credentials: c, onDone }: { credentials: IssuedCredentials; onDone: () => void }) {
+  const [copied, setCopied] = useState<string | null>(null)
+  const copy = async (what: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(what)
+      toast.success(`${what} copied`)
+    } catch {
+      toast.error('Couldn’t copy. Select the text and copy it.')
+    }
+  }
+  const all = `KDC+ Partner portal\nSign in at: ${c.loginUrl}\nUser ID: ${c.userId}\nTemporary password: ${c.password}\nYou will be asked to choose your own password when you sign in.`
+  const field = (label: string, value: string, mono = false) => (
+    <div>
+      <Label htmlFor={`cred-${label}`}>{label}</Label>
+      <div className="flex gap-2">
+        <Input id={`cred-${label}`} readOnly value={value} onFocus={(e) => e.currentTarget.select()} className={cn(mono && 'font-mono')} />
+        <Button type="button" variant="secondary" onClick={() => void copy(label, value)} aria-label={`Copy ${label.toLowerCase()}`}>
+          <Copy />
+          {copied === label ? 'Copied' : 'Copy'}
+        </Button>
+      </div>
+    </div>
+  )
+  const skipped = (['email', 'sms'] as const).filter((x) => c.delivery[x].status !== 'sent')
+  return (
+    <DialogContent title={`Sign-in details for ${c.name}`} description="Shown once: the password isn’t stored anywhere it could be shown again." className="max-w-lg">
+      <DialogBody className="space-y-3">
+        {field('User ID', c.userId)}
+        {field('Password', c.password, true)}
+        {field('Sign-in page', c.loginUrl)}
+        <div role="status" className={cn('rounded-chip px-3 py-2 text-caption', c.sentVia.length ? 'bg-vital-50 text-vital-700' : 'bg-caution-50 text-caution-700')}>
+          {c.sentVia.length ? (
+            <p>Sent by {c.sentVia.map((x) => `${CHANNEL[x]}${c.delivery[x].to ? ` to ${c.delivery[x].to}` : ''}`).join(' and ')}.</p>
+          ) : (
+            <p className="font-medium">Not sent: share these details with {c.name} yourself.</p>
+          )}
+          {skipped.map((x) => (
+            <p key={x}>
+              {c.delivery[x].status === 'failed' ? `${CHANNEL[x][0].toUpperCase()}${CHANNEL[x].slice(1)} failed` : `No ${CHANNEL[x]}`}: {c.delivery[x].reason}
+            </p>
+          ))}
+        </div>
+        <p className="text-caption text-ink-500">They must choose their own password when they first sign in. Send these only to {c.name}; anyone with them can sign in until then. Reset the password again if they’re lost.</p>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="secondary" onClick={() => void copy('Sign-in details', all)}>
+          <Copy />
+          Copy all
+        </Button>
+        <Button type="button" onClick={onDone}>Done</Button>
+      </DialogFooter>
+    </DialogContent>
+  )
+}
+
+/** A strong, readable temporary password (no 0/O, 1/l/I), e.g. "Kq7m-Xa3P-wz9R"; the server checks it like any other. */
+function generatePassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint32Array(12))
+    const s = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('')
+    if (/[A-Z]/.test(s) && /[a-z]/.test(s) && /\d/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}`
+  }
+}
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 /** Warns before the tab closes or reloads while `dirty`. */
@@ -272,11 +402,13 @@ function DiscardPrompt({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: (
 /**
  * The invite form: name, email, mobile, the role (KDC+ only), designation and
  * pharmacist registration and, for staff, their access (a role preset, or
- * custom ticks in the matrix; the standard staff preset to start).
+ * custom ticks in the matrix; the standard staff preset to start). With
+ * `createLogin` (KDC+ only) it creates a login instead: the email is the user
+ * ID, with a temporary password typed or generated (blank: the server makes one).
  */
-function InviteDialog({ pharmacyName, withRole, withAccess, limitTo, suggestOwner, invite, onInvited, onCancel }: { pharmacyName: string; withRole: boolean; withAccess: boolean; limitTo?: readonly string[] | null; suggestOwner: boolean; invite: StaffActions['invite']; onInvited: (name: string, email: string, outcome: InviteOutcome | null) => void; onCancel: () => void }) {
+function InviteDialog({ pharmacyName, withRole, withAccess, limitTo, suggestOwner, invite, createLogin, onInvited, onLoginCreated, onCancel }: { pharmacyName: string; withRole: boolean; withAccess: boolean; limitTo?: readonly string[] | null; suggestOwner: boolean; invite: StaffActions['invite']; createLogin?: StaffActions['createLogin']; onInvited: (name: string, email: string, outcome: InviteOutcome | null) => void; onLoginCreated: (credentials: IssuedCredentials) => void; onCancel: () => void }) {
   const fields = staffFields(withRole)
-  const [v, setV] = useState({ name: '', email: '', mobile: '', role: withRole ? (suggestOwner ? 'owner' : 'employee') : 'employee' })
+  const [v, setV] = useState({ name: '', email: '', mobile: '', role: withRole ? (suggestOwner ? 'owner' : 'employee') : 'employee', password: '' })
   // A manager who isn't the owner may not hold the standard set: they start from nothing.
   const [start] = useState<AccessDraft>(() => (limitTo && !presetDraft(DEFAULT_PRESET).permissions.every((p) => limitTo.includes(p)) ? { preset: DEFAULT_PRESET, custom: true, permissions: [] } : presetDraft(DEFAULT_PRESET)))
   const [access, setAccess] = useState<AccessDraft>(start)
@@ -286,7 +418,7 @@ function InviteDialog({ pharmacyName, withRole, withAccess, limitTo, suggestOwne
   const [busy, setBusy] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const employee = v.role === 'employee'
-  const dirty = Boolean(v.name || v.email || v.mobile) || !sameDraft(access, start) || Object.keys(profilePatch(profileOf(null), profile)).length > 0
+  const dirty = Boolean(v.name || v.email || v.mobile || v.password) || !sameDraft(access, start) || Object.keys(profilePatch(profileOf(null), profile)).length > 0
   useUnsavedGuard(dirty && !busy)
   const set = (k: keyof typeof v, value: string) => {
     setV((s) => ({ ...s, [k]: value }))
@@ -301,6 +433,7 @@ function InviteDialog({ pharmacyName, withRole, withAccess, limitTo, suggestOwne
       name: v.name.trim().length < 2 ? 'Full name is required.' : undefined,
       email: !EMAIL.test(v.email.trim()) ? (v.email.trim() ? 'Enter a valid email address.' : 'Email is required.') : undefined,
       mobile: fields.find((f) => f.name === 'mobile')?.validate?.(v.mobile, v),
+      password: createLogin && v.password ? passwordProblems(v.password, { email: v.email.trim(), mobile: mobileDigits(v.mobile) })[0] : undefined,
     }
     setErrors(next)
     if (Object.values(next).some(Boolean) || Object.keys(pErrors).length) return
@@ -311,15 +444,17 @@ function InviteDialog({ pharmacyName, withRole, withAccess, limitTo, suggestOwne
     const role = withRole ? (v.role as 'owner' | 'employee') : 'employee'
     const p = profilePatch(profileOf(null), profile)
     const staffAccess = withAccess && role === 'employee' ? { preset: access.preset, ...(access.custom ? { permissions: access.permissions } : {}) } : {}
+    const input: PharmacyStaffInput = { name, email, role, mobile: mobileDigits(v.mobile) || undefined, ...staffAccess, ...(Object.fromEntries(Object.entries(p).filter(([, x]) => x !== null)) as Partial<PharmacyStaffInput>), ...(role === 'owner' ? { designation: undefined } : {}) }
     try {
-      const outcome = await act(
-        () => invite({ name, email, role, mobile: mobileDigits(v.mobile) || undefined, ...staffAccess, ...(Object.fromEntries(Object.entries(p).filter(([, x]) => x !== null)) as Partial<PharmacyStaffInput>), ...(role === 'owner' ? { designation: undefined } : {}) }),
-        (o) => (o?.emailQueued ? `Invitation emailed to ${email}` : `${name} is invited. Share the link with them.`),
-      )
+      if (createLogin) {
+        onLoginCreated(await act(() => createLogin({ ...input, ...(v.password ? { password: v.password } : {}) }), (c) => sentText(c)))
+        return
+      }
+      const outcome = await act(() => invite(input), (o) => (o?.emailQueued ? `Invitation emailed to ${email}` : `${name} is invited. Share the link with them.`))
       onInvited(name, email, outcome)
     } catch (err) {
       if (err instanceof ApiError) {
-        const inline = Object.fromEntries(Object.entries(err.fields).filter(([k, m]) => ['name', 'email', 'mobile'].includes(k) && m[0]).map(([k, m]) => [k, m[0]]))
+        const inline = Object.fromEntries(Object.entries(err.fields).filter(([k, m]) => ['name', 'email', 'mobile', 'password'].includes(k) && m[0]).map(([k, m]) => [k, m[0]]))
         setErrors((x) => ({ ...x, ...inline }))
         setServerError(Object.keys(inline).length ? null : errorText(err))
       }
@@ -343,13 +478,30 @@ function InviteDialog({ pharmacyName, withRole, withAccess, limitTo, suggestOwne
 
   return (
     <Dialog open onOpenChange={(o) => !o && close()}>
-      <DialogContent title={`Invite to ${pharmacyName}`} description={withRole ? 'Owners have everything; staff get the access you choose below.' : 'Choose their role preset, or tick exactly what they can do.'} className="max-w-4xl">
+      <DialogContent
+        title={createLogin ? `Create a login for ${pharmacyName}` : `Invite to ${pharmacyName}`}
+        description={createLogin ? 'Set up their user ID and a temporary password; we send them by email (and SMS when set up) and show them to you once.' : withRole ? 'Owners have everything; staff get the access you choose below.' : 'Choose their role preset, or tick exactly what they can do.'}
+        className="max-w-4xl"
+      >
         <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
           <DialogBody className="space-y-5">
             <section className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
               {input('name')}
               {input('email')}
               {input('mobile')}
+              {createLogin ? (
+                <div className="sm:col-span-2">
+                  <Label htmlFor="invite-password">Temporary password</Label>
+                  <div className="flex gap-2">
+                    <Input id="invite-password" type="text" value={v.password} onChange={(e) => set('password', e.target.value)} placeholder="Leave blank to generate one" aria-invalid={Boolean(errors.password)} autoComplete="new-password" spellCheck={false} className="font-mono" />
+                    <Button type="button" variant="secondary" onClick={() => set('password', generatePassword())} disabled={busy}>
+                      <Sparkles />
+                      Generate
+                    </Button>
+                  </div>
+                  {errors.password ? <p className="mt-1 text-caption text-critical-700">{errors.password}</p> : <p className="mt-1 text-caption text-ink-400">The email is their user ID. They must choose their own password when they first sign in.</p>}
+                </div>
+              ) : null}
               {withRole ? (
                 <div>
                   <Label htmlFor="invite-role">
@@ -372,7 +524,7 @@ function InviteDialog({ pharmacyName, withRole, withAccess, limitTo, suggestOwne
             ) : (
               <>
                 <Button type="button" variant="secondary" onClick={close} disabled={busy}>Cancel</Button>
-                <Button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send invite'}</Button>
+                <Button type="submit" disabled={busy}>{busy ? (createLogin ? 'Creating…' : 'Sending…') : createLogin ? 'Create & send' : 'Send invite'}</Button>
               </>
             )}
           </DialogFooter>

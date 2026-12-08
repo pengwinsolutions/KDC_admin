@@ -140,7 +140,8 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
       const result = partner ? await updatePharmacy(partner.id, input) : await createPharmacy(input)
       setSaved(true)
       toast.success(partner ? `${result.name} updated` : `${result.name} added as ${result.id}`)
-      router.push(`${back}&open=${encodeURIComponent(result.id)}`)
+      // A new partner opens on its Documents tab, to upload the drug licences and GST certificate next.
+      router.push(`${back}&open=${encodeURIComponent(result.id)}${partner ? '' : '&ptab=compliance&new=1'}`)
     } catch (e) {
       const fields = serverErrors(e)
       setErrors(fields)

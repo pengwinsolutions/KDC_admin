@@ -17,7 +17,7 @@ import { signOutLive } from '@/lib/api/session'
 import { cn } from '@/lib/utils'
 import { LOGIN, loginUrl } from '@/lib/portal'
 import { HOME, kindOf, useSessionStore, type Session } from '@/store/session.store'
-import { ChangePasswordDialog, SessionsDialog } from './account-dialogs'
+import { ChangePasswordDialog, ForcedPasswordChange, SessionsDialog } from './account-dialogs'
 import { WrongPortal } from './wrong-portal'
 import { NoAccess } from './no-access'
 import { GlobalOverlays } from './overlays'
@@ -196,6 +196,22 @@ function PortalTopbar({ config }: { config: PortalConfig }) {
   )
 }
 
+/** The forced change-password step; once changed, the portal opens as usual (this tab keeps its session). */
+function MustChangePassword({ session, kind }: { session: Session; kind: PortalConfig['kind'] }) {
+  const router = useRouter()
+  const signOut = useSessionStore((s) => s.signOut)
+  const changed = () => {
+    const { accessToken } = useSessionStore.getState()
+    useSessionStore.getState().signIn({ ...session, mustChangePassword: false }, accessToken ?? undefined)
+  }
+  const leave = async () => {
+    if (LIVE) await signOutLive(kind)
+    else signOut()
+    router.replace(LOGIN[kind])
+  }
+  return <ForcedPasswordChange email={session.email} onChanged={changed} onSignOut={() => void leave()} />
+}
+
 /**
  * The frame of the Partner and patient portals: the admin shell's look with its
  * own navigation. Only that portal's session gets in: signed out, to this
@@ -226,6 +242,9 @@ export function PortalShell({ config, children }: { config: PortalConfig; childr
   }
 
   if (hydrated && session && !mine) return <WrongPortal portal={config.kind} session={session} />
+
+  // A password KDC+ set (a login it created or reset): changed first; the server refuses everything else until then.
+  if (hydrated && session && mine && session.mustChangePassword) return <MustChangePassword session={session} kind={config.kind} />
 
   if (!hydrated || !session || !mine) {
     return (

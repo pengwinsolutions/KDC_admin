@@ -26,7 +26,7 @@ import { AdminOrderChanges, AdminOrderDocuments, PrescriptionFiles } from './Ord
 import { CountTabs } from '../kdc-store/ui'
 import { CodeState, DeclineHistory, DeliveryAttempts, FleetChip, HandedBackChip, OrderStatusBadge, OrderTimeline, ProofPhoto, RiderLine, SlaChip, cashText, rxRecordItems } from '../pharmacy-portal/order-wave2'
 import { canGiveToFleet, FleetAssignDialog, fleetActionLabel } from './FleetAssignDialog'
-import { PartnerSheet, partnerHref } from './PartnerSheet'
+import { PARTNER_TABS, PartnerSheet, partnerHref, type PartnerTab } from './PartnerSheet'
 // Wave 3: assignment with the store rules (refusals, override), partner store status.
 import { AssignDialog } from './AssignDialog'
 import { Chip } from './partner/shared'
@@ -141,7 +141,13 @@ const paymentText = (o: PharmacyOrder) => {
 
 export function PharmacyScreen() {
   const [selected, setSelected] = useState<PharmacyOrder | null>(null)
-  const [partner, setPartner] = useState<Pharmacy | null>(null)
+  const [partner, setPartnerState] = useState<Pharmacy | null>(null)
+  const [partnerTab, setPartnerTab] = useState<PartnerTab | undefined>(undefined)
+  /** Opens a partner's sheet (on `tab`, else Details). */
+  const setPartner = (p: Pharmacy | null, t?: PartnerTab) => {
+    setPartnerTab(t)
+    setPartnerState(p)
+  }
   const [fleetFor, setFleetFor] = useState<PharmacyOrder | null>(null)
   const [assignFor, setAssignFor] = useState<PharmacyOrder | null>(null)
   const router = useRouter()
@@ -149,15 +155,19 @@ export function PharmacyScreen() {
   const tab = params.get('tab') === 'partners' ? 'partners' : 'orders'
   const setTab = (t: string) => router.replace(t === 'partners' ? '/pharmacy?tab=partners' : '/pharmacy', { scroll: false })
   const openCode = params.get('open')
-  // After saving on the partner page (?tab=partners&open=<code>), show that partner's details.
+  const ptab = params.get('ptab')
+  const openTab = PARTNER_TABS.includes(ptab as PartnerTab) ? (ptab as PartnerTab) : undefined
+  // A partner just added (&new=1): its Documents tab asks for the licences next.
+  const justAdded = params.get('new') === '1' && Boolean(openCode) && partner?.id === openCode
+  // After saving on the partner page (?tab=partners&open=<code>[&ptab=<tab>]), show that partner's sheet.
   useEffect(() => {
     if (!openCode) return
     let alive = true
-    getPharmacy(openCode).then((p) => alive && setPartner(p), () => undefined)
+    getPharmacy(openCode).then((p) => alive && (setPartnerTab(openTab), setPartnerState(p)), () => undefined)
     return () => {
       alive = false
     }
-  }, [openCode])
+  }, [openCode, openTab])
   const closePartner = () => {
     setPartner(null)
     if (openCode) router.replace('/pharmacy?tab=partners', { scroll: false })
@@ -376,7 +386,7 @@ export function PharmacyScreen() {
   const partnerActions = (p: Pharmacy): RowAction[] => [
     { label: 'Details & staff', icon: Users, onSelect: () => setPartner(p) },
     { label: 'Open full page', icon: Maximize2, onSelect: () => router.push(partnerHref(p.id)) },
-    ...(LIVE ? [{ label: 'Store settings', icon: Settings2, onSelect: () => router.push(`${partnerHref(p.id)}?tab=settings`) }, { label: 'Compliance', icon: ShieldCheck, onSelect: () => router.push(`${partnerHref(p.id)}?tab=compliance`) }] : []),
+    ...(LIVE ? [{ label: 'Store settings', icon: Settings2, onSelect: () => router.push(`${partnerHref(p.id)}?tab=settings`) }, { label: 'Documents & compliance', icon: ShieldCheck, onSelect: () => setPartner(p, 'compliance') }] : []),
     ...(canEdit ? [
     { label: 'Edit partner', icon: Pencil, onSelect: () => router.push(editHref(p.id)) },
     p.status === 'active'
@@ -417,7 +427,7 @@ export function PharmacyScreen() {
           <DataTable key={queue} fixedFilters={queue ? { queue } : undefined} fetcher={listOrders} columns={orderColumns} rowKey={(o) => o.id} filters={orderFilters} searchPlaceholder="Search order, patient, pharmacy" onRowClick={setSelected} actions={orderActions} reloadSignal={signal} defaultSort={{ key: 'placedAt', dir: 'desc' }} exportName="kdc-pharmacy-orders" emptyTitle={queue === 'handed_back' ? 'No handed-back orders' : queue === 'late' ? 'No late orders' : queue === 'delivery_failed' ? 'No failed deliveries' : 'No orders'} emptyBody={queue === 'handed_back' ? 'Orders a pharmacy declines wait here for you to reassign.' : queue === 'late' ? 'Orders past their accept or pack deadline appear here.' : queue === 'delivery_failed' ? 'Orders whose delivery attempt failed wait here to go out again or back to the store.' : undefined} />
         </TabsContent>
         <TabsContent value="partners">
-          <DataTable fetcher={listPharmacies} columns={partnerColumns} rowKey={(p) => p.id} filters={partnerFilters} onRowClick={setPartner} searchPlaceholder="Search store, city, licence" actions={partnerActions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-pharmacy-partners" emptyTitle="No partners yet" />
+          <DataTable fetcher={listPharmacies} columns={partnerColumns} rowKey={(p) => p.id} filters={partnerFilters} onRowClick={(p) => setPartner(p)} searchPlaceholder="Search store, city, licence" actions={partnerActions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-pharmacy-partners" emptyTitle="No partners yet" />
         </TabsContent>
       </Tabs>
       <Sheet open={Boolean(selected)} onOpenChange={(o) => {
@@ -470,7 +480,7 @@ export function PharmacyScreen() {
         }}
       />
       <Sheet open={Boolean(partner)} onOpenChange={(o) => !o && closePartner()}>
-        {partner ? <PartnerSheet key={partner.id} partner={partner} onEdit={() => router.push(editHref(partner.id))} onChanged={reload} /> : null}
+        {partner ? <PartnerSheet key={`${partner.id}:${partnerTab ?? ''}`} partner={partner} initialTab={partnerTab} isNew={justAdded} onEdit={() => router.push(editHref(partner.id))} onChanged={reload} /> : null}
       </Sheet>
     </>
   )

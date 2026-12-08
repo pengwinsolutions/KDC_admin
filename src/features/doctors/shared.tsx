@@ -78,10 +78,11 @@ export function Rating({ rating, reviews, compact }: { rating: number; reviews: 
   )
 }
 
+/** Audio consultations are retired: a legacy audio fee stays on the record but isn't shown. */
 export function Fees({ fees }: { fees: Record<ConsultMode, number | null> }) {
   return (
     <span className="tnum inline-flex gap-2 whitespace-nowrap text-body-sm">
-      {(['video', 'audio', 'clinic'] as ConsultMode[]).map((m) => (
+      {(['video', 'clinic'] as ConsultMode[]).map((m) => (
         <span key={m} title={fees[m] === null ? `${MODE_LABEL[m]}: not offered` : `${MODE_LABEL[m]}: ${rupee(fees[m]!)}`}>
           <span className="text-caption text-ink-400">{MODE_SHORT[m]}</span> {fees[m] === null ? <span className="text-ink-300">—</span> : rupee(fees[m]!)}
         </span>

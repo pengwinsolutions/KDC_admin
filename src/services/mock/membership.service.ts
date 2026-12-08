@@ -116,6 +116,18 @@ export const updatePlan = (id: string, input: PlanInput) =>
     return { ...row }
   })
 
+/** DELETE /v1/membership/plans/:id: only a plan nobody ever subscribed to. */
+export const deletePlan = (id: string) =>
+  respond(() => {
+    const d = db()
+    const row = byId(d.plans, id)
+    const n = d.members.filter((m) => m.planId === id).length
+    if (n) throw new ApiError(`${n} ${n === 1 ? 'subscription uses' : 'subscriptions use'} this plan, so it can't be deleted. Switch off "On sale in the app" to stop new purchases.`, 409)
+    d.plans = d.plans.filter((p) => p.id !== id)
+    commit('plans')
+    logPlan(row.name, 'Plan deleted')
+  })
+
 /** A plan's code from its name ("6 months plus" → "6-months-plus"), as the server accepts it. */
 export const planCode = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '') || 'plan'
 

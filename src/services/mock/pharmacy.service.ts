@@ -1,4 +1,4 @@
-import type { InviteOutcome, ListParams, OrderStatus, Paged, Pharmacy, PharmacyStaff, PharmacyStaffAccessInput, PharmacyStaffInput, PharmacyStaffProfile } from '@/types'
+import type { InviteOutcome, IssuedCredentials, ListParams, OrderStatus, Paged, Pharmacy, PharmacyStaff, PharmacyStaffAccessInput, PharmacyStaffInput, PharmacyStaffProfile } from '@/types'
 import type { InventoryRow, Movement } from '../portal/inventory'
 import { nowIso } from '@/lib/clock'
 import { ApiError, audit, byId, commit, db, nextId, query, respond } from './core'
@@ -190,6 +190,20 @@ export const resendPharmacyInvite = (code: string, id: string, shareLink: boolea
   respond((): InviteOutcome | null => {
     staffOf(code, id)
     throw new ApiError(shareLink ? 'Invitation links need the KDC+ server.' : 'Invitation emails need the KDC+ server.', 422)
+  })
+
+export const createPharmacyLogin = (code: string, input: PharmacyStaffInput & { password?: string }) =>
+  respond((): IssuedCredentials => {
+    byId(db().pharmacies, code)
+    void input
+    throw new ApiError('Creating sign-in logins needs the KDC+ server.', 422)
+  })
+
+export const resetPharmacyLogin = (code: string, id: string, password?: string) =>
+  respond((): IssuedCredentials => {
+    staffOf(code, id)
+    void password
+    throw new ApiError('Resetting passwords needs the KDC+ server.', 422)
   })
 
 export const revokePharmacyInvite = (code: string, id: string): Promise<void> => respond(() => void staffOf(code, id))

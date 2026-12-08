@@ -1,6 +1,6 @@
 import { api } from '@/lib/api/http'
 import { allPages, listQuery, mapPage, pagedList } from '@/lib/api/list'
-import type { InviteOutcome, ListParams, OrderLine, OrderStatus, Paged, Pharmacy, PharmacyOrder, PharmacyStaff, PharmacyStaffAccessInput, PharmacyStaffInput, PharmacyStaffProfile } from '@/types'
+import type { InviteOutcome, IssuedCredentials, ListParams, OrderLine, OrderStatus, Paged, Pharmacy, PharmacyOrder, PharmacyStaff, PharmacyStaffAccessInput, PharmacyStaffInput, PharmacyStaffProfile } from '@/types'
 import { nextOrderStatus } from '../mock/pharmacy.service'
 import type { PartnerPharmacy, PharmacyInput } from '../mock/pharmacy.service'
 import { localPage } from './labs.service'
@@ -343,6 +343,26 @@ const staffPath = (code: string, id?: string) => `/admin/pharmacies/${encodeURIC
 export async function invitePharmacyStaff(code: string, input: PharmacyStaffInput): Promise<InviteOutcome | null> {
   const r = await api.post<{ invitation?: InviteOutcome }>(staffPath(code), { name: input.name, email: input.email, role: input.role, ...(input.mobile ? { mobile: input.mobile } : {}), ...inviteExtras(input) })
   return toOutcome(r?.invitation)
+}
+
+type CredentialsReply = { name: string | null; email: string; credentials: Omit<IssuedCredentials, 'name'> }
+
+/** The sign-in page is this panel's own (/partner/login on the address the admin is using). */
+const toCredentials = (r: CredentialsReply): IssuedCredentials => ({
+  ...r.credentials,
+  name: r.name ?? r.email,
+  loginUrl: typeof window !== 'undefined' ? new URL('/partner/login', window.location.origin).toString() : r.credentials.loginUrl,
+})
+
+/** POST …/staff/credentials {name, email, mobile?, role, …, password? (left out: generated)}: an active login they must change at first sign-in; the password comes back once. */
+export async function createPharmacyLogin(code: string, input: PharmacyStaffInput & { password?: string }): Promise<IssuedCredentials> {
+  const r = await api.post<CredentialsReply>(`${staffPath(code)}/credentials`, { name: input.name, email: input.email, role: input.role, ...(input.mobile ? { mobile: input.mobile } : {}), ...(input.password ? { password: input.password } : {}), ...inviteExtras(input) })
+  return toCredentials(r)
+}
+
+/** POST …/staff/:id/credentials {password?}: a new temporary password, sent; signed out everywhere. */
+export async function resetPharmacyLogin(code: string, id: string, password?: string): Promise<IssuedCredentials> {
+  return toCredentials(await api.post<CredentialsReply>(`${staffPath(code, id)}/credentials`, password ? { password } : {}))
 }
 
 /** POST …/staff/:id/invite {shareLink}: a new link (the old one stops working). */

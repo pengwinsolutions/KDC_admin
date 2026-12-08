@@ -71,6 +71,10 @@ export interface EarningLine {
   fee: number
   commission: number
   earning: number
+  /** Live: what earned it; a `reversal` is a refunded consultation taken back after it was paid out or put in a payout. */
+  kind?: 'consultation' | 'no_show' | 'late_cancel' | 'reversal'
+  /** Live: `reversed` was refunded before any payout, so it is not paid. */
+  status?: 'processing' | 'paid' | 'reversed'
 }
 
 export type PayoutStatus = 'scheduled' | 'processing' | 'paid' | 'failed' | 'on_hold'

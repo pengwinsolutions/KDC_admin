@@ -211,6 +211,21 @@ export interface InviteOutcome {
   link: string | null
 }
 
+/**
+ * A Partner portal login KDC+ created or reset: the user ID (their email) and the temporary
+ * password, returned once by the server (never shown again), and where it was sent.
+ */
+export interface IssuedCredentials {
+  name: string
+  userId: string
+  password: string
+  generated: boolean
+  /** This panel's Partner portal sign-in page. */
+  loginUrl: string
+  sentVia: ('email' | 'sms')[]
+  delivery: Record<'email' | 'sms', { status: 'sent' | 'skipped' | 'failed'; reason: string | null; to: string | null }>
+}
+
 export interface PharmacyStaffInput {
   name: string
   email: string

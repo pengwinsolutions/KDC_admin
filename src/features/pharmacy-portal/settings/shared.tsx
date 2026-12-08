@@ -76,12 +76,16 @@ export function fileProblem(file: File, rules: UploadRules): string | null {
   return null
 }
 
-/** A PDF / image picker with the server's size limit, the chosen file and a remove button. */
+/** What the server takes for pharmacy documents (purpose pharmacy_document), within Settings → Uploads. */
+export const DOCUMENT_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png']
+
+/** A PDF / JPG / PNG picker (pharmacy documents) with the server's size limit, the chosen file and a remove button. */
 export function FilePicker({ id, label, file, onChange, error, required, hint }: { id: string; label: string; file: File | null; onChange: (f: File | null) => void; error?: string | null; required?: boolean; hint?: string }) {
-  const rules = useUploadRules()
+  const server = useUploadRules()
+  const rules = { ...server, types: server.types.filter((t) => DOCUMENT_FILE_TYPES.includes(t)) }
   const ref = useRef<HTMLInputElement>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const accept = [...rules.types, '.pdf', '.jpg', '.jpeg', '.png', '.heic'].join(',')
+  const accept = [...rules.types, ...(rules.types.includes('application/pdf') ? ['.pdf'] : []), ...(rules.types.includes('image/jpeg') ? ['.jpg', '.jpeg'] : []), ...(rules.types.includes('image/png') ? ['.png'] : [])].join(',')
   const pick = (f: File | undefined) => {
     if (ref.current) ref.current.value = ''
     if (!f) return
@@ -120,7 +124,7 @@ export function FilePicker({ id, label, file, onChange, error, required, hint }:
         >
           <Paperclip className="size-5 text-ink-300" aria-hidden />
           <span className="text-body-sm font-medium text-brand-700">Choose a file or drop it here</span>
-          <span className="text-caption text-ink-400">PDF or photo, up to {rules.maxMb} MB</span>
+          <span className="text-caption text-ink-400">{rules.types.map((t) => TYPE_LABEL[t] ?? t).join(', ')}, up to {rules.maxMb} MB</span>
         </button>
       )}
       <p id={`${id}-help`} className={cn('mt-1 text-caption', shown ? 'text-critical-700' : 'text-ink-400')} role={shown ? 'alert' : undefined}>

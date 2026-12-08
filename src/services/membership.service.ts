@@ -4,5 +4,5 @@ import * as live from './live/membership.service'
 import * as mock from './mock/membership.service'
 
 const impl: typeof mock = LIVE ? live : mock
-export const { listMembers, getMembershipStats, extendMember, cancelMember, setAutoRenew, getPlans, createPlan, updatePlan, updatePlanConfig, effectiveRate, planRate, MAX_DISCOUNT } = impl
+export const { listMembers, getMembershipStats, extendMember, cancelMember, setAutoRenew, getPlans, createPlan, updatePlan, deletePlan, updatePlanConfig, effectiveRate, planRate, MAX_DISCOUNT } = impl
 export type { PlanInput } from './mock/membership.service'

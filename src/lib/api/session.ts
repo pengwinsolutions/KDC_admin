@@ -64,6 +64,8 @@ interface PharmacyMe {
   user: { id: number | string; name: string | null; email: string; mobile: string | null }
   role: 'owner' | 'employee'
   pharmacy: { code: string; name: string; status: string; city?: string | null; locality?: string | null; phone?: string | null }
+  /** KDC+ created or reset this password: only changing it works until then. */
+  passwordChangeRequired?: boolean
 }
 
 /** Pharmacy partner owner or staff (GET /pharmacy-portal/me). */
@@ -79,6 +81,7 @@ async function pharmacyProfile(accessToken: string): Promise<AdminSession> {
     pharmacy: me.pharmacy,
     pharmacyRole: me.role === 'owner' ? 'owner' : 'employee',
     mobile: me.user.mobile ?? undefined,
+    ...(me.passwordChangeRequired ? { mustChangePassword: true } : {}),
   }
 }
 

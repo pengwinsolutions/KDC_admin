@@ -15,7 +15,7 @@ import { count, date, humanize, rupee, rupeeCompact } from '@/lib/format'
 import { plainOpts } from '@/lib/options'
 import { SPECIALTIES } from '@/services/reference.service'
 import { getEarningLines, getEarningsStats, listDoctorEarnings } from '@/services/earnings.service'
-import type { DoctorEarning } from '@/types'
+import type { DoctorEarning, EarningLine } from '@/types'
 
 const PERIODS = [{ value: '30', label: 'Last 30 days' }, { value: '60', label: 'Last 60 days' }, { value: '90', label: 'Last 90 days' }]
 /** Built on render: specialties and categories come from the server in live mode. */
@@ -61,13 +61,19 @@ export function EarningsScreen() {
   )
 }
 
+/** "Consultation", "No-show", "Late cancel", "Refund (clawback)" or "Refunded (not paid)". */
+function lineKind(l: EarningLine): string {
+  if (l.status === 'reversed') return 'Refunded (not paid)'
+  return l.kind === 'reversal' ? 'Refund (clawback)' : l.kind === 'no_show' ? 'No-show' : l.kind === 'late_cancel' ? 'Late cancel' : 'Consultation'
+}
+
 function EarningDrawer({ row, days }: { row: DoctorEarning; days: number }) {
   const fetcher = useCallback(() => getEarningLines(row.doctorId, days), [row.doctorId, days])
   const { data } = useResource(fetcher, `${row.doctorId}:${days}`)
 
   function statement() {
     if (!data) return
-    downloadCsv(`statement-${row.doctorId}-${days}d.csv`, ['Date', 'Booking', 'Patient', 'Mode', 'Fee', 'Platform fee', 'Earning'], data.map((l) => [date(l.at), l.id, l.patientName, l.mode, l.fee, l.commission, l.earning]))
+    downloadCsv(`statement-${row.doctorId}-${days}d.csv`, ['Date', 'Booking', 'Patient', 'Mode', 'Type', 'Status', 'Fee', 'Platform fee', 'Earning'], data.map((l) => [date(l.at), l.id, l.patientName, l.mode, lineKind(l), l.status ?? '', l.fee, l.commission, l.status === 'reversed' ? 0 : l.earning]))
     toast.success('Statement downloaded')
   }
 
@@ -78,12 +84,13 @@ function EarningDrawer({ row, days }: { row: DoctorEarning; days: number }) {
       {!data ? <Skeleton className="h-40" /> : data.length ? (
         <ul className="divide-y divide-ink-50">
           {data.slice(0, 40).map((l) => (
-            <li key={l.id} className="tnum flex items-center justify-between gap-3 py-2 text-body-sm">
+            <li key={`${l.id}:${l.kind ?? 'consultation'}`} className="tnum flex items-center justify-between gap-3 py-2 text-body-sm">
               <span className="min-w-0">
                 <span className="block truncate text-ink-800">{l.patientName} · {humanize(l.mode)}</span>
-                <span className="block text-caption text-ink-400">{date(l.at)} · fee {rupee(l.fee)}</span>
+                <span className="block text-caption text-ink-400">{date(l.at)} · {lineKind(l)} · fee {rupee(l.fee)}</span>
               </span>
-              <span>{rupee(l.earning)}</span>
+              {/* Refunded before any payout: shown, but not paid. */}
+              <span className={l.status === 'reversed' ? 'text-ink-400 line-through' : l.earning < 0 ? 'text-critical-700' : undefined}>{l.earning < 0 ? `−${rupee(-l.earning)}` : rupee(l.earning)}</span>
             </li>
           ))}
         </ul>

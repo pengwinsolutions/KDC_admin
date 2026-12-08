@@ -1,6 +1,6 @@
 'use client'
 import { useState } from 'react'
-import { Crown, History, Pencil, Plus, RotateCcw, Save, Stethoscope, Pill, FlaskConical } from 'lucide-react'
+import { Crown, History, Pencil, Plus, RotateCcw, Save, Stethoscope, Pill, FlaskConical, Trash2 } from 'lucide-react'
 import { EmptyState, ErrorState, PageHeader, Panel, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
@@ -9,8 +9,8 @@ import { useResource } from '@/hooks/useResource'
 import { count, dateTime, rupee } from '@/lib/format'
 import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
-import { MAX_DISCOUNT, createPlan, effectiveRate, getPlans, planRate, updatePlan, updatePlanConfig, type PlanInput } from '@/services/membership.service'
-import { openForm } from '@/store/overlay.store'
+import { MAX_DISCOUNT, createPlan, deletePlan, effectiveRate, getPlans, planRate, updatePlan, updatePlanConfig, type PlanInput } from '@/services/membership.service'
+import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { BenefitArea, Plan, PlanConfig } from '@/types'
 
@@ -64,6 +64,20 @@ export function PlansScreen() {
       },
     })
 
+  const remove = (p: Plan) =>
+    confirmAction({
+      title: `Delete the ${p.name} plan?`,
+      description: data.membersByPlan[p.id]
+        ? `${count(data.membersByPlan[p.id])} active subscribers are on this plan, so it can't be deleted. Edit it and switch off "On sale in the app" to stop new purchases.`
+        : 'It disappears from the patient app and this page. Only a plan nobody has ever bought can be deleted; otherwise take it off sale instead.',
+      confirmLabel: 'Delete plan',
+      destructive: true,
+      onConfirm: async () => {
+        await act(() => deletePlan(p.id), `${p.name} plan deleted`)
+        reload()
+      },
+    })
+
   return (
     <>
       <PageHeader
@@ -101,7 +115,12 @@ export function PlansScreen() {
                 )
               })}
             </div>
-            {can('membership.edit') ? <Button variant="secondary" className="mt-4 w-full" onClick={() => edit(p)} aria-label={`Edit ${p.name} plan`}><Pencil />Edit plan</Button> : null}
+            {can('membership.edit') ? (
+              <div className="mt-4 flex gap-2">
+                <Button variant="secondary" className="flex-1" onClick={() => edit(p)} aria-label={`Edit ${p.name} plan`}><Pencil />Edit plan</Button>
+                <Button variant="destructive-soft" onClick={() => remove(p)} aria-label={`Delete ${p.name} plan`}><Trash2 />Delete</Button>
+              </div>
+            ) : null}
           </article>
         ))}
       </div>

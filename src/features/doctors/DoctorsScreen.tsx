@@ -21,7 +21,7 @@ import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { DoctorBulkAction, DoctorRow, PatientBulkResult, SortDir } from '@/types'
 import { openDoctorOrReview, openNextApplication } from '../verification/next-application'
-import { changeDoctorStatus, editHref, markOnLeave, suspendDoctor } from './doctor-actions'
+import { changeDoctorStatus, editHref, markOnLeave, suspendDoctor, validateReason } from './doctor-actions'
 import { Commission, ContactCell, DoctorCell, DoctorStatusBadge, Duty, Fees, NextSlot, Rating, When, commissionLabel, pct, useDoctorUrl } from './shared'
 
 const FILTER_KEYS = ['status', 'verificationStatus', 'specialty', 'city', 'duty', 'mode', 'ratingMin', 'ratingMax', 'feeMin', 'feeMax', 'joinedFrom', 'joinedTo', 'attention'] as const
@@ -102,7 +102,7 @@ function columns(finance: boolean): Column<DoctorRow>[] {
       },
       csv: (d) => d.noShowRate90d ?? '',
     },
-    { key: 'fee', header: 'Fees', sortable: true, hideBelow: '2xl', cell: (d) => <Fees fees={d.fees} />, csv: (d) => [d.fees.video, d.fees.audio, d.fees.clinic].map((f) => f ?? '-').join(' / ') },
+    { key: 'fee', header: 'Fees', sortable: true, hideBelow: '2xl', cell: (d) => <Fees fees={d.fees} />, csv: (d) => [d.fees.video, d.fees.clinic].map((f) => f ?? '-').join(' / ') },
     { key: 'commission', header: 'Commission', hideBelow: '2xl', cell: (d) => <Commission c={d.commission} />, csv: (d) => commissionLabel(d.commission) },
     ...(finance
       ? [{ key: 'earnings', header: 'Earnings 30d', sortable: true, align: 'right' as const, hideBelow: 'xl' as const, cell: (d: DoctorRow) => (d.earnings30d ? <span className="tnum whitespace-nowrap" title={`Gross ${rupee(d.earnings30d.gross)} · doctor’s share ${rupee(d.earnings30d.net)} · pending payout ${rupee(d.pendingPayout ?? 0)}`}>{rupee(d.earnings30d.net)}</span> : muted), csv: (d: DoctorRow) => d.earnings30d?.net ?? '' }]
@@ -190,7 +190,7 @@ export function DoctorsScreen() {
                 description: 'Each leaves the directory; their upcoming appointments are cancelled with full refunds. Doctors not yet verified are skipped. Each is checked and recorded in the audit log on its own.',
                 confirmLabel: 'Suspend',
                 destructive: true,
-                reason: { label: 'Reason', placeholder: 'Why are these doctors being suspended?' },
+                reason: { label: 'Reason', placeholder: 'Why are these doctors being suspended?', validate: validateReason },
                 onConfirm: (reason) => runBulk(rows, 'suspend', clear, { reason }),
               })
             }

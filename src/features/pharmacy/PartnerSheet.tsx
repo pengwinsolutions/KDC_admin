@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useResource } from '@/hooks/useResource'
 import { LIVE } from '@/lib/api/config'
 import { date } from '@/lib/format'
-import { invitePharmacyStaff, listPartnerInventory, listPartnerMovements, listPharmacyStaff, resendPharmacyInvite, revokePharmacyInvite, setPharmacyStaffAccess, setPharmacyStaffBlocked, signOutPharmacyStaff, updatePharmacyStaffProfile, type PartnerPharmacy } from '@/services/pharmacy.service'
+import { createPharmacyLogin, invitePharmacyStaff, listPartnerInventory, listPartnerMovements, listPharmacyStaff, resendPharmacyInvite, resetPharmacyLogin, revokePharmacyInvite, setPharmacyStaffAccess, setPharmacyStaffBlocked, signOutPharmacyStaff, updatePharmacyStaffProfile, type PartnerPharmacy } from '@/services/pharmacy.service'
 import { getCompliance, getStoreProfile } from '@/services/pharmacy-partner.service'
 import { can } from '@/store/session.store'
 import type { ListParams, Pharmacy } from '@/types'
@@ -26,7 +26,7 @@ export const partnerHref = (code: string) => `/pharmacy/partners/${encodeURIComp
 
 export type PartnerTab = 'details' | 'settings' | 'compliance' | 'availability' | 'inventory' | 'movements' | 'registers' | 'finance' | 'activity'
 export const PARTNER_TABS: PartnerTab[] = ['details', 'settings', 'compliance', 'availability', 'inventory', 'movements', 'registers', 'finance', 'activity']
-const TAB_LABEL: Record<PartnerTab, string> = { details: 'Details', settings: 'Settings', compliance: 'Compliance', availability: 'Availability', inventory: 'Inventory', movements: 'Movements', registers: 'Registers', finance: 'Finance', activity: 'Activity' }
+const TAB_LABEL: Record<PartnerTab, string> = { details: 'Details', settings: 'Settings', compliance: 'Documents', availability: 'Availability', inventory: 'Inventory', movements: 'Movements', registers: 'Registers', finance: 'Finance', activity: 'Activity' }
 
 /** The store status pill (Open now / Closed / Paused / On compliance hold), live only. */
 export function PartnerStatus({ partner, tick = 0 }: { partner: Pharmacy; tick?: number }) {
@@ -41,9 +41,9 @@ export function PartnerStatus({ partner, tick = 0 }: { partner: Pharmacy; tick?:
  * (read-only) its availability, stock, ledger, H1/X registers and activity log. Shared by the
  * partner sheet and the full page (`/pharmacy/partners/:code`).
  */
-export function PartnerTabs({ partner: initial, tab, onTab, onPartnerChange, onStatusChange }: { partner: PartnerPharmacy; tab?: PartnerTab; onTab?: (t: PartnerTab) => void; onPartnerChange?: (p: PartnerPharmacy) => void; onStatusChange?: () => void }) {
+export function PartnerTabs({ partner: initial, tab, onTab, onPartnerChange, onStatusChange, initialTab = 'details', isNew }: { partner: PartnerPharmacy; tab?: PartnerTab; onTab?: (t: PartnerTab) => void; onPartnerChange?: (p: PartnerPharmacy) => void; onStatusChange?: () => void; initialTab?: PartnerTab; isNew?: boolean }) {
   const [partner, setPartner] = useState<PartnerPharmacy>(initial)
-  const [own, setOwn] = useState<PartnerTab>('details')
+  const [own, setOwn] = useState<PartnerTab>(initialTab)
   const current = tab ?? own
   const setTab = (t: string) => (onTab ? onTab(t as PartnerTab) : setOwn(t as PartnerTab))
   const changed = (p: PartnerPharmacy) => {
@@ -72,7 +72,7 @@ export function PartnerTabs({ partner: initial, tab, onTab, onPartnerChange, onS
         <DetailsTab partner={p} />
       </TabsContent>
       <TabsContent value="settings">{LIVE ? <SettingsTab partner={p} onPartnerChange={(x) => { changed(x); setTick((n) => n + 1) }} onChanged={() => { setTick((n) => n + 1); onStatusChange?.() }} /> : <NeedsServer what="Store settings" />}</TabsContent>
-      <TabsContent value="compliance">{LIVE ? <ComplianceTab code={p.id} onChanged={() => { setTick((n) => n + 1); onStatusChange?.() }} /> : <NeedsServer what="Compliance" />}</TabsContent>
+      <TabsContent value="compliance">{LIVE ? <ComplianceTab code={p.id} isNew={isNew} onChanged={() => { setTick((n) => n + 1); onStatusChange?.() }} /> : <NeedsServer what="Compliance" />}</TabsContent>
       <TabsContent value="availability">{LIVE ? <AvailabilityTab code={p.id} /> : <NeedsServer what="Availability" />}</TabsContent>
       <TabsContent value="inventory">
         <PartnerInventory partner={p} />
@@ -100,6 +100,8 @@ function DetailsTab({ partner: p }: { partner: PartnerPharmacy }) {
     signOut: (id) => signOutPharmacyStaff(p.id, id),
     setAccess: (id, input) => setPharmacyStaffAccess(p.id, id, input),
     updateProfile: (id, profile) => updatePharmacyStaffProfile(p.id, id, profile),
+    createLogin: (input) => createPharmacyLogin(p.id, input),
+    resetPassword: (id) => resetPharmacyLogin(p.id, id),
   }
   return (
     <>
@@ -155,7 +157,7 @@ function PartnerMovements({ partner: p }: { partner: Pharmacy }) {
 }
 
 /** A partner pharmacy in a side sheet (from the partner list); "Full page" opens the same tabs wider. */
-export function PartnerSheet({ partner, onEdit, onChanged }: { partner: PartnerPharmacy; onEdit: () => void; onChanged?: () => void }) {
+export function PartnerSheet({ partner, onEdit, onChanged, initialTab, isNew }: { partner: PartnerPharmacy; onEdit: () => void; onChanged?: () => void; initialTab?: PartnerTab; isNew?: boolean }) {
   const [tick, setTick] = useState(0)
   const p = partner
   return (
@@ -171,7 +173,7 @@ export function PartnerSheet({ partner, onEdit, onChanged }: { partner: PartnerP
         </>
       }
     >
-      <PartnerTabs partner={p} onPartnerChange={() => { setTick((n) => n + 1); onChanged?.() }} onStatusChange={() => setTick((n) => n + 1)} />
+      <PartnerTabs partner={p} initialTab={initialTab} isNew={isNew} onPartnerChange={() => { setTick((n) => n + 1); onChanged?.() }} onStatusChange={() => setTick((n) => n + 1)} />
     </SheetContent>
   )
 }

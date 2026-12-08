@@ -26,10 +26,12 @@ interface LineRow {
   fee: number
   commission: number
   earning: number
+  kind: EarningLine['kind']
+  status: EarningLine['status']
 }
 
 /** GET /admin/earnings/doctors/:code/lines?days= (no-show and late-cancel credits and reversals included). */
 export async function getEarningLines(doctorId: string, days = 30): Promise<EarningLine[]> {
   const rows = await api.get<LineRow[]>(`/admin/earnings/doctors/${encodeURIComponent(doctorId)}/lines`, { days })
-  return rows.map((r) => ({ id: r.id, at: r.at, patientName: r.patientName ?? '', mode: r.mode, fee: r.fee, commission: r.commission, earning: r.earning }))
+  return rows.map((r) => ({ id: r.id, at: r.at, patientName: r.patientName ?? '', mode: r.mode, fee: r.fee, commission: r.commission, earning: r.earning, kind: r.kind, status: r.status }))
 }

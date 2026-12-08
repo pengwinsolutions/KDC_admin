@@ -166,6 +166,11 @@ export async function updatePlan(id: string, input: PlanInput): Promise<Plan> {
   return toPlan(await api.patch<PlanRow>(`/admin/membership/plans/${encodeURIComponent(id)}`, body))
 }
 
+/** DELETE /admin/membership/plans/:code: only a plan nobody ever bought (409 otherwise: take it off sale instead). */
+export async function deletePlan(id: string): Promise<void> {
+  await api.del(`/admin/membership/plans/${encodeURIComponent(id)}`)
+}
+
 /**
  * POST /admin/membership/plans. The code (used in links and records) comes from the name; if another
  * plan already has it, a short suffix is added once.

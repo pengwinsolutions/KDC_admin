@@ -333,7 +333,8 @@ export interface PharmacyDocument {
   current: boolean
   file: { id: number; name: string; mime: string; sizeBytes: number } | null
   staff: { staffId: number; name: string; pharmacistRegNo: string | null } | null
-  uploadedBy: { id: number | null; name: string } | null
+  /** `kdc`: uploaded by KDC+ on the pharmacy's behalf. */
+  uploadedBy: { id: number | null; name: string; kdc: boolean } | null
   uploadedAt: string
   review: { by: string | null; at: string | null; note: string | null } | null
   replacedBy: number | null
@@ -363,7 +364,7 @@ export const toDocument = (r: Raw): PharmacyDocument => {
     current: r.current !== false,
     file: f ? { id: Number(f.id), name: String(f.name ?? 'document'), mime: String(f.mime ?? ''), sizeBytes: Number(f.sizeBytes ?? 0) } : null,
     staff: st ? { staffId: Number(st.staffId), name: String(st.name ?? ''), pharmacistRegNo: str(st.pharmacistRegNo) } : null,
-    uploadedBy: up ? { id: num(up.id), name: String(up.name ?? '') } : null,
+    uploadedBy: up ? { id: num(up.id), name: String(up.name ?? ''), kdc: up.kdc === true } : null,
     uploadedAt: String(r.uploadedAt ?? r.createdAt ?? ''),
     review: rv ? { by: rv.by && typeof rv.by === 'object' ? str(obj(rv.by).name) : str(rv.by), at: str(rv.at), note: str(rv.note) } : null,
     replacedBy: num(r.replacedBy),
@@ -392,6 +393,30 @@ export async function verifyDocument(id: number, note?: string): Promise<Pharmac
 
 export async function rejectDocument(id: number, note: string): Promise<PharmacyDocument> {
   return toDocument(obj(await api.post<Raw>(`/admin/pharmacy/documents/${id}/reject`, { note: note.trim() })))
+}
+
+/** The body of an upload on the pharmacy's behalf; `verify` (pharmacy.approve) verifies it at once. */
+export interface PartnerDocumentInput {
+  type: DocType
+  number?: string
+  validFrom?: string
+  validUntil?: string
+  fileId: number
+  staffId?: number
+  verify?: boolean
+}
+
+/** POST /files purpose pharmacy_document (PDF, JPG or PNG), before creating the document. */
+export const uploadPartnerDocumentFile = (file: File) => api.upload(file, 'pharmacy_document')
+
+/** POST /admin/pharmacies/:code/documents (pharmacy.edit): KDC+ uploads a document for the pharmacy. */
+export async function uploadPartnerDocument(code: string, input: PartnerDocumentInput): Promise<PharmacyDocument> {
+  return toDocument(obj(await api.post<Raw>(`${P(code)}/documents`, input)))
+}
+
+/** POST /admin/pharmacies/:code/documents/:id/replace: the renewed copy (same type and staff member). */
+export async function replacePartnerDocument(code: string, id: number, input: Omit<PartnerDocumentInput, 'type' | 'staffId'>): Promise<PharmacyDocument> {
+  return toDocument(obj(await api.post<Raw>(`${P(code)}/documents/${id}/replace`, input)))
 }
 
 /* ---------------------------------------------------------------- compliance checklist */

@@ -42,7 +42,8 @@ export interface ComplianceDocument {
   current: boolean
   file: { id: number; name: string; mime: string; sizeBytes: number } | null
   staff: { staffId: number; name: string | null; pharmacistRegNo: string | null } | null
-  uploadedBy: { id: number; name: string | null } | null
+  /** KDC+ uploads on the store's behalf show as {id: null, name: 'KDC+', kdc: true}. */
+  uploadedBy: { id: number | null; name: string | null; kdc?: boolean } | null
   uploadedAt: string
   review: { by: string | null; at: string | null; note: string | null } | null
   replacedBy: number | null

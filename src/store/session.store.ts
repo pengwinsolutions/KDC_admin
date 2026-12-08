@@ -30,6 +30,8 @@ export interface AdminSession {
   /** Pharmacy portal: the partner store and whether this person owns it. */
   pharmacy?: PharmacyInfo
   pharmacyRole?: 'owner' | 'employee'
+  /** Pharmacy portal: signed in with a password KDC+ set; it must be changed before anything else (the server refuses the rest). */
+  mustChangePassword?: boolean
   /** Patient portal: the signed-in mobile number, and whether onboarding was finished in the app. */
   mobile?: string
   profileCompleted?: boolean

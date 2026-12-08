@@ -149,10 +149,12 @@ const fromDoctor = (d: DoctorDetail): EditValues => ({
   clinic: d.fees.clinic === null ? '' : String(d.fees.clinic),
 })
 
-function EditForm({ d }: { d: DoctorDetail }) {
+function EditForm({ d, otherDirty = false }: { d: DoctorDetail; otherDirty?: boolean }) {
   const router = useRouter()
   const readOnly = !can('doctors.edit')
   const canCommission = can('commissions.edit')
+  // Name, registration, council and qualifications are what verifiers checked: changing them needs their permission (server-enforced).
+  const canVerify = can('verification.approve')
   const specialties = useResource(listSpecialtyOptions, 'specialties')
   const councils = useResource(listCouncilOptions, 'councils')
   const initial = useMemo(() => fromDoctor(d), [d])
@@ -163,7 +165,7 @@ function EditForm({ d }: { d: DoctorDetail }) {
   const [saved, setSaved] = useState(false)
   const changed = (Object.keys(v) as (keyof EditValues)[]).filter((k) => v[k] !== initial[k])
   const dirty = !saved && changed.length > 0
-  const leave = useLeaveGuard(dirty)
+  const leave = useLeaveGuard(dirty || otherDirty)
   const back = `/doctors/${encodeURIComponent(d.id)}`
   const set = (k: keyof EditValues, value: string) => {
     setV((x) => ({ ...x, [k]: value }))
@@ -176,10 +178,15 @@ function EditForm({ d }: { d: DoctorDetail }) {
 
   function validate(): Errors {
     const e: Errors = {}
-    if (v.name.trim().length < 3 || v.name.length > 120) e.name = '3 to 120 characters.'
-    if (v.regNo.trim() && !REG_NO.test(v.regNo.trim())) e.regNo = 'As printed on the certificate, e.g. TSMC/FMR/12345.'
-    if (v.qualification.trim() && v.qualification.trim().length < 2) e.qualification = 'At least 2 characters.'
+    // Verified fields are checked only when changed: locked without verification.approve, a legacy value mustn't block other edits.
+    if (changed.includes('name') && (v.name.trim().length < 3 || v.name.length > 120)) e.name = '3 to 120 characters.'
+    // The server can't clear these once set (an empty value would be silently skipped).
+    if (changed.includes('regNo') && v.regNo.trim() && !REG_NO.test(v.regNo.trim())) e.regNo = 'As printed on the certificate, e.g. TSMC/FMR/12345.'
+    else if (!v.regNo.trim() && initial.regNo) e.regNo = 'The registration number can be corrected but not removed.'
+    if (changed.includes('qualification') && v.qualification.trim() && v.qualification.trim().length < 2) e.qualification = 'At least 2 characters.'
+    else if (!v.qualification.trim() && initial.qualification) e.qualification = 'The qualification summary can be corrected but not removed.'
     if (v.experience.trim() && !(/^\d{1,2}$/.test(v.experience.trim()) && Number(v.experience) <= 70)) e.experience = 'Whole years, 0 to 70.'
+    else if (!v.experience.trim() && initial.experience) e.experience = 'Experience can be corrected but not removed.'
     if (v.subSpecialty.trim() && v.subSpecialty.trim().length < 2) e.subSpecialty = 'At least 2 characters, or leave empty.'
     if (!langs.length) e.languages = 'Select at least one language.'
     if (v.clinicName.trim() && v.clinicName.trim().length < 2) e.clinicName = 'At least 2 characters, or leave empty.'
@@ -236,6 +243,7 @@ function EditForm({ d }: { d: DoctorDetail }) {
     if (has('about')) input.about = v.about.trim() || null
     if (has('mobile')) input.mobile = digits(v.mobile)
     if (has('email')) input.email = v.email.trim() || null
+    if (otherDirty && !window.confirm('Your qualification changes below aren’t saved and will be lost. Save this form anyway?')) return
     if (has('commission') && canCommission) input.commissionPct = v.commission.trim() ? Number(v.commission) : null
     const fees = Object.fromEntries(MODES.filter((m) => offers(m) && (has(m) || (m === 'video' ? has('modeVideo') : has('modeClinic')))).map((m) => [m, Number(v[m])]))
     if (Object.keys(fees).length) input.fees = fees
@@ -247,8 +255,16 @@ function EditForm({ d }: { d: DoctorDetail }) {
       router.push(back)
     } catch (e) {
       const fields = serverErrors(e, { primarySpecialtyId: 'specialty', commissionPct: 'commission', councilId: 'council', experienceYears: 'experience', modes: 'modeVideo' })
+      // A duplicate (409) names mobile, email or registration: put it on the one this save changed.
+      if (e instanceof ApiError && e.status === 409 && !Object.keys(e.fields).length) {
+        const field = (['mobile', 'email', 'regNo'] as const).find((k) => changed.includes(k))
+        for (const k of ['mobile', 'email']) delete fields[k]
+        if (field) fields[field] = e.message
+      }
+      // Errors on fields this form doesn't show (the retired audio fee, map pin…) go in the banner.
+      const hidden = Object.entries(fields).filter(([k]) => !(k in initial) || k === 'audio' || k === 'modeClinic' || k === 'freeFollowUp').map(([k, m]) => `${k === 'audio' ? 'Audio fee' : k}: ${m}`)
       setErrors(fields)
-      setGeneral(Object.keys(fields).length ? 'The server found problems: see the highlighted fields.' : errorText(e))
+      setGeneral(hidden.length ? hidden.join(' ') : Object.keys(fields).length ? 'The server found problems: see the highlighted fields.' : errorText(e))
       toast.error(errorText(e))
     } finally {
       setBusy(false)
@@ -292,17 +308,17 @@ function EditForm({ d }: { d: DoctorDetail }) {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
-          <Panel title="Identity and registration" description="Verified at approval. Correct these only with evidence; the old values are kept in the audit log.">
+          <Panel title="Identity and registration" description={canVerify ? 'Verified at approval. Correct these only with evidence; the old values are kept in the audit log.' : 'Name, registration, council and qualification were verified: changing them needs the Verification approve permission.'}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {text('name', 'Full name', { required: true, maxLength: 120, placeholder: 'Dr. Ananya Rao' })}
+              {text('name', 'Full name', { required: true, maxLength: 120, placeholder: 'Dr. Ananya Rao', locked: !canVerify })}
               <Field id="doctor-gender" label="Gender" error={errors.gender}>
                 <Select id="doctor-gender" value={v.gender} onValueChange={(x) => set('gender', x)} options={GENDERS} ariaLabel="Gender" placeholder="Not given" disabled={readOnly || busy} />
               </Field>
-              {text('regNo', 'Registration number', { maxLength: 30, placeholder: 'TSMC/FMR/12345', className: 'uppercase' })}
-              <Field id="doctor-council" label="Medical council" error={errors.council}>
-                <Select id="doctor-council" value={v.council} onValueChange={(x) => set('council', x)} options={councilOptions} ariaLabel="Medical council" placeholder="Not set" disabled={readOnly || busy || !councilOptions.length} invalid={Boolean(errors.council)} />
+              {text('regNo', 'Registration number', { maxLength: 30, placeholder: 'TSMC/FMR/12345', className: 'uppercase', locked: !canVerify })}
+              <Field id="doctor-council" label="Medical council" error={errors.council} locked={!canVerify}>
+                <Select id="doctor-council" value={v.council} onValueChange={(x) => set('council', x)} options={councilOptions} ariaLabel="Medical council" placeholder="Not set" disabled={readOnly || busy || !canVerify || !councilOptions.length} invalid={Boolean(errors.council)} />
               </Field>
-              {text('qualification', 'Qualification summary', { maxLength: 160, placeholder: 'MBBS, MD (General Medicine)' })}
+              {text('qualification', 'Qualification summary', { maxLength: 160, placeholder: 'MBBS, MD (General Medicine)', locked: !canVerify })}
               {text('experience', 'Experience (years)', { inputMode: 'numeric', maxLength: 2, className: 'tnum' })}
             </div>
           </Panel>
@@ -406,13 +422,14 @@ type QualRow = { degree: string; institution: string; yearFrom: string; yearTo: 
 const toRows = (d: DoctorDetail): QualRow[] => d.qualifications.map((q) => ({ degree: q.degree, institution: q.institution, yearFrom: String(q.yearFrom), yearTo: q.yearTo === null ? '' : String(q.yearTo) }))
 
 /** The itemised degrees. Saved on their own (PUT …/qualifications); works after approval too. */
-function QualificationsPanel({ d }: { d: DoctorDetail }) {
-  const readOnly = !can('doctors.edit')
+function QualificationsPanel({ d, onDirtyChange }: { d: DoctorDetail; onDirtyChange?: (dirty: boolean) => void }) {
+  const readOnly = !can('doctors.edit') || !can('verification.approve')
   const [saved, setSaved] = useState(() => toRows(d))
   const [rows, setRows] = useState(saved)
   const [errors, setErrors] = useState<Errors>({})
   const [busy, setBusy] = useState(false)
   const dirty = JSON.stringify(rows) !== JSON.stringify(saved)
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange])
   const year = new Date().getFullYear()
   const edit = (i: number, k: keyof QualRow, value: string) => {
     setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: value } : x)))
@@ -457,7 +474,7 @@ function QualificationsPanel({ d }: { d: DoctorDetail }) {
   )
 
   return (
-    <Panel title="Qualifications" description="The itemised degrees patients see. Saved separately from the form above; changes are audited.">
+    <Panel title="Qualifications" description={readOnly ? 'The itemised degrees patients see. Changing them needs the Doctors edit and Verification approve permissions.' : 'The itemised degrees patients see. Saved separately from the form above; changes are audited.'}>
       <div className="space-y-2">
         {rows.length ? (
           <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_90px_90px_36px] gap-2 px-0.5 text-caption text-ink-400 sm:grid">
@@ -498,6 +515,7 @@ function QualificationsPanel({ d }: { d: DoctorDetail }) {
 export function EditDoctorScreen({ id }: { id: string }) {
   const fetcher = useCallback(() => getDoctor(id), [id])
   const res = useResource(fetcher, id)
+  const [qualsDirty, setQualsDirty] = useState(false)
   if (res.error) return <ErrorState message={res.error} onRetry={res.reload} />
   if (!res.data)
     return (
@@ -508,9 +526,9 @@ export function EditDoctorScreen({ id }: { id: string }) {
     )
   return (
     <>
-      <EditForm key={res.data.id} d={res.data} />
+      <EditForm key={res.data.id} d={res.data} otherDirty={qualsDirty} />
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <QualificationsPanel key={`q-${res.data.id}`} d={res.data} />
+        <QualificationsPanel key={`q-${res.data.id}`} d={res.data} onDirtyChange={setQualsDirty} />
       </div>
     </>
   )
