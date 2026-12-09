@@ -216,7 +216,8 @@ export async function readBill(file: File): Promise<Bill> {
       if (parts.length) gst = String(parts.reduce((t, n) => t + n, 0))
     }
     const name = text('name') || null
-    const code = text('medicineCode').toUpperCase() || null
+    // Only a KDC+ catalogue code; a pharmacy's own item code ("KDC-SMP-001", "SKU123") is ignored and the name is used.
+    const code = /^KDC-MD-[A-Z0-9]+$/.test(text('medicineCode').toUpperCase()) ? text('medicineCode').toUpperCase() : null
     if (!name && !code) problems.push('No medicine name')
     const values = {
       batchNo: text('batchNo').toUpperCase(),

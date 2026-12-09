@@ -142,7 +142,8 @@ export async function readStockFile(file: File): Promise<ReadResult> {
     }
     rows.push({
       row: sheetRow,
-      medicineCode: text('medicineCode')?.toUpperCase() ?? null,
+      // Only a KDC+ catalogue code; a pharmacy's own item code is ignored and the name is used.
+      medicineCode: ((c) => (c && /^KDC-MD-[A-Z0-9]+$/.test(c) ? c : null))(text('medicineCode')?.toUpperCase() ?? null),
       name: text('name'),
       pack: text('pack'),
       batchNo: text('batchNo')?.toUpperCase() ?? null,
