@@ -29,19 +29,19 @@ export async function downloadDocument(base: DocumentsBase, code: string, doc: O
 }
 
 /**
- * Opens the PDF in a new tab to print from the browser's viewer. The tab is opened
- * before the download (still inside the click, so it isn't blocked as a pop-up) and
+ * Opens a PDF from the API (`path`) in a new tab to print from the browser's viewer. The tab
+ * is opened before the download (still inside the click, so it isn't blocked as a pop-up) and
  * pointed at the file once it arrives; on failure it closes and the error is thrown.
  */
-export async function printDocument(base: DocumentsBase, code: string, doc: OrderDocument) {
+export async function printPdf(path: string, title: string) {
   const tab = window.open('', '_blank')
   if (tab) {
-    tab.document.title = `${DOCUMENT_LABEL[doc]} ${code}`
+    tab.document.title = title
     tab.document.body.style.cssText = 'font: 14px system-ui, sans-serif; color: #475569; padding: 32px'
-    tab.document.body.textContent = `Preparing the ${DOCUMENT_LABEL[doc].toLowerCase()} for ${code}…`
+    tab.document.body.textContent = `Preparing ${title}…`
   }
   try {
-    const { blob } = await fetchDocument(base, code, doc)
+    const { blob } = await api.file(path)
     const url = URL.createObjectURL(blob)
     if (tab && !tab.closed) tab.location.href = url
     else window.open(url, '_blank')
@@ -50,6 +50,10 @@ export async function printDocument(base: DocumentsBase, code: string, doc: Orde
     tab?.close()
     throw e
   }
+}
+
+export function printDocument(base: DocumentsBase, code: string, doc: OrderDocument) {
+  return printPdf(docPath(base, code, doc), `${DOCUMENT_LABEL[doc]} ${code}`)
 }
 
 /* ---------------------------------------------------------------- invoice register */

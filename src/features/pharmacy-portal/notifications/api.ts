@@ -85,6 +85,8 @@ export function hrefOf(n: Pick<PortalNotification, 'data' | 'event'>): string | 
       return code ? `/pharmacy-portal/stock-counts/${encodeURIComponent(code)}` : '/pharmacy-portal/stock-counts'
     case 'medicine_request':
       return '/pharmacy-portal/medicine-requests'
+    case 'pharmacy_prescription':
+      return code ? `/pharmacy-portal/prescriptions/${encodeURIComponent(code)}` : '/pharmacy-portal/prescriptions'
     case 'recall':
       return code ? `/pharmacy-portal/recalls/${encodeURIComponent(code)}` : '/pharmacy-portal/recalls'
     // Settlements (ready, paid).
@@ -106,6 +108,7 @@ const ACTION_LABEL: Record<string, string> = {
   pharmacy_return: 'Review return',
   recall: 'View recall',
   payout: 'View settlement',
+  pharmacy_prescription: 'Open prescription',
 }
 export const actionLabel = (n: Pick<PortalNotification, 'data' | 'event'>) =>
   ACTION_LABEL[n.event?.startsWith('pharmacy.return_') ? 'pharmacy_return' : (n.data?.type ?? '')] ?? (n.event === 'pharmacy.order_assigned' ? 'Open order' : hrefOf(n) ? 'View order' : null)

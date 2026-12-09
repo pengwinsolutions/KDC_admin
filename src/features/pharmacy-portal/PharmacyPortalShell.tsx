@@ -1,5 +1,5 @@
 'use client'
-import { ArrowRightLeft, Banknote, Bell, Bike, BookCheck, HandCoins, CalendarClock, ClipboardCheck, ClipboardList, ClipboardPen, FileSpreadsheet, History, LayoutDashboard, PackagePlus, Pill, ReceiptText, Repeat, Settings2, ShieldAlert, ShieldCheck, Truck, Undo2, Users } from 'lucide-react'
+import { ArrowRightLeft, Banknote, Bell, Bike, BookCheck, HandCoins, CalendarClock, ClipboardCheck, ClipboardList, ClipboardPen, FileSpreadsheet, History, LayoutDashboard, PackagePlus, Pill, ReceiptText, Repeat, Settings2, ShieldAlert, ShieldCheck, Truck, Undo2, Users, FileHeart } from 'lucide-react'
 // Wave 5: returns, credit notes, settlements, GST registers, insights.
 import { ChartColumn, FileMinus2, Landmark, PillBottle, RotateCcw, Wallet } from 'lucide-react'
 import { useMemo } from 'react'
@@ -24,6 +24,8 @@ const CONFIG: PortalConfig = {
     { group: 'Store', items: [
       { href: '/pharmacy-portal', label: 'Overview', icon: LayoutDashboard },
       { href: '/pharmacy-portal/orders', label: 'Orders', icon: ClipboardList, permission: 'orders.view' },
+      // In-clinic prescriptions doctors near the store sent for collection.
+      { href: '/pharmacy-portal/prescriptions', label: 'Prescriptions', icon: FileHeart, permission: 'prescriptions.view' },
       { href: '/pharmacy-portal/deliveries', label: 'Deliveries', icon: Bike, permission: 'delivery.view' },
       { href: '/pharmacy-portal/cash', label: 'Cash hand-in', icon: HandCoins, permission: 'delivery.approve' },
       { href: '/pharmacy-portal/returns', label: 'Returns', icon: RotateCcw, permission: 'returns.view' },
