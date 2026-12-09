@@ -2,7 +2,7 @@
 import { useSearchRecord } from '@/lib/static-route'
 import { PharmacyMovementsScreen, type MovementTab } from '@/features/pharmacy-portal/MovementsScreen'
 
-const TYPES: MovementTab[] = ['', 'receipt', 'reserve', 'release', 'dispatch', 'adjust_in', 'adjust_out', 'damage', 'expiry_writeoff', 'supplier_return', 'count_correction']
+const TYPES: MovementTab[] = ['', 'receipt', 'reserve', 'release', 'dispatch', 'adjust_in', 'adjust_out', 'damage', 'expiry_writeoff', 'supplier_return', 'count_correction', 'opening', 'counter_sale', 'counter_void']
 const day = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined)
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)

@@ -35,7 +35,7 @@ export const PORTAL_MODULES: ModuleDef[] = [
     extras: [{ action: 'own_only', label: 'Own deliveries only', hint: 'Limits the delivery board to orders assigned to them.' }],
   },
   { key: 'returns', label: 'Returns', group: 'Store', hint: 'Returned medicines and refunds.', grid: { view: 'See returns.', edit: 'Record returns.', approve: 'Approve returns and refunds.' } },
-  { key: 'billing', label: 'Billing', group: 'Store', hint: 'Tax invoices and packing slips.', grid: { view: 'See invoices and slips.', edit: 'Export the invoice register (for GST filing).' } },
+  { key: 'billing', label: 'Billing', group: 'Store', hint: 'Tax invoices, packing slips and counter billing.', grid: { view: 'See invoices, slips and counter bills.', edit: 'Bill at the counter (POS) and export the invoice register (for GST filing).' } },
   {
     key: 'inventory',
     label: 'Inventory',

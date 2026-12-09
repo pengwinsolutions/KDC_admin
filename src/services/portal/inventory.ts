@@ -274,8 +274,8 @@ async function saveReorderLevels(b: StoreApiBase, input: { medicineCodes: string
   return { updated: num(r.updated, input.medicineCodes.length) }
 }
 
-export const MOVEMENT_TYPES = ['receipt', 'reserve', 'release', 'dispatch', 'adjust_in', 'adjust_out', 'damage', 'expiry_writeoff', 'supplier_return', 'count_correction'] as const
-export const MOVEMENT_LABEL: Record<string, string> = { receipt: 'Received', reserve: 'Reserved', release: 'Released', dispatch: 'Dispatched', adjust_in: 'Adjusted in', adjust_out: 'Adjusted out', damage: 'Damaged', expiry_writeoff: 'Expiry write-off', supplier_return: 'Returned to supplier', count_correction: 'Stock count correction' }
+export const MOVEMENT_TYPES = ['receipt', 'reserve', 'release', 'dispatch', 'adjust_in', 'adjust_out', 'damage', 'expiry_writeoff', 'supplier_return', 'count_correction', 'opening', 'counter_sale', 'counter_void'] as const
+export const MOVEMENT_LABEL: Record<string, string> = { receipt: 'Received', reserve: 'Reserved', release: 'Released', dispatch: 'Dispatched', adjust_in: 'Adjusted in', adjust_out: 'Adjusted out', damage: 'Damaged', expiry_writeoff: 'Expiry write-off', supplier_return: 'Returned to supplier', count_correction: 'Stock count correction', opening: 'Opening stock', counter_sale: 'Counter sale', counter_void: 'Counter sale voided' }
 
 export interface Movement {
   id: string

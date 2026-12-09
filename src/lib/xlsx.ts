@@ -106,15 +106,22 @@ export function readXlsx(data: ArrayBuffer): Sheet[] {
   })
 }
 
+/** Far beyond any sheet we take (imports stop at 2,000 rows), but small enough that a crafted row or column number can't exhaust the tab. */
+const MAX_SHEET_ROWS = 100_000
+const MAX_SHEET_COLS = 1_000
+const TOO_BIG = 'The sheet is too big to read. Keep only the table (up to 1,000 columns and 100,000 rows) and try again.'
+
 function readSheet(doc: Document, shared: string[], dateStyles: Set<number>): Cell[][] {
   const rows: Cell[][] = []
   for (const r of all(doc, 'row')) {
     const at = Number(r.getAttribute('r')) - 1
+    if (at >= MAX_SHEET_ROWS || rows.length >= MAX_SHEET_ROWS) throw new XlsxError(TOO_BIG)
     const row: Cell[] = []
     let next = 0
     for (const c of all(r, 'c')) {
       const ref = c.getAttribute('r')
       const i = ref ? colIndex(ref) : next
+      if (i >= MAX_SHEET_COLS) throw new XlsxError(TOO_BIG)
       next = i + 1
       const t = c.getAttribute('t')
       const v = first(c, 'v')?.textContent ?? null

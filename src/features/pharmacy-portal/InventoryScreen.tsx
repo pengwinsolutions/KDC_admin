@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useState } from 'react'
-import { ArrowRightLeft, Ban, CircleCheck, ClipboardPlus, Eye, PackagePlus, SlidersHorizontal } from 'lucide-react'
+import { ArrowRightLeft, Ban, CircleCheck, ClipboardPlus, Eye, FileUp, PackagePlus, SlidersHorizontal } from 'lucide-react'
 import { DataTable, type Column, type RowAction } from '@/components/data/data-table'
 import { PageHeader } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -119,7 +119,14 @@ export function PharmacyInventoryScreen({ initial, initialSearch, initialPage }:
       <PageHeader
         title="Inventory"
         description={`${kind === 'admin' ? 'KDC+ Store stock' : 'Your stock'} in packs. Available = on hand − reserved; days of cover = available ÷ average daily sales over the last 30 days.`}
-        actions={caps.receive ? <Button asChild><Link href={at('/receipts/new')}><PackagePlus />Receive stock</Link></Button> : undefined}
+        actions={
+          caps.receive || caps.adjust ? (
+            <div className="flex gap-2">
+              {caps.adjust ? <Button asChild variant="secondary"><Link href={at('/inventory/import')}><FileUp />Import stock</Link></Button> : null}
+              {caps.receive ? <Button asChild><Link href={at('/receipts/new')}><PackagePlus />Receive stock</Link></Button> : null}
+            </div>
+          ) : undefined
+        }
       />
       <CountChips
         label="Quick filters"

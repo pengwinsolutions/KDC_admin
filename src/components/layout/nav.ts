@@ -30,6 +30,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Commerce', items: [
     { href: '/pharmacy', label: 'Pharmacy', icon: Building2, perm: 'pharmacy.view' },
+    // The shared medicine catalogue, in bulk from a spreadsheet.
+    { href: '/pharmacy/medicines/import', label: 'Import medicines', icon: FileSpreadsheet, perm: 'pharmacy.edit' },
     // Wave 3: partners' legal change requests and compliance documents waiting for KDC+.
     { href: '/pharmacy/approvals', label: 'Pharmacy approvals', icon: FileCheck2, badge: 'pharmacy', perm: 'pharmacy.view' },
     // Wave 5: post-delivery returns at every partner, and partners' KPIs side by side.

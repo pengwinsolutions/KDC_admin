@@ -27,6 +27,7 @@ export function useHouseStore() {
 const SECTIONS: { path: string; label: string; exact?: boolean }[] = [
   { path: '', label: 'Overview', exact: true },
   { path: '/orders', label: 'Orders' },
+  { path: '/pos', label: 'Counter billing' },
   { path: '/deliveries', label: 'Deliveries' },
   { path: '/inventory', label: 'Inventory' },
   { path: '/receipts', label: 'Receive stock' },

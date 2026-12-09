@@ -1,7 +1,7 @@
 'use client'
 import { ArrowRightLeft, Banknote, Bell, Bike, BookCheck, HandCoins, CalendarClock, ClipboardCheck, ClipboardList, ClipboardPen, FileSpreadsheet, History, LayoutDashboard, PackagePlus, Pill, ReceiptText, Repeat, Settings2, ShieldAlert, ShieldCheck, Truck, Undo2, Users, FileHeart } from 'lucide-react'
 // Wave 5: returns, credit notes, settlements, GST registers, insights.
-import { ChartColumn, FileMinus2, Landmark, PillBottle, RotateCcw, Wallet } from 'lucide-react'
+import { ChartColumn, FileMinus2, Landmark, PillBottle, RotateCcw, ScanBarcode, Wallet } from 'lucide-react'
 import { useMemo } from 'react'
 import { usePathname } from 'next/navigation'
 import { PortalShell, type PortalConfig } from '@/components/layout/portal-shell'
@@ -31,6 +31,8 @@ const CONFIG: PortalConfig = {
       { href: '/pharmacy-portal/returns', label: 'Returns', icon: RotateCcw, permission: 'returns.view' },
     ] },
     { group: 'Billing', items: [
+      // Walk-in sales at the counter (POS).
+      { href: '/pharmacy-portal/pos', label: 'Counter billing', icon: ScanBarcode, permission: 'billing.view' },
       { href: '/pharmacy-portal/invoices', label: 'Invoices', icon: ReceiptText, permission: 'billing.view' },
       { href: '/pharmacy-portal/returns/credit-notes', label: 'Credit notes', icon: FileMinus2, permission: 'billing.view' },
     ] },

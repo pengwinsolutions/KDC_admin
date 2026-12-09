@@ -22,6 +22,8 @@ import { downloadBlob } from '@/lib/xlsx'
 import { confirmAction } from '@/store/overlay.store'
 import { GST_RATES } from '@/types'
 import { MedicinePicker } from './MedicinePicker'
+import { askForMedicine } from './MedicineRequestsScreen'
+import { FileDrop } from './stock-import/FileDrop'
 import { BillError, billTemplate, HEADER_LABEL, readBill, type Bill, type BillHeader } from './receipt-sheet'
 import { LinkedPoPanel, useLinkedPo, type LinkedPo } from '../kdc-store/linked-po'
 import { SupplierPicker, type SupplierRef } from '../kdc-store/SupplierPicker'
@@ -267,7 +269,7 @@ function ReceiptView({ receipt: r }: { receipt: Receipt }) {
 
 function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChanged: (r: Receipt) => void }) {
   const router = useRouter()
-  const { inv, href } = useStoreScope()
+  const { inv, href, kind } = useStoreScope()
   const { poView } = useStoreCaps()
   const { cancelReceipt, createReceipt, matchCatalogue, postReceipt, updateReceipt } = inv
   const poCode = receipt?.purchaseOrderCode ?? null
@@ -519,6 +521,18 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
       {general ? <p role="alert" className="mb-4 rounded-chip bg-critical-50 px-3 py-2 text-body-sm text-critical-700">{general}</p> : null}
       {poCode ? <LinkedPoPanel code={poCode} po={po} className="mb-4" editing /> : null}
 
+      {lines.every(isBlank) ? (
+        <Panel
+          title="Fill this receipt from the supplier’s Excel bill"
+          description="Upload the bill your distributor sends (Marg, GoFrugal and most billing software export it) or our template. You check every line before it’s added; nothing goes into stock until you post the receipt."
+          className="mb-4"
+          actions={<Button variant="ghost" size="sm" onClick={() => downloadBlob('kdc-supplier-bill-template.xlsx', billTemplate())}><Download />Download template</Button>}
+        >
+          <FileDrop onFile={(f) => void onBillFile(f)} busy={busy === 'read'} hint="Excel (.xlsx) or CSV, up to 200 lines. Supplier, GSTIN, invoice no. and date above the table are filled in too." />
+          <p className="mt-2 text-caption text-ink-400">Or type the lines in below.</p>
+        </Panel>
+      ) : null}
+
       <Panel title="Supplier invoice">
         {pickSupplier ? (
           <div className="mb-3 max-w-md">
@@ -672,7 +686,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
         </div>
       </Panel>
 
-      <BillReview data={bill} current={header} busy={busy === 'import'} onChange={setBill} onClose={() => setBill(null)} onImport={() => void importBill()} />
+      <BillReview data={bill} current={header} canAsk={kind === 'portal'} busy={busy === 'import'} onChange={setBill} onClose={() => setBill(null)} onImport={() => void importBill()} />
     </>
   )
 }
@@ -702,7 +716,7 @@ interface ReviewedBill extends Bill {
 const money2 = (v: string) => (v ? `₹${Number(v).toFixed(2)}` : '—')
 
 /** The bill as read: invoice details, each line's medicine (matched, or to choose), and what's wrong. */
-function BillReview({ data, current, busy, onChange, onClose, onImport }: { data: ReviewedBill | null; current: Header; busy: boolean; onChange: (b: ReviewedBill) => void; onClose: () => void; onImport: () => void }) {
+function BillReview({ data, current, canAsk, busy, onChange, onClose, onImport }: { data: ReviewedBill | null; current: Header; canAsk: boolean; busy: boolean; onChange: (b: ReviewedBill) => void; onClose: () => void; onImport: () => void }) {
   const [picking, setPicking] = useState<number | null>(null)
   const [filter, setFilter] = useState<'all' | 'choose' | 'problems'>('all')
   if (!data) return <Dialog open={false} onOpenChange={() => undefined}>{null}</Dialog>
@@ -806,7 +820,12 @@ function BillReview({ data, current, busy, onChange, onClose, onImport }: { data
                                 <Button variant="ghost" size="sm" onClick={() => setPicking(null)}>Cancel</Button>
                               </div>
                             ) : (
-                              <button type="button" onClick={() => setPicking(l.row)} className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"><Search className="size-3.5" />Search the catalogue</button>
+                              <span className="flex flex-wrap gap-x-3 gap-y-1">
+                                <button type="button" onClick={() => setPicking(l.row)} className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"><Search className="size-3.5" />Search the catalogue</button>
+                                {canAsk && l.name && !match?.candidates.length ? (
+                                  <button type="button" onClick={() => void askForMedicine(undefined, { name: l.name ?? '', pack: l.pack ?? '', mrp: l.values.mrp ? Number(l.values.mrp) : undefined, price: l.values.mrp ? Number(l.values.mrp) : undefined, gstRate: l.values.gstRate ? Number(l.values.gstRate) : undefined })} className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline"><Plus className="size-3.5" />Not in the catalogue? Ask KDC+ to add it</button>
+                                ) : null}
+                              </span>
                             )}
                           </div>
                         )}
@@ -829,7 +848,7 @@ function BillReview({ data, current, busy, onChange, onClose, onImport }: { data
           <p className="text-micro text-ink-400">* Not on the bill: taken from the KDC+ catalogue. Problems on a line can be fixed in the receipt after it’s added; the server checks every line when the draft is saved.</p>
         </DialogBody>
         <DialogFooter>
-          <span className="mr-auto text-caption text-ink-500">{unmatched ? `${count(unmatched)} line${unmatched === 1 ? '' : 's'} without a medicine will be left out.` : 'Every line has its medicine.'}</span>
+          <span className="mr-auto text-caption text-ink-500">{unmatched ? `${count(unmatched)} line${unmatched === 1 ? '' : 's'} without a medicine will be left out: add ${unmatched === 1 ? 'it' : 'them'} by hand once KDC+ adds the medicine.` : 'Every line has its medicine.'}</span>
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button onClick={onImport} disabled={busy || !ready}><Upload />{busy ? 'Adding…' : `Add ${count(ready)} line${ready === 1 ? '' : 's'} to the receipt`}</Button>
         </DialogFooter>

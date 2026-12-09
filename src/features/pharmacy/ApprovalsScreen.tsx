@@ -1,6 +1,7 @@
 'use client'
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { Lock, RefreshCw } from 'lucide-react'
+import Link from 'next/link'
+import { FileSpreadsheet, Lock, RefreshCw } from 'lucide-react'
 import { EmptyState, ErrorState, PageHeader } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
@@ -71,6 +72,7 @@ export function PharmacyApprovalsScreen({ initialTab = 'pharmacies' }: { initial
                 {total ? `${count(total)} waiting for you` : 'All caught up'}
               </span>
             ) : null}
+            {tab === 'medicines' && can('pharmacy.edit') ? <Button asChild variant="secondary" size="sm"><Link href="/pharmacy/medicines/import"><FileSpreadsheet />Import from a spreadsheet</Link></Button> : null}
             <Button variant="secondary" size="sm" onClick={done} aria-label="Refresh"><RefreshCw />Refresh</Button>
           </div>
         }

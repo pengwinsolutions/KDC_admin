@@ -10,9 +10,9 @@ import { count, dateTime } from '@/lib/format'
 import { act } from '@/lib/task'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
-import { listMyMedicineRequests, medicineCategories, requestMedicine, type MedicineRequest, type MedicineRequestStatus } from '@/services/medicine-requests.service'
+import { listMyMedicineRequests, medicineCategories, requestMedicine, type MedicineDetails, type MedicineRequest, type MedicineRequestStatus } from '@/services/medicine-requests.service'
 import { openForm, type FieldValue } from '@/store/overlay.store'
-import { medicineFields, toDetails } from '../medicine-requests/form'
+import { medicineFields, toDetails, toInitial } from '../medicine-requests/form'
 import { CountTabs } from '../kdc-store/ui'
 import { useCan } from './wave5-ui'
 
@@ -29,8 +29,8 @@ const STATUS: Record<MedicineRequestStatus, { label: string; tone: 'pending' | '
   rejected: { label: 'Declined', tone: 'danger', Icon: XCircle },
 }
 
-/** Opens the "request a medicine" form; `done` after it is sent. */
-export async function askForMedicine(done?: () => void) {
+/** Opens the "request a medicine" form (`prefill`: what is already known, e.g. from an import sheet); `done` after it is sent. */
+export async function askForMedicine(done?: () => void, prefill?: Partial<MedicineDetails>) {
   let categories: { slug: string; name: string }[] = []
   try {
     categories = await medicineCategories()
@@ -42,7 +42,7 @@ export async function askForMedicine(done?: () => void) {
     title: 'Request a new medicine',
     description: 'For a medicine that isn’t in the KDC+ catalogue yet. KDC+ checks the details and adds it (usually within a working day); then you can receive stock and sell it.',
     fields: medicineFields(categories, { label: 'Note for KDC+ (optional)', placeholder: 'e.g. Patients ask for it every week; supplied by Om Sai Medical Agencies' }),
-    initial: { rxRequired: false },
+    initial: prefill ? { ...toInitial(prefill), rxRequired: Boolean(prefill.rxRequired) } : { rxRequired: false },
     submitLabel: 'Send to KDC+',
     onSubmit: async (v) => {
       await act(() => requestMedicine({ ...toDetails(v), note: String(v.note ?? '').trim() || undefined }), 'Sent to KDC+ for review')
