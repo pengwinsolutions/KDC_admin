@@ -4,7 +4,7 @@
 // MRP) are recognised; medicines are matched to the catalogue on the server.
 import { parseCsv } from '@/lib/csv'
 import { GSTIN } from '@/lib/india'
-import { readXlsx, writeXlsx, XlsxError, type Cell, type WriteSheet } from '@/lib/xlsx'
+import { cellNumber, gstPercent, readXlsx, writeXlsx, XlsxError, type Cell, type WriteSheet } from '@/lib/xlsx'
 
 /** Lines one receipt takes (the server's limit). */
 export const MAX_BILL_LINES = 200
@@ -195,7 +195,7 @@ export async function readBill(file: File): Promise<Bill> {
     const num = (k: BillColumn, label2: string) => {
       const v = at(k)
       if (v === null || cellText(v) === '') return ''
-      const n = typeof v === 'number' ? v : Number(String(v).replace(/[₹,%\s]|rs\.?/gi, ''))
+      const n = cellNumber(typeof v === 'number' ? v : String(v))
       if (!Number.isFinite(n)) {
         problems.push(`${label2} “${cellText(v)}” isn’t a number`)
         return ''
@@ -210,8 +210,9 @@ export async function readBill(file: File): Promise<Bill> {
       return d ?? ''
     }
     let gst = num('gstRate', 'GST')
+    if (gst) gst = String(gstPercent(Number(gst)))
     if (!gst && cgst.length) {
-      const parts = cgst.map((ci) => Number(cellText(cells[ci]).replace(/[%\s]/g, ''))).filter((n) => Number.isFinite(n) && n > 0)
+      const parts = cgst.map((ci) => gstPercent(cellNumber(cellText(cells[ci])))).filter((n) => Number.isFinite(n) && n > 0)
       if (parts.length) gst = String(parts.reduce((t, n) => t + n, 0))
     }
     const name = text('name') || null

@@ -46,13 +46,17 @@ const ALIAS = new Map<string, Key>(COLUMNS.flatMap((c) => [[norm(c.header), c.ke
 
 export const MAX_ROWS = 2000
 
-export function templateBlob(): Blob {
+/** A row to pre-fill the template with (e.g. medicines a supplier bill named that aren't in the catalogue). */
+export type TemplateRow = Partial<Record<Key, string | number | null>>
+
+/** The template; `rows` pre-fills it, leaving the columns only KDC+ can fill (generic, salts, brand, category…) blank. */
+export function templateBlob(rows: TemplateRow[] = []): Blob {
   const fill: WriteSheet = {
     name: TEMPLATE_SHEET,
     headerRow: 1,
     dataRows: MAX_ROWS,
     columns: COLUMNS.map((c) => ({ width: c.width, style: c.style ?? 'text' })),
-    rows: [COLUMNS.map((c) => ({ v: c.required ? `${c.header} *` : c.header, s: c.required ? 'header' : 'headerOptional' }))],
+    rows: [COLUMNS.map((c) => ({ v: c.required ? `${c.header} *` : c.header, s: c.required ? 'header' : 'headerOptional' })), ...rows.map((r) => COLUMNS.map((c) => r[c.key] ?? null))],
     validations: [
       { col: COLUMNS.findIndex((c) => c.key === 'gstRate'), list: [0, 5, 12, 18], prompt: '0, 5, 12 or 18' },
       { col: COLUMNS.findIndex((c) => c.key === 'mrp'), decimalFrom: 0.01, prompt: 'Per pack, as printed.' },

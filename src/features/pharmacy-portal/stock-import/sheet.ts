@@ -2,7 +2,7 @@
 // software exports use), the downloadable template, and reading an uploaded .xlsx or
 // .csv into rows for the server's check.
 import { parseCsv } from '@/lib/csv'
-import { readXlsx, writeXlsx, XlsxError, type Cell, type WriteSheet } from '@/lib/xlsx'
+import { cellNumber, gstPercent, readXlsx, writeXlsx, XlsxError, type Cell, type WriteSheet } from '@/lib/xlsx'
 import type { StockImportRow } from '@/services/portal/stock-imports'
 import { normaliseDate } from '../receipt-sheet'
 
@@ -126,7 +126,7 @@ export async function readStockFile(file: File): Promise<ReadResult> {
     const num = (k: ColumnKey, label: string) => {
       const v = get(k)
       if (v === null || v === '') return null
-      const n = typeof v === 'number' ? v : Number(String(v).replace(/[₹,%\s]|rs\.?/gi, ''))
+      const n = cellNumber(typeof v === 'number' ? v : String(v))
       if (!Number.isFinite(n)) {
         errs[k] = `${label} “${String(v)}” isn’t a number`
         return null
@@ -150,7 +150,7 @@ export async function readStockFile(file: File): Promise<ReadResult> {
       expiryDate: date('expiryDate', 'Expiry'),
       qty: num('qty', 'Qty'),
       purchaseRate: num('purchaseRate', 'Purchase rate'),
-      gstRate: num('gstRate', 'GST'),
+      gstRate: ((g) => (g === null ? null : gstPercent(g)))(num('gstRate', 'GST')),
       mrp: num('mrp', 'MRP'),
       rackLocation: text('rackLocation'),
     })

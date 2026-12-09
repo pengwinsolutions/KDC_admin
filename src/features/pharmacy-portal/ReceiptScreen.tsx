@@ -23,6 +23,7 @@ import { confirmAction } from '@/store/overlay.store'
 import { GST_RATES } from '@/types'
 import { MedicinePicker } from './MedicinePicker'
 import { askForMedicine } from './MedicineRequestsScreen'
+import { templateBlob as catalogueTemplate, type TemplateRow } from '../pharmacy/catalogue-import/sheet'
 import { FileDrop } from './stock-import/FileDrop'
 import { BillError, billTemplate, HEADER_LABEL, readBill, type Bill, type BillHeader } from './receipt-sheet'
 import { LinkedPoPanel, useLinkedPo, type LinkedPo } from '../kdc-store/linked-po'
@@ -715,6 +716,29 @@ interface ReviewedBill extends Bill {
 
 const money2 = (v: string) => (v ? `₹${Number(v).toFixed(2)}` : '—')
 
+/** The bill's lines without a medicine, as catalogue rows (one per name + pack): what the bill says, the rest left to fill. */
+function missingRows(data: ReviewedBill, medicineOf: (row: number) => MatchedMedicine | null): TemplateRow[] {
+  const seen = new Set<string>()
+  return data.lines.flatMap((l) => {
+    const key = `${(l.name ?? '').toLowerCase()}|${(l.pack ?? '').toLowerCase()}`
+    if (medicineOf(l.row) || !l.name || seen.has(key)) return []
+    seen.add(key)
+    const strength = /(\d+(?:\.\d+)?)\s*(mg|mcg|g|ml|iu|%)\b/i.exec(l.name)
+    const form = /\b(tab|tablet|cap|capsule|syrup|syp|susp|suspension|inj|injection|ointment|cream|gel|drops|inhaler|powder|sachet|solution|spray)s?\b/i.exec(`${l.name} ${l.pack ?? ''}`)?.[1].toLowerCase()
+    const FORMS: Record<string, string> = { tab: 'Tablet', cap: 'Capsule', syp: 'Syrup', susp: 'Suspension', inj: 'Injection' }
+    const units = /^(\d+)\s*(tab|tablet|cap|capsule)s?$/i.exec((l.pack ?? '').trim())
+    return [{
+      name: l.name,
+      pack: l.pack,
+      strength: strength ? `${strength[1]} ${strength[2].toLowerCase()}` : null,
+      dosageForm: form ? (FORMS[form] ?? form[0].toUpperCase() + form.slice(1)) : null,
+      unitsPerPack: units ? Number(units[1]) : null,
+      mrp: l.values.mrp ? Number(l.values.mrp) : null,
+      gstRate: l.values.gstRate ? Number(l.values.gstRate) : null,
+    }]
+  })
+}
+
 /** The bill as read: invoice details, each line's medicine (matched, or to choose), and what's wrong. */
 function BillReview({ data, current, canAsk, busy, onChange, onClose, onImport }: { data: ReviewedBill | null; current: Header; canAsk: boolean; busy: boolean; onChange: (b: ReviewedBill) => void; onClose: () => void; onImport: () => void }) {
   const [picking, setPicking] = useState<number | null>(null)
@@ -772,6 +796,21 @@ function BillReview({ data, current, canAsk, busy, onChange, onClose, onImport }
           )}
 
           {data.notes.map((n) => <p key={n} className="flex items-start gap-2 text-caption text-ink-500"><AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-caution-600" />{n}</p>)}
+
+          {unmatched ? (
+            <div className="flex flex-wrap items-start gap-3 rounded-tile bg-caution-50 px-4 py-3 ring-1 ring-caution-100">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-caution-600" aria-hidden />
+              <div className="min-w-0 flex-1 text-body-sm text-ink-700">
+                <p className="font-semibold text-ink-900">{count(unmatched)} medicine{unmatched === 1 ? ' isn’t' : 's aren’t'} in the KDC+ catalogue yet</p>
+                <p className="mt-0.5 text-caption text-ink-600">
+                  {canAsk
+                    ? 'Pick the right one with “Search the catalogue”, or ask KDC+ to add it. To send them all at once, download them as a catalogue sheet and share it with KDC+. Once they’re added, upload this bill again.'
+                    : 'Pick the right one with “Search the catalogue”, or download them as a catalogue sheet, fill in the generic name, salts, brand and category, and import it in Pharmacy → Import medicines. Then upload this bill again.'}
+                </p>
+              </div>
+              <Button variant="secondary" size="sm" onClick={() => downloadBlob('kdc-medicines-to-add.xlsx', catalogueTemplate(missingRows(data, medicineOf)))}><Download />Download as catalogue sheet</Button>
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Show lines">
             {([['all', `All ${data.lines.length}`], ['choose', `Choose a medicine ${unmatched}`], ['problems', `Problems ${problems}`]] as const).map(([k, label]) => (

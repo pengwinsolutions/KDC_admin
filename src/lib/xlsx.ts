@@ -18,6 +18,23 @@ const MAX_UNZIPPED = 60 * 1024 * 1024
 
 export class XlsxError extends Error {}
 
+/**
+ * A number typed or exported into a cell: "₹12.00", "Rs. 12", "INR 1,250.50", "12.00/-", "5%" →
+ * the number. Currency signs that a font couldn't draw (exported as "■12.00") are ignored too:
+ * any non-digit text before or after one number is dropped. NaN when it isn't one number.
+ */
+export function cellNumber(v: string | number): number {
+  if (typeof v === 'number') return v
+  const s = v.replace(/[\s,\u00a0]/g, '')
+  const m = /^[^\d-]*?(-?\d+(?:\.\d+)?)[^\d]*$/.exec(s)
+  return m ? Number(m[1]) : NaN
+}
+
+/** A GST rate as written: 5, "5%", or 0.05 (a cell formatted as % that lost its format). */
+export function gstPercent(n: number): number {
+  return n > 0 && n < 1 ? Math.round(n * 10000) / 100 : n
+}
+
 const parse = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml')
 /** Elements by local name, whatever namespace prefix the writer used. */
 const all = (n: Document | Element, name: string) => Array.from(n.getElementsByTagNameNS('*', name))
@@ -79,6 +96,7 @@ export function readXlsx(data: ArrayBuffer): Sheet[] {
     return all(parse(xml), 'si').map((si) => all(si, 't').map((t) => t.textContent ?? '').join(''))
   })()
 
+  const pctStyles = new Set<number>()
   const dateStyles = (() => {
     const xml = text('xl/styles.xml')
     const out = new Set<number>()
@@ -90,6 +108,8 @@ export function readXlsx(data: ArrayBuffer): Sheet[] {
     Array.from(xfs.children).forEach((xf, i) => {
       const id = Number(xf.getAttribute('numFmtId') ?? 0)
       if (DATE_FORMAT_IDS.has(id) || (custom.has(id) && isDateFormat(custom.get(id)!))) out.add(i)
+      // Percent formats (built-in 9 and 10, or a custom one with %): the cell holds 0.05 for "5%".
+      else if (id === 9 || id === 10 || (custom.has(id) && /%/.test(custom.get(id)!.replace(/"[^"]*"|\\./g, '')))) pctStyles.add(i)
     })
     return out
   })()
@@ -102,7 +122,7 @@ export function readXlsx(data: ArrayBuffer): Sheet[] {
     const path = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`
     const xml = text(path)
     if (!xml) return []
-    return [{ name: s.getAttribute('name') ?? 'Sheet', rows: readSheet(parse(xml), shared, dateStyles) }]
+    return [{ name: s.getAttribute('name') ?? 'Sheet', rows: readSheet(parse(xml), shared, dateStyles, pctStyles) }]
   })
 }
 
@@ -111,7 +131,7 @@ const MAX_SHEET_ROWS = 100_000
 const MAX_SHEET_COLS = 1_000
 const TOO_BIG = 'The sheet is too big to read. Keep only the table (up to 1,000 columns and 100,000 rows) and try again.'
 
-function readSheet(doc: Document, shared: string[], dateStyles: Set<number>): Cell[][] {
+function readSheet(doc: Document, shared: string[], dateStyles: Set<number>, pctStyles: Set<number> = new Set()): Cell[][] {
   const rows: Cell[][] = []
   for (const r of all(doc, 'row')) {
     const at = Number(r.getAttribute('r')) - 1
@@ -133,7 +153,9 @@ function readSheet(doc: Document, shared: string[], dateStyles: Set<number>): Ce
       else if (t === 'e') value = null
       else if (v !== null && v !== '') {
         const n = Number(v)
-        value = Number.isFinite(n) ? (dateStyles.has(Number(c.getAttribute('s') ?? -1)) ? serialToDate(n) : n) : v
+        const style = Number(c.getAttribute('s') ?? -1)
+        // A %-formatted cell shows what the user typed (5%), so read it that way: 5, not 0.05.
+        value = Number.isFinite(n) ? (dateStyles.has(style) ? serialToDate(n) : pctStyles.has(style) ? Math.round(n * 1e8) / 1e6 : n) : v
       }
       if (typeof value === 'string') value = value.trim() || null
       row[i] = value
