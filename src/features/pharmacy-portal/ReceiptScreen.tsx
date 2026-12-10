@@ -17,6 +17,7 @@ import { saveBlob } from '@/lib/api/http'
 import { GSTIN_INVALID, GSTIN_STRICT } from '@/lib/india'
 import { count, date, dateTime, rupee } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { autoAddMedicines, namedDetails, type AutoAddResult, type CatalogueRow } from '@/services/catalogue-import.service'
 import { fileContent, lineAmounts, uploadSupplierInvoice, type CatalogueMatch, type MatchedMedicine, type Receipt, type ReceiptInput } from '@/services/portal/inventory'
 import { downloadBlob } from '@/lib/xlsx'
 import { confirmAction } from '@/store/overlay.store'
@@ -27,7 +28,7 @@ import { AddMissingMedicines, type MissingMedicine } from './AddMissingMedicines
 import { can } from '@/store/session.store'
 import { templateBlob as catalogueTemplate, type TemplateRow } from '../pharmacy/catalogue-import/sheet'
 import { FileDrop } from './stock-import/FileDrop'
-import { BillError, billTemplate, HEADER_LABEL, readBill, type Bill, type BillHeader } from './receipt-sheet'
+import { BillError, billTemplate, HEADER_LABEL, readBill, type Bill, type BillHeader, type BillLine } from './receipt-sheet'
 import { LinkedPoPanel, useLinkedPo, type LinkedPo } from '../kdc-store/linked-po'
 import { SupplierPicker, type SupplierRef } from '../kdc-store/SupplierPicker'
 import { RECEIPT_TONE } from './ReceiptsScreen'
@@ -466,9 +467,21 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
     setBusy('read')
     try {
       const read = await readBill(file)
-      const matches = await matchCatalogue(read.lines.map((l) => ({ row: l.row, medicineCode: l.medicineCode, name: l.name, pack: l.pack })))
+      const ask = () => matchCatalogue(read.lines.map((l) => ({ row: l.row, medicineCode: l.medicineCode, name: l.name, pack: l.pack })))
+      let matches = await ask()
+      // Medicines the catalogue doesn't have are added from the bill as it is (nothing to fill in), then matched.
+      let autoAdded: AutoAddResult | null = null
+      const unknown = billUnknowns(read.lines, new Map(matches.map((m) => [m.row, m])), read.extras)
+      if (unknown.length) {
+        try {
+          autoAdded = await autoAddMedicines(kind === 'portal' ? 'portal' : 'admin', unknown, 'bill')
+          if (autoAdded.added.length) matches = await ask()
+        } catch {
+          autoAdded = null // no permission (or offline): the review offers the other ways
+        }
+      }
       const replaces = (Object.keys(read.header) as (keyof BillHeader)[]).some((k) => read.header[k] && header[k].trim() && header[k].trim() !== read.header[k])
-      setBill({ ...read, name: file.name, matches: new Map(matches.map((m) => [m.row, m])), picked: new Map(), useHeader: !replaces })
+      setBill({ ...read, name: file.name, matches: new Map(matches.map((m) => [m.row, m])), picked: new Map(), useHeader: !replaces, autoAdded })
     } catch (e) {
       toast.error(e instanceof BillError ? e.message : errorText(e), { duration: 8000 })
     } finally {
@@ -730,6 +743,19 @@ interface ReviewedBill extends Bill {
   picked: Map<number, MatchedMedicine>
   /** Fill the receipt's supplier and invoice from the bill. */
   useHeader: boolean
+  /** Medicines the bill named that the catalogue lacked, added from it when it was read. */
+  autoAdded: AutoAddResult | null
+}
+
+/** The bill's lines with no medicine, once per name + pack, as catalogue rows: only what the bill says. */
+function billUnknowns(lines: BillLine[], matches: Map<number, CatalogueMatch>, extras: Bill['extras']): CatalogueRow[] {
+  const seen = new Set<string>()
+  return lines.flatMap((l) => {
+    const key = `${(l.name ?? '').toLowerCase()}|${(l.pack ?? '').toLowerCase()}`
+    if (matches.get(l.row)?.medicine || !l.name || seen.has(key)) return []
+    seen.add(key)
+    return [{ row: l.row, name: l.name, ...(l.pack ? { pack: l.pack } : {}), ...namedDetails(l.name, l.pack), ...(l.values.mrp ? { mrp: l.values.mrp } : {}), ...(l.values.gstRate ? { gstRate: l.values.gstRate } : {}), ...extras.get(l.row) }]
+  })
 }
 
 const money2 = (v: string) => (v ? `₹${Number(v).toFixed(2)}` : '—')
@@ -815,6 +841,8 @@ function BillReview({ data, current, canAsk, addMode, onRematch, busy, onChange,
           )}
 
           {data.notes.map((n) => <p key={n} className="flex items-start gap-2 text-caption text-ink-500"><AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-caution-600" />{n}</p>)}
+
+          {data.autoAdded?.added.length ? <AutoAddedNote result={data.autoAdded} portal={canAsk} doc="bill" /> : null}
 
           {unmatched ? (
             <div className="flex flex-wrap items-start gap-3 rounded-tile bg-caution-50 px-4 py-3 ring-1 ring-caution-100">
@@ -918,5 +946,29 @@ function BillReview({ data, current, canAsk, addMode, onRematch, busy, onChange,
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** After a file named medicines the catalogue lacked: what was added from it, and what couldn't be. */
+export function AutoAddedNote({ result, portal, doc }: { result: AutoAddResult; portal: boolean; doc: 'bill' | 'stock file' }) {
+  const n = result.added.length
+  const filled = result.added.filter((a) => a.warnings.length).length
+  return (
+    <div className="rounded-tile bg-vital-50 px-4 py-3 text-body-sm text-ink-700 ring-1 ring-vital-100" role="status">
+      <p className="font-semibold text-vital-800">
+        {count(n)} new medicine{n === 1 ? '' : 's'} added to the KDC+ catalogue from this {doc}
+      </p>
+      <p className="mt-0.5 text-caption text-ink-600">
+        {n === 1 ? 'It’s' : 'They’re'} matched below and patients can find {n === 1 ? 'it' : 'them'} in the app.
+        {filled ? ` What the ${doc} didn’t say was filled in on the safe side (category General, prescription required, GST 5%); ` : ' '}
+        {portal ? 'KDC+ reviews them (Medicine requests → Added).' : 'Complete them any time in Pharmacy → Medicines.'}
+      </p>
+      {result.skipped.length ? (
+        <p className="mt-1 text-caption text-caution-800">
+          Not added: {result.skipped.slice(0, 5).map((s) => `${s.name || `row ${s.row}`} (${s.reason})`).join('; ')}
+          {result.skipped.length > 5 ? ` and ${count(result.skipped.length - 5)} more` : ''}.
+        </p>
+      ) : null}
+    </div>
   )
 }

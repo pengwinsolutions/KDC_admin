@@ -5,6 +5,7 @@
 import { parseCsv } from '@/lib/csv'
 import { GSTIN_STRICT as GSTIN } from '@/lib/india'
 import { cellNumber, gstPercent, readXlsx, writeXlsx, XlsxError, type Cell, type WriteSheet } from '@/lib/xlsx'
+import { extraColumns, extrasOf, NEW_MEDICINE_COLUMNS, type CatalogueExtras } from '../pharmacy/catalogue-import/sheet'
 
 /** Lines one receipt takes (the server's limit). */
 export const MAX_BILL_LINES = 200
@@ -61,6 +62,8 @@ export interface Bill {
   /** File-level notes (lines beyond the limit, ignored columns). */
   notes: string[]
   sheetName: string | null
+  /** Catalogue columns the bill also has (generic name, category, prescription…), by sheet row: used if a medicine is new to KDC+. */
+  extras: Map<number, CatalogueExtras>
 }
 
 export class BillError extends Error {}
@@ -89,7 +92,10 @@ export function billTemplate(): Blob {
     name: TEMPLATE_SHEET,
     headerRow,
     dataRows: MAX_BILL_LINES,
-    columns: BILL_COLUMNS.map((c) => ({ width: c.width, style: c.kind === 'date' ? 'date' : c.kind === 'money' || c.kind === 'pct' ? 'money' : c.kind === 'int' ? 'int' : 'text' })),
+    columns: [
+      ...BILL_COLUMNS.map((c) => ({ width: c.width, style: c.kind === 'date' ? 'date' : c.kind === 'money' || c.kind === 'pct' ? 'money' : c.kind === 'int' ? 'int' : 'text' }) as const),
+      ...NEW_MEDICINE_COLUMNS.map((c) => ({ width: c.width, style: c.int ? 'int' : 'text' }) as const),
+    ],
     rows: [
       [{ v: 'Supplier bill → KDC+ goods receipt', s: 'title' }],
       [{ v: 'Supplier name', s: 'bold' }, { v: null, s: 'text' }],
@@ -97,7 +103,7 @@ export function billTemplate(): Blob {
       [{ v: 'Invoice no.', s: 'bold' }, { v: null, s: 'text' }],
       [{ v: 'Invoice date', s: 'bold' }, { v: null, s: 'date' }],
       [{ v: 'Fill one line per batch below. Columns marked * are required. See “How to fill it” for each column.', s: 'note' }],
-      BILL_COLUMNS.map((c) => ({ v: c.required ? `${c.header} *` : c.header, s: c.required ? ('header' as const) : ('headerOptional' as const) })),
+      [...BILL_COLUMNS.map((c) => ({ v: c.required ? `${c.header} *` : c.header, s: c.required ? ('header' as const) : ('headerOptional' as const) })), ...NEW_MEDICINE_COLUMNS.map((c) => ({ v: c.header, s: 'headerOptional' as const }))],
     ],
     validations: [
       { col: BILL_COLUMNS.findIndex((c) => c.key === 'gstRate'), list: [0, 5, 12, 18], prompt: 'Blank: the KDC+ catalogue’s GST rate.' },
@@ -116,9 +122,11 @@ export function billTemplate(): Blob {
       [],
       [{ v: 'Column', s: 'header' }, { v: 'Required', s: 'header' }, { v: 'What to enter', s: 'header' }, { v: 'Example', s: 'header' }],
       ...BILL_COLUMNS.map((c) => [{ v: c.header, s: 'bold' as const }, c.required ? 'Yes' : 'Optional', { v: c.help, s: 'note' as const }, { v: c.example, s: 'example' as const }]),
+      ...NEW_MEDICINE_COLUMNS.map((c) => [{ v: c.header, s: 'bold' as const }, 'New medicine', { v: c.help, s: 'note' as const }, { v: c.example[0], s: 'example' as const }]),
       [],
       [{ v: `• Up to ${MAX_BILL_LINES} lines per receipt. A longer bill: split it into two receipts.`, s: 'note' }],
       [{ v: '• The same batch you already have in stock needs the same expiry and MRP.', s: 'note' }],
+      [{ v: '• A medicine not yet in KDC+ is added to the catalogue from this bill: give its MRP, and the Category, Generic name, Brand and Prescription columns so nothing is guessed.', s: 'note' }],
     ],
   }
   return writeXlsx([bill, help])
@@ -179,6 +187,8 @@ export async function readBill(file: File): Promise<Bill> {
   if (missing.length) throw new BillError(`Missing column${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}. Rename the bill’s columns to match, or use the template.`)
 
   const header = readHeader(pick.s.rows.slice(0, index))
+  const extraCols = extraColumns(pick.s.rows[index], new Set([...map.values(), ...cgst]))
+  const extras = new Map<number, CatalogueExtras>()
   const notes: string[] = []
   const lines: BillLine[] = []
   const data = pick.s.rows.slice(index + 1)
@@ -238,10 +248,12 @@ export async function readBill(file: File): Promise<Bill> {
     if (!values.expiryDate && !problems.some((p) => p.startsWith('Expiry'))) problems.push('No expiry date')
     if (!values.qty && !problems.some((p) => p.startsWith('Qty'))) problems.push('No quantity')
     lines.push({ row: index + i + 2, medicineCode: code, name, pack: text('pack') || null, values, problems })
+    if (extraCols.size) extras.set(index + i + 2, extrasOf(cells, extraCols))
   }
   if (!lines.length) throw new BillError('The table has column names but no lines under them.')
-  if (ignored.length) notes.push(`Not used: ${ignored.slice(0, 8).join(', ')}${ignored.length > 8 ? '…' : ''}.`)
-  return { header, lines, notes, sheetName: pick.s.name }
+  const unused = ignored.filter((h) => ![...extraCols.values()].some((i) => cellText(pick.s.rows[index][i]) === h))
+  if (unused.length) notes.push(`Not used: ${unused.slice(0, 8).join(', ')}${unused.length > 8 ? '…' : ''}.`)
+  return { header, lines, notes, sheetName: pick.s.name, extras }
 }
 
 function findHeader(rows: Cell[][]) {

@@ -4,6 +4,7 @@
 import { parseCsv } from '@/lib/csv'
 import { cellNumber, gstPercent, readXlsx, writeXlsx, XlsxError, type Cell, type WriteSheet } from '@/lib/xlsx'
 import type { StockImportRow } from '@/services/portal/stock-imports'
+import { extraColumns, extrasOf, NEW_MEDICINE_COLUMNS, type CatalogueExtras } from '../../pharmacy/catalogue-import/sheet'
 import { normaliseDate } from '../receipt-sheet'
 
 export type ColumnKey = 'medicineCode' | 'name' | 'pack' | 'batchNo' | 'mfgDate' | 'expiryDate' | 'qty' | 'purchaseRate' | 'gstRate' | 'mrp' | 'rackLocation'
@@ -45,8 +46,11 @@ export function templateBlob(today: string): Blob {
     name: TEMPLATE_SHEET,
     headerRow: 1,
     dataRows: 3000,
-    columns: COLUMNS.map((c) => ({ width: c.width, style: c.kind === 'date' ? 'date' : c.kind === 'money' ? 'money' : c.kind === 'int' || c.kind === 'gst' ? 'int' : 'text' })),
-    rows: [COLUMNS.map((c) => ({ v: c.required ? `${c.header} *` : c.header, s: c.required ? 'header' : 'headerOptional' }))],
+    columns: [
+      ...COLUMNS.map((c) => ({ width: c.width, style: c.kind === 'date' ? 'date' : c.kind === 'money' ? 'money' : c.kind === 'int' || c.kind === 'gst' ? 'int' : 'text' }) as const),
+      ...NEW_MEDICINE_COLUMNS.map((c) => ({ width: c.width, style: c.int ? 'int' : 'text' }) as const),
+    ],
+    rows: [[...COLUMNS.map((c) => ({ v: c.required ? `${c.header} *` : c.header, s: c.required ? 'header' : 'headerOptional' }) as const), ...NEW_MEDICINE_COLUMNS.map((c) => ({ v: c.header, s: 'headerOptional' }) as const)]],
     validations: [
       { col: COLUMNS.findIndex((c) => c.key === 'gstRate'), list: [0, 5, 12, 18], prompt: 'Leave blank to use the KDC+ catalogue’s GST rate.' },
       { col: COLUMNS.findIndex((c) => c.key === 'qty'), wholeFrom: 1, prompt: 'Whole packs on the shelf (strips, bottles), not tablets.' },
@@ -64,10 +68,12 @@ export function templateBlob(today: string): Blob {
       [],
       [{ v: 'Column', s: 'header' }, { v: 'Required', s: 'header' }, { v: 'What to enter', s: 'header' }, { v: 'Example 1', s: 'header' }, { v: 'Example 2', s: 'header' }],
       ...COLUMNS.map((c) => [{ v: c.header, s: 'bold' as const }, c.required ? 'Yes' : 'Optional', { v: c.help, s: 'note' as const }, { v: c.example[0], s: 'example' as const }, { v: c.example[1], s: 'example' as const }]),
+      ...NEW_MEDICINE_COLUMNS.map((c) => [{ v: c.header, s: 'bold' as const }, 'New medicine', { v: c.help, s: 'note' as const }, { v: c.example[0], s: 'example' as const }, { v: c.example[1], s: 'example' as const }]),
       [],
       [{ v: 'Good to know', s: 'bold' }],
       [{ v: '• One row per batch. The same medicine and batch twice: combine them into one row.', s: 'note' }],
       [{ v: '• A batch you already have in KDC+ adds to it (same expiry and MRP needed).', s: 'note' }],
+      [{ v: '• A medicine not yet in KDC+ is added to the catalogue from this file: give its MRP, and the Category, Generic name, Brand and Prescription columns so nothing is guessed.', s: 'note' }],
       [{ v: '• Expired stock isn’t imported. Write it off in your old system instead.', s: 'note' }],
       [{ v: '• Opening stock isn’t a purchase: it doesn’t appear in your purchase or GST registers.', s: 'note' }],
       [{ v: '• Up to 10,000 rows per file. The same file can’t be imported twice by mistake.', s: 'note' }],
@@ -84,6 +90,8 @@ export interface ReadResult {
   mapped: { column: ColumnKey; header: string }[]
   ignored: string[]
   missing: ColumnKey[]
+  /** Catalogue columns the file also has (generic name, category, prescription…), by sheet row: used if a medicine is new to KDC+. */
+  extras: Map<number, CatalogueExtras>
 }
 
 export class SheetError extends Error {}
@@ -113,6 +121,8 @@ export async function readStockFile(file: File): Promise<ReadResult> {
 
   const rows: StockImportRow[] = []
   const local = new Map<number, Record<string, string>>()
+  const extraCols = extraColumns(pick.s.rows[index], new Set(map.values()))
+  const extras = new Map<number, CatalogueExtras>()
   const data = pick.s.rows.slice(index + 1)
   data.forEach((cells, i) => {
     if (!cells || !cells.some((c) => c !== null && c !== '')) return
@@ -156,6 +166,7 @@ export async function readStockFile(file: File): Promise<ReadResult> {
       rackLocation: text('rackLocation'),
     })
     if (Object.keys(errs).length) local.set(sheetRow, errs)
+    if (extraCols.size) extras.set(sheetRow, extrasOf(cells, extraCols))
   })
   if (!rows.length) throw new SheetError('The sheet has a header but no rows under it.')
   if (rows.length > MAX_ROWS) throw new SheetError(`This file has ${rows.length.toLocaleString('en-IN')} rows; up to ${MAX_ROWS.toLocaleString('en-IN')} per file. Split it into smaller files.`)
@@ -165,8 +176,9 @@ export async function readStockFile(file: File): Promise<ReadResult> {
     local,
     sheetName: pick.s.name,
     mapped: [...map.entries()].map(([column, i]) => ({ column, header: String(headerCells[i] ?? '') })),
-    ignored,
+    ignored: ignored.filter((h) => ![...extraCols.values()].some((i) => String(headerCells[i] ?? '') === h)),
     missing: [],
+    extras,
   }
 }
 

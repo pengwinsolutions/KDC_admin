@@ -146,14 +146,14 @@ export function CatalogueImportScreen() {
               <Download />
               Download template
             </Button>
-            <span className="text-caption text-ink-400">Required: name, generic name, salts, brand, pack, category, MRP.</span>
+            <span className="text-caption text-ink-400">Required: medicine name and MRP. Everything else the file gives is used; what it leaves out is filled in.</span>
           </div>
         </Panel>
       ) : (
         <Panel
           flush
           title={file.name}
-          description={`${count(s!.total)} rows${read.sheetName ? ` from “${read.sheetName}”` : ''}. Columns used: ${read.mapped.join(', ')}${read.ignored.length ? `; ignored: ${read.ignored.join(', ')}` : ''}.${read.toFill.length ? ` Not in the file: ${read.toFill.join(', ')}.` : ''}`}
+          description={`${count(s!.total)} rows${read.sheetName ? ` from “${read.sheetName}”` : ''}. Columns used: ${read.mapped.join(', ')}${read.ignored.length ? `; ignored: ${read.ignored.join(', ')}` : ''}.${read.toFill.length ? ` Not in the file (filled in): ${read.toFill.join(', ')}.` : ''}`}
           actions={
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-body-sm text-ink-700">

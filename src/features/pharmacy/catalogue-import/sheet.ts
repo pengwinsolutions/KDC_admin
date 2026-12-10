@@ -21,21 +21,21 @@ interface Column {
 export const COLUMNS: Column[] = [
   { key: 'code', header: 'KDC+ code', required: false, width: 16, help: 'Leave blank for a new medicine. To change one already in the catalogue, give its code (KDC-MD-…).', example: ['', 'KDC-MD-7Q2M9X'], aliases: ['kdccode', 'kdcpluscode', 'medicinecode', 'code'] },
   { key: 'name', header: 'Medicine name', required: true, width: 32, help: 'Brand name with strength and form, as on the pack.', example: ['Dolo 650 Tablet', 'Azithral 500 Tablet'], aliases: ['medicinename', 'name', 'itemname', 'item', 'product', 'productname', 'brandname', 'drugname'] },
-  { key: 'generic', header: 'Generic name', required: true, width: 28, help: 'Salt and strength, e.g. "Paracetamol 650 mg".', example: ['Paracetamol 650 mg', 'Azithromycin 500 mg'], aliases: ['generic', 'genericname', 'composition', 'molecule'] },
-  { key: 'salts', header: 'Salts', required: true, width: 24, help: 'Active ingredients, separated by commas. Used for search and the patient allergy check.', example: ['Paracetamol', 'Azithromycin'], aliases: ['salts', 'salt', 'ingredients', 'activeingredients', 'saltcomposition'] },
-  { key: 'brand', header: 'Brand / company', required: true, width: 20, help: 'The marketing company.', example: ['Micro Labs', 'Alembic'], aliases: ['brand', 'company', 'marketer', 'marketedby'] },
+  { key: 'generic', header: 'Generic name', required: false, width: 28, help: 'Recommended. Salt and strength, e.g. "Paracetamol 650 mg". Blank: the salts, or the medicine name (no substitutes until it’s completed).', example: ['Paracetamol 650 mg', 'Azithromycin 500 mg'], aliases: ['generic', 'genericname', 'composition', 'molecule'] },
+  { key: 'salts', header: 'Salts', required: false, width: 24, help: 'Recommended. Active ingredients, separated by commas. Used for search, substitutes and the patient allergy check. Blank: taken from the generic name.', example: ['Paracetamol', 'Azithromycin'], aliases: ['salts', 'salt', 'ingredients', 'activeingredients', 'saltcomposition'] },
+  { key: 'brand', header: 'Brand / company', required: false, width: 20, help: 'Recommended. The marketing company. Blank: the manufacturer, or the first word of the name.', example: ['Micro Labs', 'Alembic'], aliases: ['brand', 'company', 'marketer', 'marketedby'] },
   { key: 'manufacturer', header: 'Manufacturer', required: false, width: 24, help: 'Optional. Manufacturer, if different from the brand.', example: ['Micro Labs Ltd', ''], aliases: ['manufacturer', 'mfr', 'mfgby', 'manufacturedby'] },
-  { key: 'pack', header: 'Pack', required: true, width: 20, help: 'What one unit sold is, e.g. "Strip of 15 tablets", "Bottle of 100 ml".', example: ['Strip of 15 tablets', 'Strip of 3 tablets'], aliases: ['pack', 'packing', 'packsize', 'packaging'] },
+  { key: 'pack', header: 'Pack', required: false, width: 20, help: 'Recommended. What one unit sold is, e.g. "Strip of 15 tablets", "Bottle of 100 ml". Blank: "Pack of 1".', example: ['Strip of 15 tablets', 'Strip of 3 tablets'], aliases: ['pack', 'packing', 'packsize', 'packaging'] },
   { key: 'strength', header: 'Strength', required: false, width: 12, help: 'Optional, e.g. "650 mg". Shown to doctors when they prescribe.', example: ['650 mg', '500 mg'], aliases: ['strength', 'dose', 'dosage'] },
   { key: 'dosageForm', header: 'Form', required: false, width: 12, help: 'Optional: tablet, capsule, syrup, suspension, injection, ointment, cream, gel, drops, inhaler, powder, sachet, solution, spray or other.', example: ['Tablet', 'Tablet'], aliases: ['form', 'dosageform', 'type'] },
   { key: 'unitsPerPack', header: 'Units per pack', required: false, width: 10, style: 'int', help: 'Optional. Tablets in a strip, ml in a bottle…', example: [15, 3], aliases: ['unitsperpack', 'units', 'packqty', 'qtyperpack', 'conversion'] },
-  { key: 'category', header: 'Category', required: true, width: 20, help: 'A category name (e.g. "Pain relief"). A new name creates the category.', example: ['Pain relief', 'Antibiotics'], aliases: ['category', 'therapy', 'therapeuticclass', 'group'] },
+  { key: 'category', header: 'Category', required: false, width: 20, help: 'Recommended. A category name (e.g. "Pain relief"). A new name creates the category. Blank: "General".', example: ['Pain relief', 'Antibiotics'], aliases: ['category', 'therapy', 'therapeuticclass', 'group'] },
   { key: 'mrp', header: 'MRP (₹)', required: true, width: 10, style: 'money', help: 'Per pack, as printed.', example: [34, 119.5], aliases: ['mrp', 'maxretailprice'] },
   { key: 'price', header: 'Selling price (₹)', required: false, width: 12, style: 'money', help: 'Optional. What patients pay per pack; blank means the MRP. Can’t be above the MRP.', example: [31, ''], aliases: ['price', 'sellingprice', 'saleprice', 'rate', 'salerate'] },
-  { key: 'gstRate', header: 'GST %', required: false, width: 8, style: 'int', help: 'Optional: 0, 5, 12 or 18.', example: [12, 12], aliases: ['gst', 'gstrate', 'gstpct', 'tax', 'taxrate'] },
+  { key: 'gstRate', header: 'GST %', required: false, width: 8, style: 'int', help: 'Recommended: 0, 5, 12 or 18. Blank: 5% for a new medicine.', example: [12, 12], aliases: ['gst', 'gstrate', 'gstpct', 'tax', 'taxrate'] },
   { key: 'hsnCode', header: 'HSN code', required: false, width: 12, help: 'Optional. 4–8 digits (medicines are usually 3004…).', example: ['30049099', '30042019'], aliases: ['hsn', 'hsncode', 'hsnsac'] },
   { key: 'schedule', header: 'Schedule', required: false, width: 10, help: 'Optional: OTC, H, H1, X or G. H, H1 and X always need a prescription.', example: ['OTC', 'H'], aliases: ['schedule', 'drugschedule', 'scheduletype'] },
-  { key: 'rxRequired', header: 'Prescription required', required: false, width: 12, help: 'Optional: Yes or No (blank: No, unless the schedule needs one).', example: ['No', 'Yes'], aliases: ['prescriptionrequired', 'rxrequired', 'rx', 'prescription'] },
+  { key: 'rxRequired', header: 'Prescription required', required: false, width: 12, help: 'Recommended: Yes or No. Blank: Yes (prescription required) for a new medicine unless the schedule is OTC.', example: ['No', 'Yes'], aliases: ['prescriptionrequired', 'rxrequired', 'rx', 'prescription'] },
   { key: 'about', header: 'About', required: false, width: 40, help: 'Optional. A short description for the patient’s product page.', example: ['Relieves fever and mild to moderate pain.', ''], aliases: ['about', 'description', 'uses'] },
   { key: 'status', header: 'Status', required: false, width: 12, help: 'Optional: active (default) or discontinued.', example: ['active', ''], aliases: ['status'] },
 ]
@@ -46,6 +46,8 @@ const ALIAS = new Map<string, Key>(COLUMNS.flatMap((c) => [[norm(c.header), c.ke
 
 export const MAX_ROWS = 2000
 const FILE_REQUIRED = new Set<Key>(['name', 'mrp'])
+/** Not required, but filled in on the safe side when missing: worth having in the file. */
+const RECOMMENDED = new Set<Key>(['generic', 'salts', 'brand', 'pack', 'category', 'gstRate', 'rxRequired'])
 
 /** A row to pre-fill the template with (e.g. medicines a supplier bill named that aren't in the catalogue). */
 export type TemplateRow = Partial<Record<Key, string | number | null>>
@@ -113,7 +115,7 @@ export async function readCatalogueFile(file: File): Promise<ReadResult> {
   // (a stock list or a supplier's product list has no generic name or category) is filled in on screen.
   const missing = COLUMNS.filter((c) => FILE_REQUIRED.has(c.key) && !map.has(c.key))
   if (missing.length) throw new SheetError(`These columns are missing: ${missing.map((c) => c.header).join(', ')}. Add them (or rename your columns to match the template) and upload again.`)
-  const toFill = COLUMNS.filter((c) => c.required && !FILE_REQUIRED.has(c.key) && !map.has(c.key) && !(c.key === 'salts' && map.has('generic'))).map((c) => c.header)
+  const toFill = COLUMNS.filter((c) => RECOMMENDED.has(c.key) && !map.has(c.key) && !(c.key === 'salts' && map.has('generic'))).map((c) => c.header)
   const rows: CatalogueRow[] = []
   pick.s.rows.slice(index + 1).forEach((cells, i) => {
     if (!cells?.some((c) => c !== null && c !== '')) return
@@ -148,4 +150,32 @@ function findHeader(rows: Cell[][]): { index: number; map: Map<Key, number>; ign
     if (map.size >= 3 && (!best || map.size > best.map.size)) best = { index, map, ignored }
   })
   return best
+}
+
+/** What a bill or stock sheet can also say about a medicine, for adding it to the catalogue when it's new. */
+export type CatalogueExtras = Partial<Pick<CatalogueRow, 'generic' | 'salts' | 'brand' | 'manufacturer' | 'category' | 'rxRequired' | 'schedule' | 'hsnCode' | 'strength' | 'dosageForm' | 'unitsPerPack' | 'about'>>
+const EXTRA_KEYS = new Set<Key>(['generic', 'salts', 'brand', 'manufacturer', 'category', 'rxRequired', 'schedule', 'hsnCode', 'strength', 'dosageForm', 'unitsPerPack', 'about'])
+/** The catalogue columns a bill or stock template offers, so a medicine new to KDC+ is added from the file alone. */
+export const NEW_MEDICINE_COLUMNS = COLUMNS.filter((c) => EXTRA_KEYS.has(c.key)).map((c) => ({ header: c.header, width: c.width, int: c.key === 'unitsPerPack', help: `Only used when the medicine is new to KDC+. ${c.help.replace(/^(Recommended|Optional)[.:]\s*/, '')}`, example: c.example }))
+
+/** In a bill's or stock sheet's header row: the catalogue columns among those the sheet's own reader didn't use (`used`: their indexes). */
+export function extraColumns(headerCells: Cell[], used: ReadonlySet<number>): Map<keyof CatalogueExtras, number> {
+  const out = new Map<keyof CatalogueExtras, number>()
+  headerCells.forEach((c, i) => {
+    if (used.has(i) || c === null || c === '') return
+    const k = ALIAS.get(norm(String(c)))
+    if (k && EXTRA_KEYS.has(k) && !out.has(k as keyof CatalogueExtras)) out.set(k as keyof CatalogueExtras, i)
+  })
+  return out
+}
+
+/** One data row's catalogue values, by the columns extraColumns found. */
+export function extrasOf(cells: Cell[], cols: Map<keyof CatalogueExtras, number>): CatalogueExtras {
+  const out: CatalogueExtras = {}
+  for (const [k, i] of cols) {
+    const v = cells[i]
+    if (v === null || v === undefined || v === '') continue
+    ;(out as Record<string, string | number | boolean>)[k] = typeof v === 'string' ? v.trim() : v
+  }
+  return out
 }

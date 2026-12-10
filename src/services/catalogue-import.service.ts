@@ -52,3 +52,31 @@ export interface CatalogueImportResult {
 
 export const checkCatalogue = (rows: CatalogueRow[], updateExisting: boolean) => api.post<CatalogueCheck>('/admin/medicines/import/check', { rows, updateExisting })
 export const importCatalogue = (rows: CatalogueRow[], updateExisting: boolean) => api.post<CatalogueImportResult>('/admin/medicines/import', { rows, updateExisting })
+
+/** What adding a file's unknown medicines did (POST …/auto-add). */
+export interface AutoAddResult {
+  added: { row: number; code: string; name: string; pack: string; warnings: string[] }[]
+  existing: { row: number; code: string; name: string; pack: string }[]
+  skipped: { row: number; name: string; reason: string }[]
+}
+
+/**
+ * The medicines a supplier bill or stock file names that the catalogue lacks: added from the file as it is
+ * (blank cells filled in on the safe side, nothing asked). A partner pharmacy's go through its portal and are
+ * kept for KDC+ to review; the KDC+ Store's through the admin API (pharmacy.edit).
+ */
+export const autoAddMedicines = (scope: 'portal' | 'admin', rows: CatalogueRow[], source: 'bill' | 'stock' | 'sheet') =>
+  api.post<AutoAddResult>(scope === 'portal' ? '/pharmacy-portal/medicine-requests/auto-add' : '/admin/medicines/auto-add', { rows, source })
+
+/** "Paracetamol 500mg", "Dolo 650 Tab" → strength and form for a new catalogue row (what the name says, nothing guessed). */
+export function namedDetails(name: string, pack?: string | null): Pick<CatalogueRow, 'strength' | 'dosageForm' | 'unitsPerPack'> {
+  const strength = /(\d+(?:\.\d+)?)\s*(mg|mcg|g|ml|iu|%)\b/i.exec(name)
+  const FORMS: Record<string, string> = { tab: 'tablet', cap: 'capsule', syp: 'syrup', susp: 'suspension', inj: 'injection' }
+  const form = /\b(tab|tablet|cap|capsule|syrup|syp|susp|suspension|inj|injection|ointment|cream|gel|drops|inhaler|powder|sachet|solution|spray)s?\b/i.exec(`${name} ${pack ?? ''}`)?.[1].toLowerCase()
+  const units = /^(\d+)\s*(tab|tablet|cap|capsule)s?$/i.exec((pack ?? '').trim())
+  return {
+    ...(strength ? { strength: `${strength[1]} ${strength[2].toLowerCase()}` } : {}),
+    ...(form ? { dosageForm: FORMS[form] ?? form } : {}),
+    ...(units ? { unitsPerPack: Number(units[1]) } : {}),
+  }
+}

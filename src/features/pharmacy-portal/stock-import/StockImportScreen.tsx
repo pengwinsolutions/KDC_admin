@@ -14,7 +14,9 @@ import { IMPORT_CHUNK, PORTAL_STOCK_IMPORTS, STORE_STOCK_IMPORTS, type CheckedRo
 import { confirmAction } from '@/store/overlay.store'
 import { CountTabs } from '../../kdc-store/ui'
 import { askForMedicine } from '../MedicineRequestsScreen'
+import { autoAddMedicines, namedDetails, type AutoAddResult, type CatalogueRow } from '@/services/catalogue-import.service'
 import { AddMissingMedicines, type MissingMedicine } from '../AddMissingMedicines'
+import { AutoAddedNote } from '../ReceiptScreen'
 import { can } from '@/store/session.store'
 import { useStoreCaps, useStoreScope } from '../store-scope'
 import { FileDrop } from './FileDrop'
@@ -25,6 +27,8 @@ interface Loaded {
   file: File
   read: ReadResult
   rows: CheckedRow[]
+  /** Medicines the file named that the catalogue lacked, added from it when it was read. */
+  autoAdded?: AutoAddResult | null
 }
 
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
@@ -72,8 +76,26 @@ export function StockImportScreen() {
       const read = await readStockFile(file)
       setBusy('checking')
       setProgress(0)
-      const checked = await imports.check(read.rows, setProgress)
-      setLoaded({ file, read, rows: merge(read, checked) })
+      let checked = await imports.check(read.rows, setProgress)
+      // Medicines the catalogue doesn't have are added from the file as it is (nothing to fill in), then the rows are checked again.
+      let autoAdded: AutoAddResult | null = null
+      const seen = new Set<string>()
+      const unknown: CatalogueRow[] = read.rows.flatMap((r) => {
+        const c = checked.find((x) => x.row === r.row)
+        const key = medKey({ name: r.name ?? '', pack: r.pack })
+        if (!r.name || c?.medicine || seen.has(key)) return []
+        seen.add(key)
+        return [{ row: r.row, name: r.name, ...(r.pack ? { pack: r.pack } : {}), ...namedDetails(r.name, r.pack), ...(r.mrp !== null && r.mrp !== undefined ? { mrp: r.mrp } : {}), ...(r.gstRate !== null && r.gstRate !== undefined ? { gstRate: r.gstRate } : {}), ...read.extras.get(r.row) }]
+      })
+      if (unknown.length) {
+        try {
+          autoAdded = await autoAddMedicines(kind === 'portal' ? 'portal' : 'admin', unknown, 'stock')
+          if (autoAdded.added.length) checked = await imports.check(read.rows, setProgress)
+        } catch {
+          autoAdded = null // no permission (or offline): the review offers the other ways
+        }
+      }
+      setLoaded({ file, read, rows: merge(read, checked), autoAdded })
       setFilter('all')
     } catch (e) {
       toast.error(e instanceof SheetError ? e.message : errorText(e))
@@ -273,6 +295,7 @@ export function StockImportScreen() {
             </div>
           }
         >
+          {loaded.autoAdded?.added.length ? <div className="mx-4 mt-3"><AutoAddedNote result={loaded.autoAdded} portal={kind === 'portal'} doc="stock file" /></div> : null}
           {counts.unmatched && addMode ? (
             <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-tile bg-caution-50 px-4 py-3 ring-1 ring-caution-100">
               <TriangleAlert className="size-4 shrink-0 text-caution-600" aria-hidden />
