@@ -25,7 +25,9 @@ function ConfirmBody({ options, onClose }: { options: ConfirmOptions; onClose: (
     setBusy(true)
     try {
       await options.onConfirm(reason.trim())
-      onClose()
+      // A confirm opened from inside onConfirm (e.g. "Import again?") replaces this one: leave that open.
+      if (useOverlayStore.getState().confirm === options) onClose()
+      else setBusy(false)
     } catch {
       setBusy(false) // The action already toasted its error; keep the dialog open to retry.
     }
@@ -94,14 +96,16 @@ function FormBody({ options, onClose }: { options: FormOptions; onClose: () => v
     setErrors(next)
     if (Object.values(next).some(Boolean)) return
     setBusy(true)
-    const output = Object.fromEntries(options.fields.map((f) => {
+    // A blank optional number field is left out (undefined), not sent as 0.
+    const output = Object.fromEntries(options.fields.flatMap((f): [string, FieldValue][] => {
       const v = values[f.name]
-      if (f.type === 'number') return [f.name, v === '' ? 0 : Number(v)]
-      return [f.name, typeof v === 'string' ? v.trim() : v]
+      if (f.type === 'number') return typeof v === 'string' && v.trim() === '' ? [] : [[f.name, Number(v)]]
+      return [[f.name, typeof v === 'string' ? v.trim() : v]]
     }))
     try {
       await options.onSubmit(output)
-      onClose()
+      if (useOverlayStore.getState().form === options) onClose()
+      else setBusy(false)
     } catch (err) {
       // The server's field messages (a 409/422) show under the fields they are about; the rest stays in the toast.
       if (err instanceof ApiError) {

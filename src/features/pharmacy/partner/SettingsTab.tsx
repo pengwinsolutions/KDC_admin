@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useResource } from '@/hooks/useResource'
 import { ApiError, errorText } from '@/lib/api/errors'
-import { date, dateTime, fromDateTimeInputs } from '@/lib/format'
+import { date, dateTime, fromDateTimeInputs, toDateInput } from '@/lib/format'
 import { act } from '@/lib/task'
 import { cn } from '@/lib/utils'
 import { updatePharmacy, type PartnerPharmacy } from '@/services/pharmacy.service'
@@ -90,8 +90,8 @@ function StatusCard({ profile: p, active, edit, onChange }: { profile: StoreProf
         { name: 'untilDate', label: 'Until (date, optional)', type: 'date', hint: 'Left empty: until someone resumes it. Up to 30 days ahead.', validate: (v) => {
           if (!v) return undefined
           const d = String(v)
-          const today = new Date().toISOString().slice(0, 10)
-          const max = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10)
+          const today = toDateInput(new Date().toISOString())
+          const max = toDateInput(new Date(Date.now() + 30 * 864e5).toISOString())
           return d < today ? 'Can’t be in the past.' : d > max ? 'At most 30 days ahead.' : undefined
         } },
         { name: 'untilTime', label: 'Until (time)', type: 'time', hint: 'Default 9:00 AM.' },
@@ -393,8 +393,8 @@ function HolidaysCard({ code, edit, onSaved }: { code: string; edit: boolean; on
       fields: [
         { name: 'date', label: 'Date', type: 'date', required: true, validate: (v) => {
           const d = String(v ?? '')
-          const today = new Date().toISOString().slice(0, 10)
-          const max = new Date(Date.now() + 730 * 864e5).toISOString().slice(0, 10)
+          const today = toDateInput(new Date().toISOString())
+          const max = toDateInput(new Date(Date.now() + 730 * 864e5).toISOString())
           return d < today ? 'Today or later.' : d > max ? 'Within 2 years.' : upcoming.some((h) => h.date === d) ? 'Already a holiday.' : undefined
         } },
         { name: 'reason', label: 'Reason (optional)', placeholder: 'e.g. Diwali', validate: (v) => (v && String(v).trim().length < 2 ? 'At least 2 characters.' : undefined) },

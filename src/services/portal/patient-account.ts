@@ -400,7 +400,7 @@ export async function holdMembership(planCode: string): Promise<{ code: string; 
 }
 
 export const BENEFITS: { area: BenefitArea; label: string; detail: string }[] = [
-  { area: 'consultations', label: 'Consultations', detail: 'Every video, audio and in-person visit' },
+  { area: 'consultations', label: 'Consultations', detail: 'Every video and in-person visit' },
   { area: 'pharmacy', label: 'Pharmacy', detail: 'On medicine orders, over the regular price' },
   { area: 'diagnostics', label: 'Diagnostics', detail: 'Lab tests and home sample collection' },
 ]

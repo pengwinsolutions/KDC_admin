@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { ApiError, errorText } from '@/lib/api/errors'
-import { GSTIN, INDIAN_STATES } from '@/lib/india'
+import { GSTIN_INVALID, GSTIN_STRICT, INDIAN_STATES } from '@/lib/india'
 import { createStore, updateStore, type StoreInfo, type StoreInput } from '@/services/portal/store'
 import { useStoreCaps } from '../pharmacy-portal/store-scope'
 
@@ -32,7 +32,7 @@ function validate(v: Values): Record<string, string> {
   }
   if (v.name.trim().length < 2) e.name = 'At least 2 characters.'
   need('legalName', 'The KDC+ legal entity’s name is required.')
-  if (!GSTIN.test(v.gstin.trim().toUpperCase())) e.gstin = 'GSTIN is 15 characters, starting with the 2-digit state code.'
+  if (!GSTIN_STRICT.test(v.gstin.trim().toUpperCase())) e.gstin = GSTIN_INVALID
   if (v.licenceNo.trim().length < 5) e.licenceNo = 'The drug licence number is required.'
   need('pharmacistName')
   need('pharmacistRegNo')

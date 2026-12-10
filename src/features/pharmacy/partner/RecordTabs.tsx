@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { useResource } from '@/hooks/useResource'
 import { saveBlob } from '@/lib/api/http'
-import { count, date, dateTime } from '@/lib/format'
+import { count, date, dateTime, toDateInput } from '@/lib/format'
 import { fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
 import { listPharmacyStaff } from '@/services/pharmacy.service'
@@ -41,8 +41,8 @@ export function AvailabilityTab({ code }: { code: string }) {
 
 /* ---------------------------------------------------------------- registers */
 
-const today = () => new Date().toISOString().slice(0, 10)
-const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10)
+const today = () => toDateInput(new Date().toISOString())
+const daysAgo = (n: number) => toDateInput(new Date(Date.now() - n * 864e5).toISOString())
 
 const registerColumns: SimpleColumn<RegisterRow>[] = [
   { key: 'date', header: 'Date', cell: (r) => <span className="tnum whitespace-nowrap">{date(r.date)}</span> },

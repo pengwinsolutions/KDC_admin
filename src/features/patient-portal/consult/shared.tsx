@@ -20,6 +20,8 @@ export const MODE: Record<ConsultMode, { label: string; short: string; verb: str
 }
 /** How long a consultation of this type lasts, as the app says it (domain/schedule.ts consultMinutes), wherever a duration is shown. */
 export const consultMinutes = (m: ConsultMode) => MODE[m].minutes
+/** The types a patient can book now (audio is no longer offered; older audio visits still display via MODE). */
+export const BOOKABLE_MODES: ConsultMode[] = ['video', 'clinic']
 export const isMode = (m: string | null | undefined): m is ConsultMode => m === 'video' || m === 'audio' || m === 'clinic'
 export const modeOf = (m: string): ConsultMode => (isMode(m) ? m : 'video')
 

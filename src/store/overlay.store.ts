@@ -34,7 +34,7 @@ export interface FormOptions<T = Record<string, FieldValue>> {
   fields: FormField[]
   initial?: Partial<Record<string, FieldValue | undefined>>
   submitLabel?: string
-  /** Number fields arrive as numbers and switches as booleans; everything else as trimmed strings. */
+  /** Number fields arrive as numbers (a blank optional one is left out) and switches as booleans; everything else as trimmed strings. */
   onSubmit: (values: T) => void | Promise<void>
 }
 

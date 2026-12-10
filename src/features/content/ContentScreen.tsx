@@ -48,7 +48,9 @@ export function ContentScreen() {
   // Every content change is content.edit's; publishing also needs content.approve (checked again on the server).
   const canEdit = can('content.edit')
   const canPublish = can('content.approve')
-  const statusField = (full?: boolean): FormField => ({ name: 'status', label: 'Status', type: 'select', required: true, full, options: canPublish ? STATUS : STATUS.filter((o) => o.value !== 'published'), ...(canPublish ? {} : { hint: 'Publishing needs content approval rights: save as a draft for review.' }) })
+  const statusField = (full?: boolean): FormField => ({ name: 'status', label: 'Status', type: 'select', required: true, full, options: canPublish ? STATUS : STATUS.filter((o) => o.value !== 'published'), ...(canPublish ? {} : { hint: 'Publishing needs content approval rights: save as a draft for review (saving a published item unpublishes it).' }) })
+  // Without content.approve a published item can't be saved as 'published' (403), and that option isn't offered: start it as a draft.
+  const editableStatus = (s: PublishStatus): PublishStatus => (canPublish || s !== 'published' ? s : 'draft')
   const statusActions = (collection: Collection, row: { id: string; status: PublishStatus }, title: string): RowAction[] => !canEdit ? [] : [
     ...(row.status !== 'published' && canPublish ? [{ label: 'Publish', icon: Send, onSelect: () => fire(() => setContentStatus(collection, row.id, 'published'), 'Published', reload) }] : []),
     ...(row.status === 'published' ? [{ label: 'Unpublish', icon: Eye, onSelect: () => fire(() => setContentStatus(collection, row.id, 'draft'), 'Moved to draft', reload) }] : []),
@@ -68,7 +70,7 @@ export function ContentScreen() {
         { name: 'end', label: 'Ends', type: 'date', required: true, validate: (v, all) => (String(v) < String(all.start) ? 'End date must be after the start date.' : undefined) },
         statusField(),
       ],
-      initial: b ? { ...b, start: toDateInput(b.startsAt), end: toDateInput(b.endsAt) } : { status: 'draft', link: '/app/offers', start: toDateInput(nowIso()), end: toDateInput(end) },
+      initial: b ? { ...b, status: editableStatus(b.status), start: toDateInput(b.startsAt), end: toDateInput(b.endsAt) } : { status: 'draft', link: '/app/offers', start: toDateInput(nowIso()), end: toDateInput(end) },
       submitLabel: b ? 'Save banner' : 'Create banner',
       onSubmit: async ({ start, end: endDate, ...v }) => { await act(() => saveBanner(b?.id ?? null, { ...v, startsAt: fromDateTimeInputs(start, '00:00'), endsAt: fromDateTimeInputs(endDate, '23:59') }), b ? 'Banner updated' : 'Banner created'); reload() },
     })
@@ -84,7 +86,7 @@ export function ContentScreen() {
         ...(LIVE ? [{ name: 'body' as const, label: 'Article text', type: 'textarea' as const, required: !a, full: true, hint: a ? 'Leave empty to keep the current text.' : 'Paragraphs separated by a blank line.' }] : []),
         statusField(true),
       ],
-      initial: a ? { ...a } : { status: 'draft' },
+      initial: a ? { ...a, status: editableStatus(a.status) } : { status: 'draft' },
       submitLabel: a ? 'Save article' : 'Create article',
       onSubmit: async (v) => { await act(() => saveArticle(a?.id ?? null, v), a ? 'Article updated' : 'Article created'); reload() },
     })
@@ -97,7 +99,7 @@ export function ContentScreen() {
         { name: 'topic', label: 'Topic', type: 'select', required: true, options: TOPICS },
         statusField(),
       ],
-      initial: f ? { ...f } : { status: 'draft' },
+      initial: f ? { ...f, status: editableStatus(f.status) } : { status: 'draft' },
       submitLabel: f ? 'Save FAQ' : 'Create FAQ',
       onSubmit: async (v) => { await act(() => saveFaq(f?.id ?? null, v), f ? 'FAQ updated' : 'FAQ created'); reload() },
     })
@@ -116,7 +118,7 @@ export function ContentScreen() {
         { name: 'text', label: 'Sections', type: 'textarea', required: true, full: true, hint: 'Start each section with a line “## Heading”; the text below it is the section.', validate: (v) => (textToSections(String(v)).some((x) => x.body) ? undefined : 'Add at least one “## Heading” line with text under it.') },
         statusField(),
       ],
-      initial: pg ? { title: pg.title, text: sectionsToText(pg.sections), status: pg.status } : { audience: 'all', status: 'draft', text: '## \n' },
+      initial: pg ? { title: pg.title, text: sectionsToText(pg.sections), status: editableStatus(pg.status) } : { audience: 'all', status: 'draft', text: '## \n' },
       submitLabel: pg ? 'Save page' : 'Create page',
       onSubmit: async ({ text, ...v }) => {
         const sections = textToSections(text).filter((x) => x.body)

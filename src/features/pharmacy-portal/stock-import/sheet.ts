@@ -26,7 +26,7 @@ export const COLUMNS: Column[] = [
   { key: 'name', header: 'Medicine name', required: true, kind: 'text', width: 34, help: 'As on the pack or in your old software. Matched to the KDC+ catalogue; you can fix any that don’t match before importing.', example: ['Dolo 650 Tablet', 'Telma 40 Tablet'], aliases: ['medicinename', 'medicine', 'itemname', 'item', 'product', 'productname', 'name', 'description', 'itemdescription', 'drugname', 'brandname'] },
   { key: 'pack', header: 'Pack', required: false, kind: 'text', width: 20, help: 'Optional. Packing or strength, e.g. "Strip of 15 tablets" or "10x10". Helps pick the right medicine when names are alike.', example: ['Strip of 15 tablets', ''], aliases: ['pack', 'packing', 'packsize', 'unit', 'uom', 'strength', 'form'] },
   { key: 'batchNo', header: 'Batch no.', required: true, kind: 'text', width: 14, help: 'Exactly as printed on the pack.', example: ['DL4521', 'TL0098'], aliases: ['batchno', 'batch', 'batchnumber', 'lotno', 'lot', 'bno'] },
-  { key: 'mfgDate', header: 'Mfg date', required: false, kind: 'date', width: 13, help: 'Optional. DD-MM-YYYY or MM/YYYY.', example: ['01-06-2026', ''], aliases: ['mfgdate', 'mfg', 'manufactured', 'manufacturingdate', 'mfd', 'mfddate'] },
+  { key: 'mfgDate', header: 'Mfg date', required: false, kind: 'date', width: 13, help: 'Optional. DD-MM-YYYY, or MM/YYYY (means the 1st of that month).', example: ['01-06-2026', ''], aliases: ['mfgdate', 'mfg', 'manufactured', 'manufacturingdate', 'mfd', 'mfddate'] },
   { key: 'expiryDate', header: 'Expiry date', required: true, kind: 'date', width: 13, help: 'DD-MM-YYYY, or MM/YYYY as on the pack (means the end of that month). Expired stock isn’t imported.', example: ['31-05-2028', '11/2027'], aliases: ['expirydate', 'expiry', 'exp', 'expdate', 'expdt', 'expirydt', 'useby', 'bestbefore'] },
   { key: 'qty', header: 'Qty (packs)', required: true, kind: 'int', width: 12, help: 'Whole packs on the shelf now (strips, bottles, tubes…), not tablets.', example: [24, 10], aliases: ['qtypacks', 'qty', 'quantity', 'stock', 'closingstock', 'clstock', 'clqty', 'balance', 'balanceqty', 'onhand', 'packs', 'currentstock'] },
   { key: 'purchaseRate', header: 'Purchase rate (₹)', required: true, kind: 'money', width: 16, help: 'What you paid per pack, excluding GST. Used for your stock value and margins; never shown to patients.', example: [22.5, 92], aliases: ['purchaserate', 'purchaseprice', 'prate', 'purrate', 'rate', 'cost', 'costprice', 'ptr', 'netrate', 'landingcost'] },
@@ -136,7 +136,7 @@ export async function readStockFile(file: File): Promise<ReadResult> {
     const date = (k: ColumnKey, label: string) => {
       const v = get(k)
       if (v === null || v === '') return null
-      const d = typeof v === 'string' ? parseDate(v) : null
+      const d = typeof v === 'string' ? parseDate(v, k === 'mfgDate') : null
       if (!d) errs[k] = `${label} “${String(v)}” isn’t a date (use DD-MM-YYYY or MM/YYYY)`
       return d
     }
@@ -189,17 +189,17 @@ function findHeader(rows: Cell[][]): { index: number; map: Map<ColumnKey, number
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 
-/** DD-MM-YYYY, YYYY-MM-DD, MM/YYYY, MM/YY (end of month) and "May-28" / "May 2028". */
-export function parseDate(v: string): string | null {
+/** DD-MM-YYYY, YYYY-MM-DD, MM/YYYY, MM/YY and "May-28" / "May 2028"; month-only is the end of the month, or the 1st with `monthStart` (mfg). */
+export function parseDate(v: string, monthStart = false): string | null {
   const s = v.trim()
-  const d = normaliseDate(s)
+  const d = normaliseDate(s, monthStart)
   if (d) return d
   const m = /^([a-z]{3})[a-z]*[\s\-/.']*(\d{2}|\d{4})$/i.exec(s)
   if (m) {
     const mo = MONTHS.indexOf(m[1].toLowerCase()) + 1
     if (!mo) return null
     const y = m[2].length === 2 ? 2000 + Number(m[2]) : Number(m[2])
-    return normaliseDate(`${mo}/${y}`)
+    return normaliseDate(`${mo}/${y}`, monthStart)
   }
   return null
 }

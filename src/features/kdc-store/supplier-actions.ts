@@ -1,5 +1,5 @@
 'use client'
-import { GSTIN, INDIAN_STATES } from '@/lib/india'
+import { GSTIN_INVALID, GSTIN_STRICT, INDIAN_STATES } from '@/lib/india'
 import { act } from '@/lib/task'
 import type { PurchasingApi, Supplier, SupplierInput } from '@/services/portal/store'
 import { confirmAction, openForm } from '@/store/overlay.store'
@@ -19,7 +19,7 @@ export function openSupplierForm(s: Supplier | null, done: (s: Supplier) => void
       { name: 'contactPerson', label: 'Contact person' },
       { name: 'phone', label: 'Phone', required: true, placeholder: '98765 43210 or 040 2345 6789', validate: (v) => (PHONE.test(String(v).trim()) ? undefined : 'A phone number (digits, spaces or dashes).') },
       { name: 'email', label: 'Email', type: 'email', hint: 'Purchase orders can be emailed here.', validate: (v) => (!String(v).trim() || EMAIL.test(String(v).trim()) ? undefined : 'Not an email address.') },
-      { name: 'gstin', label: 'GSTIN', placeholder: '36ABCDE1234F1Z5', validate: (v) => (!String(v).trim() || GSTIN.test(String(v).trim().toUpperCase()) ? undefined : 'GSTIN is 15 characters, starting with the 2-digit state code.') },
+      { name: 'gstin', label: 'GSTIN', placeholder: '36ABCDE1234F1Z5', validate: (v) => (!String(v).trim() || GSTIN_STRICT.test(String(v).trim().toUpperCase()) ? undefined : GSTIN_INVALID) },
       { name: 'dlNumber', label: 'Drug licence no.' },
       { name: 'paymentTermsDays', label: 'Payment terms (days)', type: 'number', min: 0, max: 365, hint: '0 = on delivery.' },
       { name: 'addressLine', label: 'Address', full: true },
@@ -32,7 +32,10 @@ export function openSupplierForm(s: Supplier | null, done: (s: Supplier) => void
       ? { name: s.name, contactPerson: s.contactPerson ?? '', phone: s.phone, email: s.email ?? '', gstin: s.gstin ?? '', dlNumber: s.dlNumber ?? '', paymentTermsDays: s.paymentTermsDays, addressLine: s.addressLine ?? '', city: s.city ?? '', state: s.state ?? undefined, pincode: s.pincode ?? '', notes: s.notes ?? '' }
       : { paymentTermsDays: 0 },
     submitLabel: s ? 'Save' : 'Add supplier',
-    onSubmit: async (v) => done(await act(() => inFlight(s ? `supplier:save:${s.code}` : 'supplier:create', () => (s ? updateSupplier(s.code, v) : createSupplier(v))), (r) => (s ? `${r.name} saved` : `${r.name} added (${r.code})`))),
+    onSubmit: async (input) => {
+      const v = { ...input, paymentTermsDays: input.paymentTermsDays ?? 0 } // Blank terms = on delivery.
+      done(await act(() => inFlight(s ? `supplier:save:${s.code}` : 'supplier:create', () => (s ? updateSupplier(s.code, v) : createSupplier(v))), (r) => (s ? `${r.name} saved` : `${r.name} added (${r.code})`)))
+    },
   })
 }
 

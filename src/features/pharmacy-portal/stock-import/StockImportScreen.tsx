@@ -14,6 +14,8 @@ import { IMPORT_CHUNK, PORTAL_STOCK_IMPORTS, STORE_STOCK_IMPORTS, type CheckedRo
 import { confirmAction } from '@/store/overlay.store'
 import { CountTabs } from '../../kdc-store/ui'
 import { askForMedicine } from '../MedicineRequestsScreen'
+import { AddMissingMedicines, type MissingMedicine } from '../AddMissingMedicines'
+import { can } from '@/store/session.store'
 import { useStoreCaps, useStoreScope } from '../store-scope'
 import { FileDrop } from './FileDrop'
 import { fileHash, readStockFile, SheetError, templateBlob, type ReadResult } from './sheet'
@@ -35,6 +37,9 @@ function merge(read: ReadResult, checked: CheckedRow[]): CheckedRow[] {
   })
 }
 
+/** A sheet medicine's identity for "already requested": its name and pack, case-insensitive. */
+const medKey = (m: { name: string; pack?: string | null }) => `${m.name.trim()}|${(m.pack ?? '').trim()}`.toLowerCase()
+
 /**
  * Inventory → Import stock: a pharmacy's opening stock from a spreadsheet (the template, or a
  * stock report from its old software). Every row is matched to the KDC+ catalogue and checked
@@ -51,6 +56,12 @@ export function StockImportScreen() {
   const [filter, setFilter] = useState<Filter>('all')
   const [done, setDone] = useState<ImportResult | null>(null)
   const [tick, setTick] = useState(0)
+  const [adding, setAdding] = useState<MissingMedicine[] | null>(null)
+  // Medicines already sent to KDC+ from this screen (name|pack): their rows say so instead of offering to ask again.
+  const [requested, setRequested] = useState<ReadonlySet<string>>(() => new Set())
+  const markRequested = (meds: { name: string; pack?: string | null }[]) => setRequested((s) => new Set([...s, ...meds.map(medKey)]))
+  // KDC+ (with catalogue access) adds them at once; a partner pharmacy asks KDC+.
+  const addMode = kind === 'portal' ? ('request' as const) : can('pharmacy.edit') ? ('catalogue' as const) : null
   const fetchHistory = useCallback(() => imports.list(1, 5), [imports])
   const history = useResource(fetchHistory, String(tick))
 
@@ -81,6 +92,30 @@ export function StockImportScreen() {
     } catch (e) {
       toast.error(errorText(e))
     }
+  }
+  /** After medicines were added to the catalogue: check every row again, so they match. */
+  const recheckAll = async () => {
+    if (!loaded) return
+    try {
+      setBusy('checking')
+      const checked = await imports.check(loaded.read.rows, setProgress)
+      setLoaded({ ...loaded, rows: merge(loaded.read, checked) })
+    } catch (e) {
+      toast.error(errorText(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+  const missing = (): MissingMedicine[] => {
+    if (!loaded) return []
+    const seen = new Set<string>()
+    return loaded.rows.flatMap((c) => {
+      const src = loaded.read.rows.find((r) => r.row === c.row)
+      const key = medKey({ name: src?.name ?? '', pack: src?.pack })
+      if (c.medicine || !src?.name || seen.has(key) || (addMode === 'request' && requested.has(key))) return []
+      seen.add(key)
+      return [{ name: src.name, pack: src.pack ?? '', mrp: src.mrp ?? null, gstRate: src.gstRate ?? null }]
+    })
   }
   const pickMedicine = (c: CheckedRow, code: string) => {
     const row = loaded?.read.rows.find((r) => r.row === c.row)
@@ -172,7 +207,7 @@ export function StockImportScreen() {
             </span>
             <div className="text-h4 font-semibold text-ink-900">Stock imported{done.code ? ` (${done.code})` : ''}</div>
             <p className="max-w-lg text-body-sm text-ink-500">
-              {count(done.lines)} rows: {count(done.packs)} packs of {count(done.medicines)} medicines, {count(done.newBatches)} new batches, worth {rupee(done.value)} at purchase rate. They are in stock for patients now; set reorder levels from Inventory.
+              {count(done.lines)} row{done.lines === 1 ? '' : 's'}: {count(done.packs)} pack{done.packs === 1 ? '' : 's'} of {count(done.medicines)} medicine{done.medicines === 1 ? '' : 's'}, {count(done.newBatches)} new batch{done.newBatches === 1 ? '' : 'es'}, worth {rupee(done.value)} at purchase rate. They are in stock for patients now; set reorder levels from Inventory.
             </p>
             <div className="flex gap-2">
               <Button asChild>
@@ -238,6 +273,21 @@ export function StockImportScreen() {
             </div>
           }
         >
+          {counts.unmatched && addMode ? (
+            <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-tile bg-caution-50 px-4 py-3 ring-1 ring-caution-100">
+              <TriangleAlert className="size-4 shrink-0 text-caution-600" aria-hidden />
+              <p className="min-w-0 flex-1 text-body-sm text-ink-700">
+                <span className="font-semibold text-ink-900">{count(counts.unmatched)} row{counts.unmatched === 1 ? '' : 's'} name{counts.unmatched === 1 ? 's' : ''} a medicine not in the KDC+ catalogue.</span>{' '}
+                {addMode === 'catalogue' ? 'Add them here, and the rows are checked again.' : 'Send them to KDC+ in one go; once approved, upload the file again. The ready rows can be imported now.'}
+              </p>
+              {missing().length ? (
+                <Button size="sm" onClick={() => setAdding(missing())}>{addMode === 'catalogue' ? `Add ${count(missing().length)} missing medicine${missing().length === 1 ? '' : 's'}` : `Ask KDC+ to add ${count(missing().length)}`}</Button>
+              ) : (
+                <span className="text-caption font-medium text-ink-500">Requested from KDC+</span>
+              )}
+            </div>
+          ) : null}
+          {addMode ? <AddMissingMedicines medicines={adding ?? []} mode={addMode} source="stock" open={Boolean(adding)} onClose={() => setAdding(null)} onAdded={addMode === 'catalogue' ? recheckAll : () => markRequested(adding ?? [])} /> : null}
           <div className="px-4 pt-3">
             <CountTabs<Filter>
               label="Rows"
@@ -293,8 +343,10 @@ export function StockImportScreen() {
                                   </Button>
                                 ))}
                               </div>
+                            ) : kind === 'portal' && src?.name && requested.has(medKey({ name: src.name, pack: src.pack })) ? (
+                              <p className="mt-1 text-caption font-medium text-ink-500">Requested from KDC+: upload the file again once it’s added</p>
                             ) : kind === 'portal' && src?.name ? (
-                              <Button size="sm" variant="ghost" className="mt-1 -ml-2 text-brand-700" onClick={() => void askForMedicine(undefined, { name: src.name ?? '', pack: src.pack ?? '', mrp: src.mrp ?? undefined, price: src.mrp ?? undefined, gstRate: src.gstRate })}>
+                              <Button size="sm" variant="ghost" className="mt-1 -ml-2 text-brand-700" onClick={() => void askForMedicine(() => markRequested([{ name: src.name ?? '', pack: src.pack }]), { name: src.name ?? '', pack: src.pack ?? '', mrp: src.mrp ?? undefined, price: src.mrp ?? undefined, gstRate: src.gstRate })}>
                                 Ask KDC+ to add it
                               </Button>
                             ) : null}

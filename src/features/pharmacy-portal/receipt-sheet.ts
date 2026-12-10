@@ -3,7 +3,7 @@
 // names that distributor software uses (Product, Batch, Exp, Qty, Free, PTR, Disc%, GST%,
 // MRP) are recognised; medicines are matched to the catalogue on the server.
 import { parseCsv } from '@/lib/csv'
-import { GSTIN } from '@/lib/india'
+import { GSTIN_STRICT as GSTIN } from '@/lib/india'
 import { cellNumber, gstPercent, readXlsx, writeXlsx, XlsxError, type Cell, type WriteSheet } from '@/lib/xlsx'
 
 /** Lines one receipt takes (the server's limit). */
@@ -28,7 +28,7 @@ export const BILL_COLUMNS: Column[] = [
   { key: 'medicineCode', header: 'KDC+ code', required: false, kind: 'text', width: 15, help: 'Optional. The KDC+ medicine code (KDC-MD-…); used instead of the name.', example: 'KDC-MD-7Q2M9X', aliases: ['kdccode', 'kdcpluscode', 'medicinecode', 'kdcmedicinecode'] },
   { key: 'pack', header: 'Pack', required: false, kind: 'text', width: 16, help: 'Optional. Packing or strength (“15 tab”, “10x10”): helps when names are alike.', example: 'Strip of 15', aliases: ['pack', 'packing', 'packsize', 'uom', 'unit'] },
   { key: 'batchNo', header: 'Batch no.', required: true, kind: 'text', width: 13, help: 'As printed on the pack.', example: 'DL4521', aliases: ['batchno', 'batch', 'batchnumber', 'lotno', 'lot', 'bno'] },
-  { key: 'mfgDate', header: 'Mfg date', required: false, kind: 'date', width: 12, help: 'Optional. DD-MM-YYYY or MM/YYYY.', example: '01-06-2026', aliases: ['mfgdate', 'mfg', 'mfd', 'manufactured', 'manufacturingdate'] },
+  { key: 'mfgDate', header: 'Mfg date', required: false, kind: 'date', width: 12, help: 'Optional. DD-MM-YYYY, or MM/YYYY (means the 1st of that month).', example: '01-06-2026', aliases: ['mfgdate', 'mfg', 'mfd', 'manufactured', 'manufacturingdate'] },
   { key: 'expiryDate', header: 'Expiry', required: true, kind: 'date', width: 12, help: 'DD-MM-YYYY, or MM/YYYY as on the pack (the end of that month).', example: '05/2028', aliases: ['expirydate', 'expiry', 'exp', 'expdate', 'expdt', 'useby'] },
   { key: 'qty', header: 'Qty', required: true, kind: 'int', width: 8, help: 'Packs billed (strips, bottles), not tablets.', example: 30, aliases: ['qty', 'quantity', 'billedqty', 'billqty', 'packs', 'qtypacks'] },
   { key: 'freeQty', header: 'Free', required: false, kind: 'int', width: 8, help: 'Optional. Free packs (scheme), not charged.', example: 3, aliases: ['free', 'freeqty', 'fqty', 'scheme', 'sch', 'schqty', 'bonus', 'freepacks'] },
@@ -132,8 +132,11 @@ function valid(y: number, mo: number, d: number): string | null {
   return `${y}-${pad(mo)}-${pad(d)}`
 }
 
-/** YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, DD.MM.YY, month-only MM/YYYY or MM/YY (end of that month), and "May-28" / "May 2028". Blank is ''. */
-export function normaliseDate(v: string): string | null {
+/**
+ * YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, DD.MM.YY, month-only MM/YYYY or MM/YY, and "May-28" / "May 2028". Blank is ''.
+ * A month-only date is the end of that month (an expiry), or its first day with `monthStart` (a mfg date).
+ */
+export function normaliseDate(v: string, monthStart = false): string | null {
   const s = v.trim()
   if (!s) return ''
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s)
@@ -143,13 +146,13 @@ export function normaliseDate(v: string): string | null {
   m = /^(\d{1,2})[/.-](\d{2}|\d{4})$/.exec(s)
   if (m) {
     const y = m[2].length === 2 ? 2000 + +m[2] : +m[2]
-    return valid(y, +m[1], lastDay(y, +m[1]))
+    return valid(y, +m[1], monthStart ? 1 : lastDay(y, +m[1]))
   }
   m = /^([a-z]{3})[a-z]*[\s\-/.']*(\d{2}|\d{4})$/i.exec(s)
   if (m) {
     const mo = MONTHS.indexOf(m[1].toLowerCase()) + 1
     const y = m[2].length === 2 ? 2000 + +m[2] : +m[2]
-    return mo ? valid(y, mo, lastDay(y, mo)) : null
+    return mo ? valid(y, mo, monthStart ? 1 : lastDay(y, mo)) : null
   }
   return null
 }
@@ -205,7 +208,7 @@ export async function readBill(file: File): Promise<Bill> {
     const day = (k: BillColumn, label2: string) => {
       const raw = text(k)
       if (!raw) return ''
-      const d = normaliseDate(raw)
+      const d = normaliseDate(raw, k === 'mfgDate')
       if (d === null) problems.push(`${label2} “${raw}” isn’t a date`)
       return d ?? ''
     }

@@ -146,7 +146,7 @@ export function LabBookingScreen({ code }: { code: string }) {
   const stateOf = (i: number): TimelineStep['state'] => (cancelled ? (i <= step ? 'done' : 'todo') : finished || i < shownStep ? 'done' : i === shownStep ? 'current' : 'todo')
   const at = (i: number) => (times[i] ? dateTime(times[i]) : undefined)
   const collected = step >= 2
-  const steps: TimelineStep[] = [
+  const planned: TimelineStep[] = [
     { label: recollection ? 'Recollection booked' : labels[0], detail: recollection ? `${recollection.people.map((p) => p.name).join(', ') || 'Your sample'} · ${recollection.reason ?? 'sample couldn’t be used'}` : `${b.lab.name} · ${methodText(b.method)}`, at: at(0), state: stateOf(0) },
     {
       label: labels[1],
@@ -181,6 +181,17 @@ export function LabBookingScreen({ code }: { code: string }) {
       state: stateOf(4),
     },
   ]
+  // A cancelled booking keeps the steps it reached; the rest won't happen, so they say so instead of a schedule or a promise.
+  const reached = cancelled ? Math.max(0, ...times.map((t, i) => (t ? i : 0))) : 0
+  const steps: TimelineStep[] = cancelled
+    ? planned.map((s, i) =>
+        i <= reached
+          ? { ...s, detail: i === 0 ? s.detail : undefined, state: 'done' }
+          : i === reached + 1
+            ? { label: s.label, detail: `Cancelled${b.cancellation?.at ? ` on ${dateTime(b.cancellation.at)}` : ''}: this won’t happen`, state: 'failed' }
+            : { label: s.label, detail: 'Won’t happen: the booking was cancelled', state: 'todo' },
+      )
+    : planned
   const headline = cancelled
     ? 'Booking cancelled'
     : finished
@@ -450,7 +461,8 @@ export function LabBookingScreen({ code }: { code: string }) {
             }
             rows={bill}
             total={b.bill.total}
-            totalLabel={payText(b)}
+            // A cancelled booking that was never paid: the total is what it would have cost, not a charge.
+            totalLabel={payText(b) === 'Not charged' ? 'Booking total' : payText(b)}
             action={
               b.canCancel || b.canReschedule ? (
                 <div className="grid gap-2">
@@ -468,7 +480,7 @@ export function LabBookingScreen({ code }: { code: string }) {
                 </div>
               ) : undefined
             }
-            note={lockedNote}
+            note={payText(b) === 'Not charged' ? 'Cancelled: nothing was charged for this booking.' : lockedNote}
           />
         </aside>
       </div>

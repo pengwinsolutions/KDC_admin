@@ -6,7 +6,7 @@ import { PageHeader, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { useReloader } from '@/hooks/useReloader'
 import { date } from '@/lib/format'
-import { INDIAN_STATES, notExpired } from '@/lib/india'
+import { GSTIN_INVALID, GSTIN_STRICT, INDIAN_STATES, notExpired } from '@/lib/india'
 import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { listLabs } from '@/services/labs.service'
@@ -44,7 +44,7 @@ const FIELDS: FormField[] = [
   { name: 'state', label: 'State', type: 'select', options: plainOpts([...INDIAN_STATES]) },
   { name: 'nablNo', label: 'NABL certificate no.', required: true, placeholder: 'NABL MC-1234', validate: (v) => (/^NABL MC-\d{3,5}$/.test(String(v).trim()) ? undefined : 'Use the format NABL MC-1234.') },
   { name: 'nablExpiry', label: 'NABL expiry', type: 'date', required: true, validate: notExpired() },
-  { name: 'gstin', label: 'GSTIN', placeholder: 'Optional (diagnostics are GST-exempt)', validate: (v) => (!String(v).trim() || /^[0-9A-Z]{15}$/.test(String(v).trim().toUpperCase()) ? undefined : 'GSTIN is 15 letters and digits.') },
+  { name: 'gstin', label: 'GSTIN', placeholder: 'Optional (diagnostics are GST-exempt)', validate: (v) => (!String(v).trim() || GSTIN_STRICT.test(String(v).trim().toUpperCase()) ? undefined : GSTIN_INVALID) },
   { name: 'invoicePrefix', label: 'Invoice prefix', placeholder: 'Default: L + code suffix', hint: '2–5 capital letters or digits: <prefix>/<FY>/00001.', validate: (v) => (!String(v).trim() || /^[A-Z0-9]{2,5}$/.test(String(v).trim()) ? undefined : '2 to 5 capital letters or digits.') },
   { name: 'contactPerson', label: 'Contact person' },
   { name: 'phone', label: 'Phone', type: 'tel', required: true },

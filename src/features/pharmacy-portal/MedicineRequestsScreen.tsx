@@ -66,7 +66,7 @@ export function MedicineRequestsScreen() {
     <>
       <PageHeader
         title="Medicine requests"
-        description="Can’t find a medicine when receiving stock? Ask KDC+ to add it to the catalogue. Once added, every partner pharmacy can stock and sell it."
+        description="Can’t find a medicine when receiving stock? Ask KDC+ to add it to the catalogue. Patients see it in the KDC+ app only after KDC+ adds it; then every partner pharmacy can stock and sell it."
         actions={can('inventory.edit') ? <Button onClick={() => void askForMedicine(() => { setTab('pending'); setTick((n) => n + 1) })}><PackagePlus />Request a medicine</Button> : null}
       />
       <CountTabs<Tab> label="Requests" value={tab} onChange={setTab} tabs={TABS.map((t) => ({ ...t, count: t.key === tab && res.data ? res.data.total : null }))} />

@@ -55,7 +55,7 @@ export function orderActions(api: StoreOrdersApi, done: (o: PortalOrder) => void
           description: 'The patient sees the rider’s name and number in the KDC+ app.',
           fields: [
             { name: 'riderName', label: 'Rider name', required: true },
-            { name: 'riderMobile', label: 'Rider mobile', required: true, placeholder: '98765 43210', validate: (v) => (MOBILE.test(String(v).replace(/\D/g, '').slice(-10)) ? undefined : 'Enter a 10-digit mobile number.') },
+            { name: 'riderMobile', label: 'Rider mobile', required: true, placeholder: '98765 43210', validate: (v) => (MOBILE.test(String(v).replace(/\D/g, '').slice(-10)) ? undefined : 'Enter a valid 10-digit mobile number starting with 6–9.') },
           ],
           submitLabel: 'Out for delivery',
           onSubmit: async (v) => done(await act(() => advanceOrder(o.id, { riderName: v.riderName, riderMobile: v.riderMobile.replace(/\D/g, '').slice(-10) }), moved)),

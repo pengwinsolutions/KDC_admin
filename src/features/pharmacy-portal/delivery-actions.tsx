@@ -284,7 +284,7 @@ function RiderBody({ kind, order, done, base, onClose }: { kind: 'dispatch' | 'r
     let body: RiderChoice = {}
     if (choice === 'outside') {
       if (name.trim().length < 2) errs.riderName = 'Enter the rider’s name.'
-      if (!MOBILE.test(tenDigits(mobile))) errs.riderMobile = 'Enter a 10-digit mobile number.'
+      if (!MOBILE.test(tenDigits(mobile))) errs.riderMobile = 'Enter a valid 10-digit mobile number starting with 6–9.'
       body = { riderName: name.trim(), riderMobile: tenDigits(mobile) }
     } else if (choice.startsWith('fleet:')) body = { fleetAgentCode: choice.slice(6) }
     else if (choice && choice !== 'same') body = { riderStaffId: Number(choice) }

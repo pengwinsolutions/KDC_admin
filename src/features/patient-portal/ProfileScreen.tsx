@@ -22,6 +22,7 @@ import { errorText } from '@/lib/api/errors'
 import { signOutLive } from '@/lib/api/session'
 import { LIVE } from '@/lib/api/config'
 import { date } from '@/lib/format'
+import { LOGIN } from '@/lib/portal'
 import { cn } from '@/lib/utils'
 import { addressText, listAddresses, type AddressView } from '@/features/patient-portal/shared/pickers'
 import { getMe, listMembers, type MeView, type MemberView } from '@/services/portal/patient'
@@ -593,7 +594,7 @@ function SettingsTab({ mobile }: { mobile?: string }) {
         onConfirm={async () => {
           if (LIVE) await signOutLive('patient')
           else signOut()
-          router.replace('/login')
+          router.replace(LOGIN.patient)
         }}
       />
     </div>
@@ -655,7 +656,7 @@ function DeleteAccountDialog({ open, onOpenChange, mobile }: { open: boolean; on
       toast.success('Your account has been deleted')
       if (LIVE) await signOutLive('patient')
       else signOut()
-      router.replace('/login')
+      router.replace(LOGIN.patient)
     } catch (e) {
       setError(errorText(e))
       setBusy(false)

@@ -36,6 +36,7 @@ const REGISTER = new Set(['H1', 'X'])
 const todayIso = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).slice(0, 64)
 const r2 = (n: number) => Math.round(n * 100) / 100
+const DISCOUNT_OVER = 'The discount can’t be more than the bill'
 
 /** What a cart line costs, batch by batch as the server will take it (earliest expiry first, or the chosen batch). */
 function priceOf(l: CartLine) {
@@ -174,7 +175,9 @@ function NewBill({ pos, onSold }: { pos: typeof PORTAL_POS; onSold: () => void }
 
   const priced = cart.map((l) => ({ l, ...priceOf(l) }))
   const subtotal = r2(priced.reduce((t, x) => t + x.amount, 0))
-  const disc = Math.min(Number(discount) || 0, subtotal)
+  const discAsked = Number(discount) || 0
+  const overDiscount = discAsked > subtotal
+  const disc = Math.min(discAsked, subtotal)
   const total = r2(subtotal - disc)
   const gst = r2(priced.reduce((t, x) => t + (subtotal ? (x.amount - (disc * x.amount) / subtotal) * (x.l.med.gstRate / (100 + x.l.med.gstRate)) : 0), 0))
   const needsRx = cart.some((l) => l.med.rxRequired)
@@ -182,6 +185,8 @@ function NewBill({ pos, onSold }: { pos: typeof PORTAL_POS; onSold: () => void }
   const cash = Number(tendered) || 0
   const change = mode === 'cash' && tendered ? r2(cash - total) : null
   const short = priced.some((x) => x.short)
+  /** Editing a field clears its error (it is checked again on Charge). */
+  const clearError = (k: string) => setErrors((e) => (k in e ? Object.fromEntries(Object.entries(e).filter(([x]) => x !== k)) : e))
 
   const reset = () => {
     setCart([])
@@ -203,7 +208,8 @@ function NewBill({ pos, onSold }: { pos: typeof PORTAL_POS; onSold: () => void }
       if (!customer.name.trim()) local.customerName = 'Needed for the Schedule H1/X register'
       if (!/^[6-9]\d{9}$/.test(customer.phone)) local.customerPhone = 'Needed for the Schedule H1/X register'
       if (!rx.regNo.trim()) local.prescriberRegNo = 'Needed for the Schedule H1/X register'
-    } else if (customer.phone && !/^[6-9]\d{9}$/.test(customer.phone)) local.customerPhone = 'Enter a 10-digit mobile number'
+    } else if (customer.phone && !/^[6-9]\d{9}$/.test(customer.phone)) local.customerPhone = 'Enter a valid 10-digit mobile number starting with 6–9'
+    if (overDiscount) local.discount = DISCOUNT_OVER
     if (mode === 'cash' && tendered && cash < total) local.tendered = `Less than the bill (${rupee2(total)})`
     if (short) local.cart = 'Some quantities are more than the stock'
     setErrors(local)
@@ -392,16 +398,16 @@ function NewBill({ pos, onSold }: { pos: typeof PORTAL_POS; onSold: () => void }
       <div className="space-y-4 xl:sticky xl:top-4 xl:self-start">
         <Panel title="Customer" description={register ? 'Schedule H1/X on this bill: name and mobile go in the register.' : 'Optional: for the invoice and repeat customers.'}>
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Mobile" error={errors.customerPhone}>
-              <Input type="tel" value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} placeholder="10 digits" aria-invalid={Boolean(errors.customerPhone)} />
+            <Field id="pos-customer-phone" label="Mobile" error={errors.customerPhone}>
+              <Input id="pos-customer-phone" type="tel" value={customer.phone} onChange={(e) => (setCustomer({ ...customer, phone: e.target.value }), clearError('customerPhone'))} placeholder="10 digits" aria-invalid={Boolean(errors.customerPhone)} />
             </Field>
-            <Field label="Name" error={errors.customerName}>
-              <Input value={customer.name} maxLength={120} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} aria-invalid={Boolean(errors.customerName)} />
+            <Field id="pos-customer-name" label="Name" error={errors.customerName}>
+              <Input id="pos-customer-name" value={customer.name} maxLength={120} onChange={(e) => (setCustomer({ ...customer, name: e.target.value }), clearError('customerName'))} aria-invalid={Boolean(errors.customerName)} />
             </Field>
             {register ? (
               <div className="col-span-2">
-                <Field label="Address (optional)">
-                  <Input value={customer.address} maxLength={255} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} />
+                <Field id="pos-customer-address" label="Address (optional)">
+                  <Input id="pos-customer-address" value={customer.address} maxLength={255} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} />
                 </Field>
               </div>
             ) : null}
@@ -412,15 +418,15 @@ function NewBill({ pos, onSold }: { pos: typeof PORTAL_POS; onSold: () => void }
           <Panel title="Prescription" description="This bill has prescription medicines: check the prescription before you hand them over.">
             <div className="grid grid-cols-2 gap-2">
               <div className="col-span-2">
-                <Field label="Doctor’s name *" error={errors.prescriberName}>
-                  <Input value={rx.doctor} maxLength={120} onChange={(e) => setRx({ ...rx, doctor: e.target.value })} placeholder="Dr. …" aria-invalid={Boolean(errors.prescriberName)} />
+                <Field id="pos-rx-doctor" label="Doctor’s name *" error={errors.prescriberName}>
+                  <Input id="pos-rx-doctor" value={rx.doctor} maxLength={120} onChange={(e) => (setRx({ ...rx, doctor: e.target.value }), clearError('prescriberName'))} placeholder="Dr. …" aria-invalid={Boolean(errors.prescriberName)} />
                 </Field>
               </div>
-              <Field label={`Registration no.${register ? ' *' : ''}`} error={errors.prescriberRegNo}>
-                <Input value={rx.regNo} maxLength={40} onChange={(e) => setRx({ ...rx, regNo: e.target.value })} aria-invalid={Boolean(errors.prescriberRegNo)} />
+              <Field id="pos-rx-regno" label={`Registration no.${register ? ' *' : ''}`} error={errors.prescriberRegNo}>
+                <Input id="pos-rx-regno" value={rx.regNo} maxLength={40} onChange={(e) => (setRx({ ...rx, regNo: e.target.value }), clearError('prescriberRegNo'))} aria-invalid={Boolean(errors.prescriberRegNo)} />
               </Field>
-              <Field label="Prescription date" error={errors.rxDate}>
-                <Input type="date" value={rx.date} max={todayIso()} onChange={(e) => setRx({ ...rx, date: e.target.value })} />
+              <Field id="pos-rx-date" label="Prescription date" error={errors.rxDate}>
+                <Input id="pos-rx-date" type="date" value={rx.date} max={todayIso()} onChange={(e) => (setRx({ ...rx, date: e.target.value }), clearError('rxDate'))} />
               </Field>
             </div>
           </Panel>
@@ -430,12 +436,14 @@ function NewBill({ pos, onSold }: { pos: typeof PORTAL_POS; onSold: () => void }
           <dl className="space-y-1.5 text-body-sm">
             <Row label="Subtotal">{rupee2(subtotal)}</Row>
             <div className="flex items-center justify-between gap-3">
-              <dt className="text-ink-500">Discount (₹)</dt>
+              <dt className="text-ink-500">
+                <label htmlFor="pos-discount">Discount (₹)</label>
+              </dt>
               <dd>
-                <Input value={discount} inputMode="decimal" onChange={(e) => setDiscount(e.target.value.replace(/[^\d.]/g, ''))} className="tnum h-8 w-24 text-right" aria-label="Discount in rupees" aria-invalid={Boolean(errors.discount)} />
+                <Input id="pos-discount" value={discount} inputMode="decimal" onChange={(e) => (setDiscount(e.target.value.replace(/[^\d.]/g, '')), clearError('discount'))} className="tnum h-8 w-24 text-right" aria-invalid={overDiscount || Boolean(errors.discount)} aria-describedby={overDiscount || errors.discount ? 'pos-discount-error' : undefined} />
               </dd>
             </div>
-            {errors.discount ? <p className="text-caption text-critical-700">{errors.discount}</p> : null}
+            {overDiscount || errors.discount ? <p id="pos-discount-error" className="text-caption text-critical-700">{overDiscount ? DISCOUNT_OVER : errors.discount}</p> : null}
             <div className="flex items-baseline justify-between border-t border-ink-50 pt-2">
               <dt className="font-semibold text-ink-800">Total</dt>
               <dd className="tnum text-h3 font-bold text-ink-900">{rupee2(total)}</dd>
@@ -459,18 +467,18 @@ function NewBill({ pos, onSold }: { pos: typeof PORTAL_POS; onSold: () => void }
           </div>
           {mode === 'cash' ? (
             <div className="mt-3 grid grid-cols-2 items-end gap-2">
-              <Field label="Cash received" error={errors.tendered}>
-                <Input value={tendered} inputMode="decimal" onChange={(e) => setTendered(e.target.value.replace(/[^\d.]/g, ''))} className="tnum" placeholder={total ? String(total) : ''} aria-invalid={Boolean(errors.tendered)} />
+              <Field id="pos-tendered" label="Cash received" error={errors.tendered}>
+                <Input id="pos-tendered" value={tendered} inputMode="decimal" onChange={(e) => (setTendered(e.target.value.replace(/[^\d.]/g, '')), clearError('tendered'))} className="tnum" placeholder={total ? String(total) : ''} aria-invalid={Boolean(errors.tendered)} />
               </Field>
               <div className="pb-2 text-right">
-                <div className="text-caption text-ink-400">Change to give</div>
-                <div className={cn('tnum text-body font-semibold', change !== null && change < 0 ? 'text-critical-700' : 'text-ink-900')}>{change === null ? '—' : rupee2(Math.max(change, 0))}</div>
+                <div className="text-caption text-ink-400">{change !== null && change < 0 ? 'Short by' : 'Change to give'}</div>
+                <div className={cn('tnum text-body font-semibold', change !== null && change < 0 ? 'text-critical-700' : 'text-ink-900')}>{change === null ? '—' : rupee2(Math.abs(change))}</div>
               </div>
             </div>
           ) : (
             <div className="mt-3">
-              <Field label={mode === 'upi' ? 'UPI reference (optional)' : mode === 'card' ? 'Card slip / last 4 digits (optional)' : 'Reference (optional)'}>
-                <Input value={payRef} maxLength={60} onChange={(e) => setPayRef(e.target.value)} />
+              <Field id="pos-pay-ref" label={mode === 'upi' ? 'UPI reference (optional)' : mode === 'card' ? 'Card slip / last 4 digits (optional)' : 'Reference (optional)'}>
+                <Input id="pos-pay-ref" value={payRef} maxLength={60} onChange={(e) => setPayRef(e.target.value)} />
               </Field>
             </div>
           )}
@@ -480,9 +488,9 @@ function NewBill({ pos, onSold }: { pos: typeof PORTAL_POS; onSold: () => void }
               {errors.cart}
             </p>
           ) : null}
-          <Button className="mt-3 h-12 w-full text-body" onClick={() => void submit()} disabled={!cart.length || busy}>
+          <Button className="mt-3 h-12 w-full text-body" onClick={() => void submit()} disabled={!cart.length || busy || overDiscount}>
             <ReceiptText />
-            {busy ? 'Saving…' : `Charge ${rupee2(total)}`}
+            {busy ? 'Saving…' : overDiscount ? 'Discount is more than the bill' : `Charge ${rupee2(total)}`}
           </Button>
           <p className="mt-1.5 text-center text-caption text-ink-400">Ctrl + Enter to charge · F2 to search</p>
         </Panel>
@@ -524,10 +532,10 @@ function RxBadge({ m }: { m: Pick<PosMedicine, 'rxRequired' | 'schedule'> }) {
   return <span className={cn('ml-1 rounded px-1.5 py-0.5 align-middle text-[10px] font-semibold', REGISTER.has(m.schedule ?? '') ? 'bg-critical-50 text-critical-700' : 'bg-gold-50 text-gold-800')}>{label}</span>
 }
 
-function Field({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
+function Field({ id, label, error, children }: { id?: string; label: string; error?: string; children: React.ReactNode }) {
   return (
     <div>
-      <Label>{label}</Label>
+      <Label htmlFor={id}>{label}</Label>
       {children}
       {error ? <p className="mt-0.5 text-caption text-critical-700">{error}</p> : null}
     </div>
@@ -577,10 +585,10 @@ function Bills({ pos, canVoid, tick, onChange }: { pos: typeof PORTAL_POS; canVo
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <Tile label={isToday ? 'Takings today' : `Takings ${date(day)}`} value={s ? rupee2(s.total) : '—'} hint={s ? `${count(s.bills)} bills${s.voided ? ` · ${s.voided} voided` : ''}` : undefined} strong />
+        <Tile label={isToday ? 'Takings today' : `Takings ${date(day)}`} value={s ? rupee2(s.total) : '—'} hint={s ? `${count(s.bills)} bill${s.bills === 1 ? '' : 's'}${s.voided ? ` · ${s.voided} voided` : ''}` : undefined} strong />
         {(['cash', 'upi', 'card'] as const).map((m) => {
           const x = s?.byMode.find((b) => b.mode === m)
-          return <Tile key={m} label={PAYMENT_LABEL[m]} value={x ? rupee2(x.amount) : '—'} hint={x ? `${x.bills} bills` : undefined} />
+          return <Tile key={m} label={PAYMENT_LABEL[m]} value={x ? rupee2(x.amount) : '—'} hint={x ? `${count(x.bills)} bill${x.bills === 1 ? '' : 's'}` : undefined} />
         })}
         <Tile label="GST collected" value={s ? rupee2(s.gst) : '—'} hint={s?.discount ? `Discounts ${rupee2(s.discount)}` : undefined} />
       </div>

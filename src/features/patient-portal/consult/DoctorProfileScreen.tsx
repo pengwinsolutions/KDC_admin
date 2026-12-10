@@ -78,7 +78,9 @@ export function DoctorProfileScreen({ code }: { code: string }) {
   }
   const rows = reviews.data?.rows ?? []
   const dist = [5, 4, 3, 2, 1].map((n) => ({ n, pct: rows.length ? Math.round((rows.filter((r) => r.rating === n).length / rows.length) * 100) : 0 }))
-  const recommend = rows.length ? `${Math.round((rows.filter((r) => r.tags.includes('Would recommend')).length / rows.length) * 100)}%` : '—'
+  // Only reviews that use the tag say anything about recommending: with none, the figure is hidden rather than a misleading 0%.
+  const recommended = rows.filter((r) => r.tags.includes('Would recommend')).length
+  const recommend = recommended ? `${Math.round((recommended / rows.length) * 100)}%` : null
   const from = lowestFee(d)
   const bookHref = (extra?: Record<string, string>) => `/my/doctors/${encodeURIComponent(d.code)}/book?${new URLSearchParams({ ...(mode && extra ? { mode } : {}), ...extra }).toString()}`
 
@@ -112,11 +114,11 @@ export function DoctorProfileScreen({ code }: { code: string }) {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         <div className="min-w-0 space-y-5">
-          <div className="grid grid-cols-4 divide-x divide-ink-50 rounded-card bg-white py-4 shadow-card">
+          <div className={cn('grid divide-x divide-ink-50 rounded-card bg-white py-4 shadow-card', recommend ? 'grid-cols-4' : 'grid-cols-3')}>
             <Stat value={`${d.experienceYears ?? 0}+`} label="Years" Icon={Award} />
             <Stat value={d.consults < 1000 ? String(d.consults) : `${(d.consults / 1000).toFixed(1)}k`} label="Consults" Icon={Users} />
             <Stat value={d.reviews ? Number(d.rating).toFixed(1) : '—'} label="Rating" Icon={Heart} />
-            <Stat value={recommend} label="Recommend" Icon={ThumbsUp} />
+            {recommend ? <Stat value={recommend} label="Recommend" Icon={ThumbsUp} /> : null}
           </div>
 
           <Section title="Consultation fees">

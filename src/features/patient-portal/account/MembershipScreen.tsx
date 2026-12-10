@@ -28,6 +28,19 @@ const addMonths = (months: number) => {
   return d.toISOString()
 }
 const fetchAll = () => Promise.all([getMembership(), getPlans()])
+type Caps = Record<BenefitArea, number>
+/** What checkout actually takes off in `area` on plan `p`: the plan's own % for the area (the API's `discounts`, else discountPct) held to the area's cap. */
+const rateOf = (p: PlanView & { discounts?: Partial<Caps> }, area: BenefitArea, caps: Caps) => Math.min(p.discounts?.[area] ?? p.discountPct, caps[area] ?? 0)
+const ratesOf = (p: PlanView, caps: Caps) => Object.fromEntries(BENEFITS.map((b) => [b.area, rateOf(p, b.area, caps)])) as Caps
+/** "24% off consultations, 48% off medicines and 25% off lab tests", or one figure when the three are the same. */
+const AREA_WORD: Record<BenefitArea, string> = { consultations: 'consultations', pharmacy: 'medicines', diagnostics: 'lab tests' }
+const ratesText = (r: Caps) => {
+  const vals = BENEFITS.map((b) => r[b.area])
+  if (vals.every((v) => v === vals[0])) return `${vals[0]}% off consultations, medicines and lab tests`
+  const parts = BENEFITS.map((b) => `${r[b.area]}% off ${AREA_WORD[b.area]}`)
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+}
+const rateSum = (r: Caps) => BENEFITS.reduce((s, b) => s + r[b.area], 0)
 
 type Outcome = { kind: 'failed' | 'refunded' | 'pending' | 'unavailable'; text: string } | null
 
@@ -49,7 +62,6 @@ export function MembershipScreen() {
     )
   }
   const [m, { plans, caps }] = res.data
-  const headline = Math.min(Math.max(0, ...plans.map((p) => p.discountPct)), Math.max(caps.consultations, caps.pharmacy, caps.diagnostics))
 
   if (justPaid && m.status === 'active') return <Success m={m} onView={() => setJustPaid(false)} />
   if (m.status === 'active' && view !== 'plans') return <Manage m={m} plans={plans} reload={res.reload} />
@@ -58,7 +70,7 @@ export function MembershipScreen() {
     <Offer
       m={m}
       plans={plans}
-      headline={headline}
+      caps={caps}
       onBack={m.status !== 'none' && m.status !== 'pending_payment' ? () => router.push(pathname) : undefined}
       onPaid={() => {
         setJustPaid(true)
@@ -138,14 +150,20 @@ function PayOutcome({ outcome, busy, onRetry, onCheck }: { outcome: Outcome; bus
 
 /* ================================================================ offer & checkout */
 
-function Offer({ m, plans, headline, onBack, onPaid }: { m: MembershipView; plans: PlanView[]; headline: number; onBack?: () => void; onPaid: () => void }) {
+function Offer({ m, plans, caps, onBack, onPaid }: { m: MembershipView; plans: PlanView[]; caps: Caps; onBack?: () => void; onPaid: () => void }) {
   const pending = m.pendingPayment ?? (m.status === 'pending_payment' ? m : null)
   const [picked, setPicked] = useState(() => pending?.plan?.code ?? (plans.find((p) => p.isBest) ?? plans[0])?.code)
   const plan = plans.find((p) => p.code === picked) ?? plans[0]
   const { busy, outcome, pay, checkAgain } = usePay(onPaid)
   const member = m.status === 'active'
   if (!plan) return <EmptyState icon={<Sparkles />} title="KDC+ Plus isn’t on sale right now" body="Please check back soon." />
-  const best = Math.max(...plans.map((p) => p.discountPct))
+  const rates = new Map(plans.map((p) => [p.code, ratesOf(p, caps)]))
+  const rateFor = (p: PlanView) => rates.get(p.code) ?? ratesOf(p, caps)
+  const sums = plans.map((p) => rateSum(rateFor(p)))
+  const best = Math.max(...sums)
+  // Only a real difference earns "Highest discounts" (the caps can make every plan the same). It is about the
+  // discount rates, not the price: an admin's tag (e.g. "Best value") on another plan doesn't contradict it.
+  const bestDiffers = sums.some((s) => s < best)
 
   return (
     <div className="space-y-5">
@@ -157,7 +175,7 @@ function Offer({ m, plans, headline, onBack, onPaid }: { m: MembershipView; plan
       <PageHero
         tone="gold"
         eyebrow="KDC+ Plus"
-        title={`${headline}% off every consultation, medicine and test.`}
+        title={`Up to ${ratesText(rateFor(plan))}.`}
         subtitle="One subscription. The lower price is applied automatically at checkout — there is no code to remember and nothing to claim."
         aside={
           <div className="grid grid-cols-3 gap-2 sm:w-[22rem]">
@@ -166,7 +184,7 @@ function Offer({ m, plans, headline, onBack, onPaid }: { m: MembershipView; plan
               return (
                 <div key={b.area} className="rounded-tile bg-white/10 p-3 ring-1 ring-inset ring-white/15">
                   <Icon className="size-4 text-gold-200" />
-                  <p className="tnum mt-2 font-display text-[22px] leading-none font-extrabold">{plan.discountPct}%</p>
+                  <p className="tnum mt-2 font-display text-[22px] leading-none font-extrabold">{rateFor(plan)[b.area]}%</p>
                   <p className="mt-1 text-caption text-white/60">{b.label}</p>
                 </div>
               )
@@ -203,9 +221,10 @@ function Offer({ m, plans, headline, onBack, onPaid }: { m: MembershipView; plan
                     <span className="tnum mt-1 text-caption text-ink-400">{rupees(p.perMonth)}/month · + GST</span>
                     <span className="mt-4 inline-flex w-fit items-center gap-1 rounded-full bg-gold-50 px-2.5 py-1 text-caption font-bold text-gold-700">
                       <Sparkles className="size-3" />
-                      {p.discountPct}% off everything
+                      Up to {Math.max(...BENEFITS.map((b) => rateFor(p)[b.area]))}% off
                     </span>
-                    {p.discountPct === best && plans.length > 1 ? <span className="mt-2 text-caption text-vital-700">The best rate</span> : null}
+                    <span className="mt-2 text-caption text-ink-500">{ratesText(rateFor(p))}</span>
+                    {bestDiffers && rateSum(rateFor(p)) === best ? <span className="mt-2 text-caption text-vital-700">Highest discounts</span> : null}
                   </button>
                 )
               })}
@@ -238,7 +257,7 @@ function Offer({ m, plans, headline, onBack, onPaid }: { m: MembershipView; plan
                         </span>
                       </th>
                       {plans.map((p) => (
-                        <td key={p.code} className={cn('tnum px-2 py-3 text-right font-bold sm:px-3', p.code === plan.code ? 'text-gold-700' : 'text-ink-700')}>{p.discountPct}%</td>
+                        <td key={p.code} className={cn('tnum px-2 py-3 text-right font-bold sm:px-3', p.code === plan.code ? 'text-gold-700' : 'text-ink-700')}>{rateFor(p)[b.area]}%</td>
                       ))}
                     </tr>
                   )
@@ -260,7 +279,7 @@ function Offer({ m, plans, headline, onBack, onPaid }: { m: MembershipView; plan
                 <span className="grid size-9 place-items-center rounded-[10px] bg-gold-500"><Sparkles className="size-4" /></span>
                 <span>
                   <span className="block text-body-sm font-bold">KDC+ Plus · {plan.name}</span>
-                  <span className="block text-caption text-white/60">{plan.discountPct}% off across all three services</span>
+                  <span className="block text-caption text-white/60">{ratesText(rateFor(plan))}</span>
                 </span>
               </div>
             }
@@ -302,7 +321,7 @@ function Success({ m, onView }: { m: MembershipView; onView: () => void }) {
       <p className="mt-2.5 text-body text-white/65">Every consultation, medicine order and test is now billed at the subscriber price. Nothing else to do.</p>
       <dl className="mt-6 space-y-2 rounded-tile bg-white/5 p-4 text-left text-body-sm ring-1 ring-inset ring-white/10">
         <div className="flex justify-between"><dt className="text-white/60">Plan</dt><dd className="font-semibold">Plus · {m.plan?.name}</dd></div>
-        <div className="flex justify-between"><dt className="text-white/60">Discount</dt><dd className="font-semibold text-gold-300">{m.discountPct}% on everything</dd></div>
+        <div className="flex justify-between"><dt className="text-white/60">Discount</dt><dd className="text-right font-semibold text-gold-300">{m.rates ? ratesText(m.rates) : `${m.discountPct}% on everything`}</dd></div>
         <div className="flex justify-between"><dt className="text-white/60">Valid until</dt><dd className="font-semibold">{date(m.renewsAt)}</dd></div>
       </dl>
       <div className="mt-6 grid gap-2 sm:grid-cols-2">
@@ -366,7 +385,7 @@ function Manage({ m, plans, reload }: { m: MembershipView; plans: PlanView[]; re
           <div className="w-full rounded-tile bg-white/10 p-4 ring-1 ring-inset ring-white/15 sm:w-72">
             <div className="flex items-center justify-between">
               <Badge tone="vital" dot>Active</Badge>
-              <span className="text-caption text-white/70">{m.discountPct}% off every bill</span>
+              <span className="text-caption text-white/70">{m.rates ? `Up to ${Math.max(...BENEFITS.map((b) => m.rates![b.area]))}% off` : `${m.discountPct}% off every bill`}</span>
             </div>
             <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full bg-gold-300" style={{ width: `${pct}%` }} /></div>
             <div className="mt-2 flex justify-between text-caption text-white/70">

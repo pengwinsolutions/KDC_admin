@@ -103,6 +103,8 @@ export interface GstSplit {
 
 export interface GstSalesDoc extends GstSplit {
   type: 'invoice' | 'credit_note'
+  /** `cancelled`: a voided counter bill, kept in the series with no value (GSTR-1 table 13). */
+  status?: 'issued' | 'cancelled'
   number: string
   date: string
   orderCode: string

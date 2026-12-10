@@ -45,6 +45,7 @@ const norm = (s: string) => s.toLowerCase().replace(/₹|\(.*?\)|\*/g, '').repla
 const ALIAS = new Map<string, Key>(COLUMNS.flatMap((c) => [[norm(c.header), c.key] as const, ...c.aliases.map((a) => [a, c.key] as const)]))
 
 export const MAX_ROWS = 2000
+const FILE_REQUIRED = new Set<Key>(['name', 'mrp'])
 
 /** A row to pre-fill the template with (e.g. medicines a supplier bill named that aren't in the catalogue). */
 export type TemplateRow = Partial<Record<Key, string | number | null>>
@@ -69,13 +70,14 @@ export function templateBlob(rows: TemplateRow[] = []): Blob {
     columns: [{ width: 22 }, { width: 10 }, { width: 70 }, { width: 24 }, { width: 24 }],
     rows: [
       [{ v: 'KDC+ medicine catalogue: how to fill it', s: 'title' }],
-      [{ v: 'One row per medicine (brand + pack). Upload it in the admin panel (Pharmacy → Import medicines): every row is checked and shown to you before anything is added. Columns marked * are required. Medicines added here appear in the doctors’ prescribing search at once, and to patients when a pharmacy has them in stock.', s: 'note' }],
+      [{ v: 'One row per medicine (brand + pack). Upload it in the admin panel (Pharmacy → Import medicines): every row is checked and shown to you before anything is added. Columns marked * are required. Medicines added here appear at once in the doctors’ prescribing search and in the patient app (as out of stock until a pharmacy has stock).', s: 'note' }],
       [],
       [{ v: 'Column', s: 'header' }, { v: 'Required', s: 'header' }, { v: 'What to enter', s: 'header' }, { v: 'Example 1', s: 'header' }, { v: 'Example 2', s: 'header' }],
       ...COLUMNS.map((c) => [{ v: c.header, s: 'bold' as const }, c.required ? 'Yes' : 'Optional', { v: c.help, s: 'note' as const }, { v: c.example[0], s: 'example' as const }, { v: c.example[1], s: 'example' as const }]),
       [],
       [{ v: '• A medicine already in the catalogue (same name and pack, or its code) is left as it is unless you choose “Update existing medicines”.', s: 'note' }],
-      [{ v: '• Up to 2,000 rows per file. A file with any problem imports nothing: fix the rows shown and upload again.', s: 'note' }],
+      [{ v: '• Up to 2,000 rows per file. Rows with a problem are listed: fix them on screen, or import the other rows and fix those later.', s: 'note' }],
+      [{ v: '• A blank brand takes the manufacturer, a blank category files the medicine under “General”, and salts come from the generic name (each shown for you to check). The composition (generic name or salts) is never guessed.', s: 'note' }],
     ],
   }
   return writeXlsx([fill, help])
@@ -88,6 +90,8 @@ export interface ReadResult {
   sheetName: string | null
   mapped: string[]
   ignored: string[]
+  /** Required columns the file doesn't have (filled in on screen). */
+  toFill: string[]
 }
 
 export async function readCatalogueFile(file: File): Promise<ReadResult> {
@@ -105,8 +109,11 @@ export async function readCatalogueFile(file: File): Promise<ReadResult> {
   const pick = scored.find((x) => x.s.name === TEMPLATE_SHEET) ?? scored.sort((a, b) => b.h!.map.size - a.h!.map.size)[0]
   if (!pick?.h) throw new SheetError('No header row found. The first row should name the columns: Medicine name, Generic name, Salts, Brand, Pack, Category, MRP. Download the template to see them.')
   const { index, map, ignored } = pick.h
-  const missing = COLUMNS.filter((c) => c.required && !map.has(c.key) && !(c.key === 'salts' && map.has('generic')))
+  // Only the medicine name and MRP have to be columns in the file. Any other required column that's missing
+  // (a stock list or a supplier's product list has no generic name or category) is filled in on screen.
+  const missing = COLUMNS.filter((c) => FILE_REQUIRED.has(c.key) && !map.has(c.key))
   if (missing.length) throw new SheetError(`These columns are missing: ${missing.map((c) => c.header).join(', ')}. Add them (or rename your columns to match the template) and upload again.`)
+  const toFill = COLUMNS.filter((c) => c.required && !FILE_REQUIRED.has(c.key) && !map.has(c.key) && !(c.key === 'salts' && map.has('generic'))).map((c) => c.header)
   const rows: CatalogueRow[] = []
   pick.s.rows.slice(index + 1).forEach((cells, i) => {
     if (!cells?.some((c) => c !== null && c !== '')) return
@@ -123,7 +130,7 @@ export async function readCatalogueFile(file: File): Promise<ReadResult> {
   if (!rows.length) throw new SheetError('The sheet has a header but no rows under it.')
   if (rows.length > MAX_ROWS) throw new SheetError(`This file has ${rows.length.toLocaleString('en-IN')} rows; up to ${MAX_ROWS.toLocaleString('en-IN')} per file. Split it into smaller files.`)
   const head = pick.s.rows[index]
-  return { rows, sheetName: pick.s.name, mapped: [...map.values()].map((i) => String(head[i] ?? '').replace(/\s*\*$/, '')), ignored }
+  return { rows, sheetName: pick.s.name, mapped: [...map.values()].map((i) => String(head[i] ?? '').replace(/\s*\*$/, '')), ignored, toFill }
 }
 
 function findHeader(rows: Cell[][]): { index: number; map: Map<Key, number>; ignored: string[] } | null {

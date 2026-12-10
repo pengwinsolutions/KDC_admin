@@ -8,7 +8,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CalendarClock, CalendarPlus, Clock, Copy, LifeBuoy, MapPin, MessageSquareHeart, RotateCcw, ScrollText, XCircle } from 'lucide-react'
+import { AlertTriangle, CalendarClock, CalendarPlus, Clock, Copy, CreditCard, LifeBuoy, MapPin, MessageSquareHeart, RotateCcw, ScrollText, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
@@ -17,10 +17,11 @@ import { ErrorState } from '@/components/data/primitives'
 import { errorText } from '@/lib/api/errors'
 import { dateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { newIdempotencyKey, payFor } from './checkout'
 import { Avatar, Badge, CardSkeleton, PageHeader, Section, rupees } from './ui/premium'
 import { MAX_PATIENT_RESCHEDULES, NO_SHOW_AFTER_MINUTES, cancelAppointment, cancellationQuote, getConsultAppointment, patientReschedules, photoSrc, type CancelQuote, type ConsultAppointment } from '@/services/portal/patient-consult'
 import { MODE, consultMinutes, freeCancelUntil, longDate, clock, modeOf, useCareRules, useLoad } from './consult/shared'
-import { ApptBadge, BookedTicket, NotFound, apptStatus, callLive, canEnterRoom, downloadIcs, forLabel, isUpcoming, phaseNote, phaseOf, statusHeadline } from './consult/appointment-ui'
+import { ApptBadge, BookedTicket, NotFound, apptStatus, callLive, canEnterRoom, downloadIcs, forLabel, holdOpen, isUpcoming, phaseNote, phaseOf, statusHeadline } from './consult/appointment-ui'
 
 const PAYMENT: Record<string, { label: string; tone: 'vital' | 'caution' | 'ink' }> = {
   paid: { label: 'Paid', tone: 'vital' },
@@ -58,7 +59,7 @@ function CancelDialog({ a, open, onOpenChange, onCancelled, rulesDays }: { a: Co
     }
   }, [open, a.code])
   const q = quote?.q
-  const nothingPaid = Number(a.bill.total) === 0 || a.paymentStatus === 'waived' || a.paymentStatus === 'unpaid'
+  const nothingPaid = a.status === 'pending_payment' || Number(a.bill.total) === 0 || a.paymentStatus === 'waived' || a.paymentStatus === 'unpaid'
   const body = nothingPaid
     ? a.isFollowUp || a.paymentStatus === 'waived'
       ? `This is a free follow-up, so there’s nothing to refund. Cancelling frees the slot, and you can book the free follow-up again while it’s still within ${rulesDays} days of your consultation.`
@@ -114,6 +115,36 @@ function CancelDialog({ a, open, onOpenChange, onCancelled, rulesDays }: { a: Co
   )
 }
 
+/** Pays an unpaid hold through the shared checkout (as OpenHolds on the booking screen does). */
+function PayHold({ a, onPaid, onChange }: { a: ConsultAppointment; onPaid: () => void; onChange: () => void }) {
+  const [key] = useState(newIdempotencyKey)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const pay = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const r = await payFor(a.code, `${key}:${a.code}`)
+      if (r.status === 'paid') return onPaid()
+      if (r.status === 'cancelled') toast('Payment cancelled', { description: 'Nothing was charged. Pay before the hold expires to keep this slot.' })
+      else if (r.status === 'failed' || r.status === 'refunded') setError(r.reason)
+      else setError('Your bank hasn’t confirmed that payment yet. It confirms itself, or the money is refunded.')
+      onChange()
+    } catch (e) {
+      setError(errorText(e))
+      onChange()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div>
+      <Button size="lg" className="w-full shadow-cta" disabled={busy} onClick={pay} aria-busy={busy}><CreditCard />{busy ? 'Opening payment…' : `Pay ${rupees(Number(a.bill.total))}`}</Button>
+      {error ? <p className="mt-2 text-center text-caption text-critical-700" role="alert">{error}</p> : null}
+    </div>
+  )
+}
+
 export function PatientAppointmentDetailScreen({ code, booked = false }: { code: string; booked?: boolean }) {
   const res = useLoad(() => getConsultAppointment(code), code)
   const rules = useCareRules()
@@ -151,6 +182,8 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
   const m = modeOf(a.mode)
   const I = MODE[m].Icon
   const upcoming = isUpcoming(a)
+  const unpaidHold = a.status === 'pending_payment'
+  const canPay = holdOpen(a)
   const live = callLive(a)
   const phase = phaseOf(a, rules)
   const note = phaseNote(a, rules)
@@ -170,7 +203,17 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
     void navigator.clipboard?.writeText(a.code).then(() => toast.success('Booking ID copied', { description: a.code }), () => undefined)
   }
 
-  const primary = upcoming ? (
+  const primary = canPay ? (
+    <PayHold
+      a={a}
+      onPaid={() => {
+        toast.success('Appointment booked')
+        setShowTicket(true)
+        res.reload()
+      }}
+      onChange={res.reload}
+    />
+  ) : upcoming ? (
     m === 'clinic' ? (
       mapUrl ? <Button asChild size="lg" className="w-full shadow-cta"><a href={mapUrl} target="_blank" rel="noreferrer"><MapPin />Get directions</a></Button> : null
     ) : canJoin ? (
@@ -195,9 +238,9 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         <div className="min-w-0 space-y-5">
-          <section className={cn('flex items-center gap-4 rounded-card p-5 text-white shadow-card', a.status === 'cancelled' || a.status === 'no_show' || overdue ? 'bg-ink-700' : (a.lateMinutes && upcoming) || phase === 'late' || phase === 'doctor-late' ? 'bg-gradient-to-br from-[#6b4a0e] to-caution-500' : 'bg-gradient-to-br from-brand-900 to-brand-600')}>
+          <section className={cn('flex items-center gap-4 rounded-card p-5 text-white shadow-card', a.status === 'cancelled' || a.status === 'no_show' || overdue || (unpaidHold && !canPay) ? 'bg-ink-700' : canPay || (a.lateMinutes && upcoming) || phase === 'late' || phase === 'doctor-late' ? 'bg-gradient-to-br from-[#6b4a0e] to-caution-500' : 'bg-gradient-to-br from-brand-900 to-brand-600')}>
             <span className="relative grid size-11 shrink-0 place-items-center">
-              {upcoming && !overdue ? <span className="absolute inset-0 animate-pulse-ring rounded-full bg-white/25" /> : null}
+              {(upcoming && !overdue) || canPay ? <span className="absolute inset-0 animate-pulse-ring rounded-full bg-white/25" /> : null}
               <span className="relative grid size-11 place-items-center rounded-full bg-white/15 ring-1 ring-white/25"><Clock className="size-5" aria-hidden /></span>
             </span>
             <div className="min-w-0">
@@ -284,7 +327,7 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
               <Row label="Platform fee" value={rupees(a.bill.platformFee)} />
               {discount ? <Row label={a.bill.discountLabel ?? 'KDC+ Plus discount'} value={`− ${rupees(discount)}`} tone="saving" /> : null}
               {total === 0 && a.isFollowUp ? <Row label="Free follow-up" value="Nothing to pay" tone="saving" /> : null}
-              <Row label={a.paymentStatus === 'unpaid' ? 'Total' : 'Total paid'} value={rupees(total)} tone="strong" />
+              <Row label={a.paymentStatus === 'unpaid' || unpaidHold ? 'Total to pay' : 'Total paid'} value={rupees(total)} tone="strong" />
             </dl>
             {a.paidVia ? <p className="mt-1 text-caption text-ink-400">{a.paidVia}</p> : null}
             <div className="mt-5 space-y-2">
@@ -307,7 +350,12 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
               ) : null}
             </div>
           </div>
-          {a.canCancel && Number(a.bill.total) > 0 ? (
+          {unpaidHold && a.canCancel ? (
+            <p className="flex items-start gap-2.5 rounded-tile bg-brand-50 px-4 py-3 text-body-sm text-brand-800">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>Nothing has been paid yet, so you can cancel this hold at no charge.</span>
+            </p>
+          ) : a.canCancel && Number(a.bill.total) > 0 ? (
             <p className="flex items-start gap-2.5 rounded-tile bg-caution-50 px-4 py-3 text-body-sm text-caution-800">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>

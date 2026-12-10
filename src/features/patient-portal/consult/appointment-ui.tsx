@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronRight, SearchX, UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { errorText } from '@/lib/api/errors'
+import { dateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { newIdempotencyKey, payFor } from '../checkout'
 import { Avatar, Badge, EmptyState, rupees, type Tone } from '../ui/premium'
@@ -33,6 +34,8 @@ export const isUpcoming = (a: Pick<ConsultAppointment, 'status' | 'awaitingNotes
 export const apptStatus = (a: Pick<ConsultAppointment, 'status' | 'awaitingNotes'>) => (a.awaitingNotes ? 'completed' : a.status)
 /** The doctor is running the call right now: the patient can rejoin it. */
 export const callLive = (a: Pick<ConsultAppointment, 'status' | 'awaitingNotes'>) => a.status === 'in_progress' && !a.awaitingNotes
+/** An unpaid hold the patient can still pay for (the server releases it at holdExpiresAt). */
+export const holdOpen = (a: Pick<ConsultAppointment, 'status' | 'holdExpiresAt'>, now = Date.now()) => a.status === 'pending_payment' && (!a.holdExpiresAt || Date.parse(a.holdExpiresAt) > now)
 export const minutesUntil = (a: Pick<ConsultAppointment, 'startsAt'>) => Math.round((new Date(a.startsAt).getTime() - Date.now()) / 60_000)
 
 /** "Thu, 26 Nov · 10:45 AM" (or "Today, 10:45 AM"). */
@@ -70,6 +73,10 @@ export function statusHeadline(a: ConsultAppointment, rules?: Pick<CareRules, 'w
   if (a.status === 'cancelled') return 'Appointment cancelled'
   if (a.status === 'no_show') return 'Missed consultation'
   if (a.status === 'completed' || a.awaitingNotes) return 'Consultation completed'
+  if (a.status === 'pending_payment') {
+    if (!holdOpen(a)) return 'Payment not completed: the slot was released'
+    return a.holdExpiresAt ? `Payment pending — hold expires at ${dateTime(a.holdExpiresAt)}` : 'Payment pending'
+  }
   const p = phaseOf(a, rules ?? { waitingRoomOpensMinutes: 10, doctorLateRefundMinutes: 15 })
   const clinic = modeOf(a.mode) === 'clinic'
   if (p === 'live') return a.status === 'waiting' ? 'You’re in the waiting room' : 'In progress'
@@ -84,6 +91,11 @@ export function statusHeadline(a: ConsultAppointment, rules?: Pick<CareRules, 'w
 
 /** What the patient should know now, in plain words (null when nothing needs saying). */
 export function phaseNote(a: ConsultAppointment, rules: Pick<CareRules, 'waitingRoomOpensMinutes' | 'doctorLateRefundMinutes'>): string | null {
+  if (a.status === 'pending_payment') {
+    return holdOpen(a)
+      ? 'This slot is held for you but not booked yet. Pay to confirm it; if the hold expires, the slot is released and nothing is charged.'
+      : 'Nothing was charged. Book again to pick a new time.'
+  }
   const p = phaseOf(a, rules)
   const clinic = modeOf(a.mode) === 'clinic'
   if (p === 'overdue') {

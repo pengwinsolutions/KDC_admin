@@ -227,7 +227,7 @@ export function PortalShell({ config, children }: { config: PortalConfig; childr
   const mine = Boolean(session) && kindOf(session) === config.kind
 
   useEffect(() => {
-    if (hydrated && !session) router.replace(loginUrl(config.kind, pathname))
+    if (hydrated && !session) router.replace(loginUrl(config.kind, pathname + window.location.search)) // keep the page's filters
   }, [hydrated, session, router, pathname, config.kind])
 
   if (LIVE && !hydrated && offline) {

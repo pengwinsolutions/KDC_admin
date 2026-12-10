@@ -13,8 +13,8 @@ import { Select } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import { ErrorState } from '@/components/data/primitives'
 import { EmptyState, PageHero, Section } from '../ui/premium'
-import { listSpecialties, searchDoctors, type SpecialtyView, type AvailabilityFilter, type ConsultMode, type DoctorSearch, type SortKey } from '@/services/portal/patient-consult'
-import { DoctorTile, DoctorTileSkeleton, MODE, addDays, isMode, plural, todayIst, useLoad, usePlus } from './shared'
+import { listSpecialties, searchDoctors, type SpecialtyView, type AvailabilityFilter, type DoctorSearch, type SortKey } from '@/services/portal/patient-consult'
+import { BOOKABLE_MODES, DoctorTile, DoctorTileSkeleton, MODE, addDays, isMode, plural, todayIst, useLoad, usePlus } from './shared'
 
 const LANGUAGES = ['English', 'Hindi', 'Telugu', 'Tamil', 'Kannada', 'Marathi']
 const AVAILABILITY: { id: AvailabilityFilter; label: string }[] = [
@@ -126,7 +126,7 @@ export function DoctorsScreen() {
 
   // Known values only (see the header).
   const langs = useMemo(() => get('lang').split(',').filter((l) => LANGUAGES.includes(l)), [get])
-  const mode = isMode(get('mode')) ? get('mode') : ''
+  const mode = BOOKABLE_MODES.find((m) => m === get('mode')) ?? ''
   const exp = EXPERIENCE.find((e) => e.id === get('exp'))
   const feeMin = FEE_MINS.find((f) => f.id && f.id === get('feeMin'))?.id ?? ''
   const feeMaxRaw = FEE_MAXES.find((f) => f.id && f.id === get('fee'))?.id ?? ''
@@ -164,7 +164,7 @@ export function DoctorsScreen() {
         ))}
       </Group>
       <Group title="Consultation type">
-        {(['video', 'audio', 'clinic'] as ConsultMode[]).map((m) => {
+        {BOOKABLE_MODES.map((m) => {
           const I = MODE[m].Icon
           return (
             <Chip key={m} on={mode === m} onClick={() => toggle('mode', m)}>
@@ -216,7 +216,7 @@ export function DoctorsScreen() {
       <PageHero
         eyebrow="Book a doctor"
         title="Consult a verified doctor"
-        subtitle={`Video, audio or in-clinic${specialties.data?.length ? ` across ${plural(specialties.data.length, 'department')}` : ''}. Pick a time that suits you; your prescription is saved to KDC+.`}
+        subtitle={`Video or in-clinic${specialties.data?.length ? ` across ${plural(specialties.data.length, 'department')}` : ''}. Pick a time that suits you; your prescription is saved to KDC+.`}
       >
         <form
           role="search"

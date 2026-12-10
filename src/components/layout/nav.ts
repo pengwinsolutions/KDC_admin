@@ -1,5 +1,5 @@
 import { can } from '@/store/session.store'
-import { Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Settings, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
+import { Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Pill, ScrollText, Settings, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
 import type { ComponentType } from 'react'
 
 export interface NavItem {
@@ -30,7 +30,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Commerce', items: [
     { href: '/pharmacy', label: 'Pharmacy', icon: Building2, perm: 'pharmacy.view' },
-    // The shared medicine catalogue, in bulk from a spreadsheet.
+    // The shared medicine catalogue: one medicine or category at a time, or in bulk from a spreadsheet.
+    { href: '/pharmacy/medicines', label: 'Medicines', icon: Pill, perm: 'pharmacy.view' },
     { href: '/pharmacy/medicines/import', label: 'Import medicines', icon: FileSpreadsheet, perm: 'pharmacy.edit' },
     // Wave 3: partners' legal change requests and compliance documents waiting for KDC+.
     { href: '/pharmacy/approvals', label: 'Pharmacy approvals', icon: FileCheck2, badge: 'pharmacy', perm: 'pharmacy.view' },
@@ -77,6 +78,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Administration', items: [
     { href: '/admin-users', label: 'Admin users & roles', icon: ShieldCheck, perm: 'admin_users.view' },
     { href: '/settings', label: 'System settings', icon: Settings, perm: 'settings.view' },
+    // Also a card in Settings; its own page so audit_logs.view works without settings.view.
+    { href: '/audit-log', label: 'Audit log', icon: ScrollText, perm: 'audit_logs.view' },
   ] },
 ]
 

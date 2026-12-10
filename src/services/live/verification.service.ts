@@ -211,7 +211,9 @@ export async function requestDocuments(id: string, message: string): Promise<Doc
 }
 
 let lookups: Promise<{ specialties: Map<string, number>; councils: Map<string, number> }> | null = null
-function referenceIds() {
+/** The cached lookups; `fresh` re-reads them (an admin may have added a specialty or council in Settings since). */
+function referenceIds(fresh = false) {
+  if (fresh) lookups = null
   lookups ??= Promise.all([api.get<{ id: number; name: string }[]>('/public/specialties'), api.get<{ id: number; name: string }[]>('/public/councils')]).then(
     ([s, c]) => ({ specialties: new Map(s.map((x) => [x.name, x.id])), councils: new Map(c.map((x) => [x.name, x.id])) }),
     (e) => {
@@ -229,7 +231,7 @@ export async function councilIdOf(name: string): Promise<number | undefined> {
 
 /** GET /public/councils: the councils the server knows (names; the invite sends the matching id). */
 export async function listCouncilOptions(): Promise<string[]> {
-  return [...(await referenceIds()).councils.keys()]
+  return [...(await referenceIds(true)).councils.keys()]
 }
 
 /**
@@ -238,7 +240,8 @@ export async function listCouncilOptions(): Promise<string[]> {
  * echoes the invitation (the server has no application yet).
  */
 export async function inviteDoctor(input: { name: string; email: string; mobile: string; specialty: string; city: string; regNo: string; council: string }): Promise<DoctorApplication> {
-  const ids = await referenceIds()
+  let ids = await referenceIds()
+  if ((input.council && !ids.councils.get(input.council)) || (input.specialty && !ids.specialties.get(input.specialty))) ids = await referenceIds(true)
   if (input.council && !ids.councils.get(input.council)) throw new ApiError(`${input.council} isn’t a council the server knows. Pick one from the list.`, 422, { councilId: ['Pick a council from the list.'] })
   const account = await api.post<{ id: number; name: string | null; createdAt: string }>('/admin/doctors/invite', {
     name: input.name.trim(),

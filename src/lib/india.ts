@@ -10,8 +10,9 @@ export const INDIAN_STATES = [
 ] as const
 
 export const GSTIN = /^[0-9]{2}[A-Z0-9]{13}$/
-/** The full GSTIN structure (state code, PAN, entity, Z, check character): KDC+'s own registration in Settings. */
-export const GSTIN_STRICT = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/
+/** The full GSTIN structure: state code 01–38, PAN, entity number, Z, check character. For KDC+'s own, partners' and suppliers' GSTINs. */
+export const GSTIN_STRICT = /^(?:0[1-9]|[12]\d|3[0-8])[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/
+export const GSTIN_INVALID = 'Not a valid GSTIN: a 2-digit state code (01–38), the 10-character PAN, the entity number, Z and a check character.'
 
 /**
  * A certificate expiry (NABL, drug licence) must not be in the past (IST), unless

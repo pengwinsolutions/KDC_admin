@@ -2,7 +2,6 @@
 import { LIVE } from '@/lib/api/config'
 import { BadgeCheck, Bell, Building2, CalendarClock, KeyRound, Pill, ChevronRight, CreditCard, Database, FlaskConical, FlaskRound, HardDrive, Landmark, Mail, MapPin, MessageSquare, Pencil, RotateCcw, ScrollText, ShieldCheck, Smartphone, Stethoscope, ToggleRight, Video, Wallet, type LucideIcon } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { DataTable, type Column, type FilterDef } from '@/components/data/data-table'
 import { ErrorState, KV, PageHeader, Panel, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -16,15 +15,16 @@ import { act, fire } from '@/lib/task'
 import { errorText } from '@/lib/api/errors'
 import { toast } from 'sonner'
 import { useState } from 'react'
-import { getSettings, listAudit, listAuditActors, resetDemoData, updateSettings } from '@/services/settings.service'
+import { getSettings, resetDemoData, updateSettings } from '@/services/settings.service'
 import { listFeatureFlags, listIntegrations } from '@/services/integrations.service'
 import { getDatabaseStatus, testDatabase, type DatabaseStatus } from '@/services/system.service'
 import { cn } from '@/lib/utils'
 import { useAppStore } from '@/store/app.store'
 import { confirmAction, openForm, type FormField } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
-import type { AuditEntry, Integration, SystemSettings } from '@/types'
+import type { Integration, SystemSettings } from '@/types'
 import { PharmacyMoneyPanel } from '../pharmacy-finance/PharmacyMoneyPanel'
+import { AuditLogTable } from './AuditLog'
 import { DirectoryPanel } from './DirectoryPanel'
 import { FeatureFlagsPanel } from './FeatureFlagsPanel'
 import { IntegrationsPanel } from './IntegrationsPanel'
@@ -200,15 +200,6 @@ const SECTIONS: Section[] = [
   },
 ]
 
-// The server doesn't filter the audit log by person, and these are demo names: demo only.
-const auditFilters = (actors: { value: string; label: string }[]): FilterDef[] => (actors.length ? [{ key: 'actor', label: 'Actors', options: actors }] : [])
-const auditColumns: Column<AuditEntry>[] = [
-  { key: 'at', header: 'When', sortable: true, cell: (a) => <span className="whitespace-nowrap">{dateTime(a.at)}</span>, csv: (a) => dateTime(a.at) },
-  { key: 'actor', header: 'Who', sortable: !LIVE, cell: (a) => a.actor, csv: (a) => a.actor },
-  { key: 'action', header: 'Action', sortable: !LIVE, cell: (a) => <span className="line-clamp-1">{a.action}</span>, csv: (a) => a.action },
-  { key: 'entity', header: 'Record', hideBelow: 'md', cell: (a) => <span className="tnum text-ink-500">{a.entity}</span>, csv: (a) => a.entity },
-]
-
 /* ------------------------------------------------------------------ cards */
 
 type CardId = string
@@ -244,7 +235,6 @@ export function SettingsScreen() {
   const setOpen = (id: CardId) => router.replace(id ? `/settings?open=${id}` : '/settings', { scroll: false })
   const { data, error, reload } = useResource(getSettings)
   const integrations = useResource(listIntegrations)
-  const actors = useResource(listAuditActors)
   const flags = useResource(listFeatureFlags)
   const db = useResource(getDatabaseStatus)
   const simulateFailure = useAppStore((s) => s.simulateFailure)
@@ -388,7 +378,7 @@ export function SettingsScreen() {
             ) : open === 'directory' ? (
               <DirectoryPanel />
             ) : open === 'audit' ? (
-              <DataTable fetcher={listAudit} columns={auditColumns} rowKey={(a) => a.id} filters={auditFilters(actors.data ?? [])} searchPlaceholder="Search action or record" defaultSort={{ key: 'at', dir: 'desc' }} exportName="kdc-audit-log" emptyTitle="No audit entries" />
+              <AuditLogTable />
             ) : open === 'demo' ? (
               <div>
                 <div className="flex items-center justify-between gap-4 border-b border-ink-50 py-3">

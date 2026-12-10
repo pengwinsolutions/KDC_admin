@@ -7,7 +7,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui
 import { Input, Label, Textarea } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { errorText } from '@/lib/api/errors'
-import { INDIAN_STATES } from '@/lib/india'
+import { GSTIN_INVALID, GSTIN_STRICT, INDIAN_STATES } from '@/lib/india'
 import { cn } from '@/lib/utils'
 import { CHANGE_FIELD_LABEL, pauseOrders, requestChange, uploadPharmacyDocument, type ChangeField, type StoreProfile } from '@/services/portal/settings'
 import { addDays, Callout, FieldError, fieldErrors, FilePicker, todayIso } from './shared'
@@ -160,7 +160,7 @@ export function currentValues(p: StoreProfile, field: ChangeField): Values {
 function check(field: ChangeField, v: Values): Record<string, string> {
   const e: Record<string, string> = {}
   for (const f of FIELDS[field]) if (!v[f.name]?.trim()) e[f.name] = `Enter the ${f.label.toLowerCase()}.`
-  if (v.gstin && !/^[0-9A-Z]{15}$/.test(v.gstin.trim())) e.gstin = 'A GSTIN is 15 letters and digits.'
+  if (v.gstin && !GSTIN_STRICT.test(v.gstin.trim().toUpperCase())) e.gstin = GSTIN_INVALID
   if (v.pincode && !/^[1-9][0-9]{5}$/.test(v.pincode.trim())) e.pincode = 'A pincode is 6 digits.'
   if (v.licenceNo && v.licenceNo.trim().length < 5) e.licenceNo = 'At least 5 characters.'
   return e

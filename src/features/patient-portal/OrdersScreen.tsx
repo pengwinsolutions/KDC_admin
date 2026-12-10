@@ -71,7 +71,9 @@ export function PatientOrdersScreen() {
   const total = list.data?.total ?? 0
   const more = rows.length < total
   const active = rows.filter(isLive)
-  const past = rows.filter((o) => !isLive(o))
+  // Delivered orders are completed; cancelled, returned (and lapsed unpaid) ones are listed apart so they don't read as done.
+  const past = rows.filter((o) => !isLive(o) && o.status === 'delivered')
+  const closed = rows.filter((o) => !isLive(o) && o.status !== 'delivered')
 
   const loadMore = async () => {
     if (loadingMore) return
@@ -112,6 +114,7 @@ export function PatientOrdersScreen() {
           <RefreshNote error={list.refreshError} loading={list.loading} onRetry={list.reload} />
           {active.length ? <Group title="In progress" orders={active} /> : null}
           {past.length ? <Group title="Completed" orders={past} /> : null}
+          {closed.length ? <Group title={closed.some((o) => o.status === 'returned') ? 'Cancelled or returned' : 'Cancelled'} orders={closed} /> : null}
           <MyReturns />
           {more ? (
             <div className="flex flex-col items-center gap-2">

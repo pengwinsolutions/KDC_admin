@@ -24,7 +24,6 @@ import { callLive } from './consult/appointment-ui'
 
 const MODES = [
   { id: 'video', label: 'Video', sub: 'Face to face', icon: Video, tag: 'Popular' },
-  { id: 'audio', label: 'Audio', sub: 'Voice call', icon: Phone },
   { id: 'clinic', label: 'In-person', sub: 'Visit clinic', icon: Building2 },
 ]
 // Lab tests and medicines have their own cards above, so the shortcuts are what's left (as in the app).
@@ -118,7 +117,7 @@ export function PatientOverviewScreen() {
           </Link>
         }
       >
-        <div className="grid max-w-xl grid-cols-3 gap-2.5">
+        <div className="grid max-w-md grid-cols-2 gap-2.5">
           {MODES.map((m) => (
             <Link key={m.id} href={`/my/doctors?mode=${m.id}`} className="relative rounded-tile bg-white p-3.5 text-ink-900 shadow-tile transition-all hover:-translate-y-0.5 hover:shadow-card focus-visible:outline-2 focus-visible:outline-white">
               {m.tag ? <span className="absolute -top-2 right-3 rounded-md bg-ink-900 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-white uppercase">{m.tag}</span> : null}
@@ -363,7 +362,7 @@ function PlusCard({ m, loading }: { m: Awaited<ReturnType<typeof getMembership>>
       {active ? (
         <>
           <p className="tnum relative mt-4 font-display text-[30px] leading-none font-extrabold">{rupees(m?.savings?.total ?? 0)}</p>
-          <p className="relative mt-1.5 text-body-sm text-white/60">saved so far · {m?.discountPct}% off every bill · valid until {date(m?.renewsAt)}</p>
+          <p className="relative mt-1.5 text-body-sm text-white/60">saved so far · {m?.rates ? `up to ${Math.max(m.rates.consultations, m.rates.pharmacy, m.rates.diagnostics)}% off` : `${m?.discountPct}% off every bill`} · valid until {date(m?.renewsAt)}</p>
         </>
       ) : ended ? (
         <p className="relative mt-4 text-body-sm text-white/70">Your subscription has ended. Renew your subscription to get the subscriber price back on every consultation, medicine and test.</p>

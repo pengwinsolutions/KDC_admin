@@ -6,7 +6,7 @@ import type { OnboardInput, OnboardResult, PartnerPharmacy, PharmacyInput } from
 import { localPage } from './labs.service'
 import { inviteExtras, rowsOf, toOutcome, toStaff, type StaffRow } from '../portal/staff'
 import { inventoryQuery, movementQuery, toInventoryRow, toMovement, type InventoryRow, type Movement } from '../portal/inventory'
-import { toOps, type OrderOps, type PrescriberInput } from '../portal/delivery'
+import { toOps, type FailureReason, type OrderOps, type PrescriberInput } from '../portal/delivery'
 import type { RxRef } from '../portal/pharmacy'
 import type { OrderChange } from '../portal/returns'
 
@@ -66,7 +66,10 @@ export interface OrderRow {
 export const addressText = (a: Address | null) => (a ? [a.line, a.area, [a.city, a.pincode].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '')
 
 /** An admin order row with the Wave 2 fields (SLA, attempts, declines…); read them with `opsOf`. */
-export type AdminPharmacyOrder = PharmacyOrder & { ops: OrderOps; prescriptions: RxRef[]; paymentMethod: string | null; paymentStatus: string | null; paidVia: string | null; deliverySlot: string | null }
+export type AdminPharmacyOrder = PharmacyOrder & { ops: OrderOps; prescriptions: RxRef[]; paymentMethod: string | null; paymentStatus: string | null; paidVia: string | null; deliverySlot: string | null; history: OrderHistoryRow[] }
+
+/** One status-history row (the detail only): who moved it and why ("Assigned by KDC+ to …", "Paid via …"). */
+export type OrderHistoryRow = { from: string | null; to: string; by: string | null; reason: string | null; at: string }
 
 /** The Wave 2 fields of an order from the live server (null from the demo, or a row without them). */
 export const opsOf = (o: PharmacyOrder): OrderOps | null => (o as Partial<AdminPharmacyOrder>).ops ?? null
@@ -98,6 +101,8 @@ export const toOrder = (o: OrderRow): AdminPharmacyOrder => ({
   paymentStatus: (o as { paymentStatus?: string | null }).paymentStatus ?? null,
   paidVia: (o as { paidVia?: string | null }).paidVia ?? null,
   deliverySlot: (o as { deliverySlot?: string | null }).deliverySlot ?? null,
+  // The detail only (list rows have none).
+  history: (o as { history?: OrderHistoryRow[] }).history ?? [],
 })
 
 /** GET /admin/pharmacy/orders (`filters.queue`: handed_back | late | delivery_failed, sent as it is; unassigned → ?unassigned=true). */
@@ -114,6 +119,16 @@ export async function getPharmacyStats(): Promise<{ active: number; rxPending: n
 }
 
 /* ---------------------------------------------------------------- Wave 2 (live only) */
+
+/** POST /admin/pharmacy/orders/:code/delivery-failed (pharmacy.approve): out_for_delivery → delivery_failed, for an order its pharmacy can't act on (e.g. deactivated). */
+export async function adminRecordFailedDelivery(id: string, reason: FailureReason, note?: string): Promise<AdminPharmacyOrder> {
+  return toOrder(await api.post<OrderRow>(`/admin/pharmacy/orders/${encodeURIComponent(id)}/delivery-failed`, { reason, ...(note?.trim() ? { note: note.trim().slice(0, 255) } : {}) }))
+}
+
+/** POST /admin/pharmacy/orders/:code/return-to-store (pharmacy.approve): delivery_failed → returned (stock back on the shelf, online payment refunded). */
+export async function adminReturnToStore(id: string, note?: string): Promise<AdminPharmacyOrder> {
+  return toOrder(await api.post<OrderRow>(`/admin/pharmacy/orders/${encodeURIComponent(id)}/return-to-store`, note?.trim() ? { note: note.trim().slice(0, 255) } : {}))
+}
 
 /** POST /admin/pharmacy/orders/:code/delivery-code/reset (pharmacy.edit): out for delivery only; a new code goes to the patient. */
 export async function resetDeliveryCode(id: string): Promise<AdminPharmacyOrder> {

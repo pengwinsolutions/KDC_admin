@@ -1,7 +1,7 @@
 'use client'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Ban, Bike, Building2, CheckCircle2, ChevronRight, Clock4, Eye, FileCheck2, KeyRound, Maximize2, PauseCircle, Pencil, Plus, ScrollText, Settings2, ShieldAlert, ShieldCheck, Store, Users, XCircle } from 'lucide-react'
+import { Ban, Bike, Building2, CheckCircle2, ChevronRight, Clock4, Eye, FileCheck2, KeyRound, Maximize2, PauseCircle, Pencil, Plus, ScrollText, Settings2, ShieldAlert, ShieldCheck, Store, TriangleAlert, Users, Warehouse, XCircle } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { KV, PageHeader, PersonCell, SectionTitle, StatRow, StatTile, StatusBadge, statusLabel } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -9,20 +9,21 @@ import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
-import { count, dateTime, humanize, rupee } from '@/lib/format'
+import { count, dateTime, humanize, rupee, toDateInput } from '@/lib/format'
 import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { LIVE } from '@/lib/api/config'
 import { CITIES } from '@/services/reference.service'
-import { advanceOrder, assignOrder, cancelOrder, getOrder, getPharmacy, getPharmacyStats, listOrders, listPharmacies, nextOrderStatus, opsOf, orderProofFile, rejectPrescription, resetDeliveryCode, updateOrderPrescriber, updatePharmacy, verifyPrescription } from '@/services/pharmacy.service'
-import { declineLabel } from '@/services/portal/delivery'
-import { confirmAction, openForm } from '@/store/overlay.store'
+import { adminRecordFailedDelivery, adminReturnToStore, advanceOrder, assignOrder, cancelOrder, getOrder, getPharmacy, getPharmacyStats, listOrders, listPharmacies, nextOrderStatus, opsOf, orderProofFile, rejectPrescription, resetDeliveryCode, updateOrderPrescriber, updatePharmacy, verifyPrescription } from '@/services/pharmacy.service'
+import { FAILURE_REASONS, declineLabel, type FailureReason } from '@/services/portal/delivery'
+import { confirmAction, openForm, type FieldValue } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { Pharmacy, PharmacyOrder } from '@/types'
 import { OrderLines } from './OrderLines'
 import { AdminOrderChanges, AdminOrderDocuments, PrescriptionFiles } from './OrderSheetExtras'
 // Wave 2: SLA, handed-back queue, attempts, proof, decline history (shared with the Partner portal).
 import { CountTabs } from '../kdc-store/ui'
+import { ActivityFeed } from '../pharmacy-portal/order-detail-parts'
 import { CodeState, DeclineHistory, DeliveryAttempts, FleetChip, HandedBackChip, OrderStatusBadge, OrderTimeline, ProofPhoto, RiderLine, SlaChip, cashText, rxRecordItems } from '../pharmacy-portal/order-wave2'
 import { canGiveToFleet, FleetAssignDialog, fleetActionLabel } from './FleetAssignDialog'
 import { PARTNER_TABS, PartnerSheet, partnerHref, type PartnerTab } from './PartnerSheet'
@@ -37,7 +38,7 @@ import type { OnboardResult } from '@/services/pharmacy.service'
 import type { AdminPharmacyOrder, PartnerPharmacy } from '@/services/pharmacy.service'
 
 const orderFilters: FilterDef[] = [
-  { key: 'status', label: 'Statuses', options: opts(['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivery_failed', 'delivered', 'cancelled', 'returned']) },
+  { key: 'status', label: 'Statuses', options: opts(['pending_payment', 'placed', 'confirmed', 'packed', 'out_for_delivery', 'delivery_failed', 'delivered', 'cancelled', 'returned']) },
   { key: 'rx', label: 'Prescription', options: [{ value: 'pending', label: 'Needs verification' }, { value: 'required', label: 'Rx required' }, { value: 'none', label: 'No Rx needed' }] },
 ]
 const PARTNER_STATUSES = ['onboarding', 'in_review', 'active', 'inactive'] as const
@@ -51,7 +52,9 @@ const PARTNER_QUEUE_LABEL: Record<PartnerQueue, string> = { '': 'All partners', 
 /** How many partners have a status (the list's total), for the quick filters' counts. */
 const countWithStatus = (status: string) => listPharmacies({ page: 1, pageSize: 1, filters: { status } }).then((r) => r.total)
 const editHref = (code: string) => `/pharmacy/partners/${encodeURIComponent(code)}/edit`
-const canCancel = (o: PharmacyOrder) => ['placed', 'confirmed', 'packed'].includes(o.status)
+// Mirror the server's CANCELLABLE and ACTIVE (orders.service.ts): an unpaid order can be cancelled; only an active one can have its Rx reviewed.
+const canCancel = (o: PharmacyOrder) => ['pending_payment', 'placed', 'confirmed', 'packed'].includes(o.status)
+const RX_REVIEWABLE: string[] = ['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivery_failed']
 
 type Queue = '' | 'unassigned' | 'handed_back' | 'late' | 'delivery_failed'
 const QUEUE_LABEL: Record<Queue, string> = { '': 'All orders', unassigned: 'Unassigned', handed_back: 'Handed back', late: 'Late', delivery_failed: 'Delivery failed' }
@@ -126,6 +129,18 @@ function OrderOpsSections({ order, detail, onPrescriber }: { order: PharmacyOrde
   )
 }
 
+/** The order's status history with who and why (e.g. "Assigned by KDC+ to …"), as the partner sees it, newest first. */
+function OrderActivity({ detail }: { detail: ReturnType<typeof useOrderDetail> }) {
+  const history = (detail.data as Partial<AdminPharmacyOrder> | null)?.history ?? []
+  if (!history.length) return null
+  return (
+    <>
+      <SectionTitle>Activity</SectionTitle>
+      <ActivityFeed history={history} />
+    </>
+  )
+}
+
 /** The sheet's detail-backed sections (one detail fetch for items and the Wave 2 read-outs). */
 function SelectedDetail({ order, tick, onPrescriber }: { order: PharmacyOrder; tick: number; onPrescriber?: () => void }) {
   const detail = useOrderDetail(order, tick)
@@ -137,6 +152,7 @@ function SelectedDetail({ order, tick, onPrescriber }: { order: PharmacyOrder; t
       <OrderItems order={order} detail={detail} />
       {LIVE ? <AdminOrderChanges order={order} /> : null}
       {LIVE ? <AdminOrderDocuments order={order} /> : null}
+      <OrderActivity detail={detail} />
     </>
   )
 }
@@ -307,7 +323,7 @@ export function PharmacyScreen() {
       submitLabel: 'Reject and cancel order',
       onSubmit: async (v) => { await act(() => rejectPrescription(o.id, v.note), 'Prescription rejected; order cancelled'); refresh() },
     })
-  const canReview = (o: PharmacyOrder) => canApprove && o.rxRequired && !o.rxVerified && !['cancelled', 'returned', 'delivered'].includes(o.status)
+  const canReview = (o: PharmacyOrder) => canApprove && o.rxRequired && !o.rxVerified && RX_REVIEWABLE.includes(o.status)
   const cancel = (o: PharmacyOrder) =>
     confirmAction({ title: `Cancel ${o.id}?`, description: `The stock is released. If ${o.patientName} paid online, ${rupee(o.total)} is refunded to the original payment method; a cash-on-delivery order isn’t charged.`, confirmLabel: 'Cancel order', destructive: true, reason: { label: 'Reason', options: plainOpts(['Patient cancelled', 'Medicine out of stock', 'Prescription not valid', 'Delivery not serviceable']) }, onConfirm: async (reason) => { await act(() => cancelOrder(o.id, reason), 'Order cancelled'); refresh() } })
 
@@ -332,7 +348,7 @@ export function PharmacyScreen() {
       fields: [
         { name: 'prescriberName', label: 'Prescriber name', placeholder: 'Dr. …', full: true },
         { name: 'prescriberRegNo', label: 'Prescriber reg. no.' },
-        { name: 'rxDate', label: 'Prescription date', type: 'date', validate: (v) => (v && String(v) > new Date().toISOString().slice(0, 10) ? 'Can’t be in the future.' : undefined) },
+        { name: 'rxDate', label: 'Prescription date', type: 'date', validate: (v) => (v && String(v) > toDateInput(new Date().toISOString()) ? 'Can’t be in the future.' : undefined) },
       ],
       initial: { prescriberName: r?.prescriberName ?? '', prescriberRegNo: r?.prescriberRegNo ?? '', rxDate: r?.rxDate ?? '' },
       submitLabel: 'Save',
@@ -350,6 +366,46 @@ export function PharmacyScreen() {
     })
   }
   const codeLocked = (o: PharmacyOrder) => Boolean(opsOf(o)?.delivery.codeLocked)
+  const noteRule = (required: boolean) => (v: FieldValue) => {
+    const t = String(v ?? '').trim()
+    if (!t) return required ? 'Add a short note.' : undefined
+    return t.length < 3 ? 'At least 3 characters.' : t.length > 255 ? 'At most 255 characters.' : undefined
+  }
+  const updatedOrder = (updated: AdminPharmacyOrder) => {
+    reload()
+    setTick((t) => t + 1)
+    setSelected((cur) => (cur && cur.id === updated.id ? updated : cur))
+  }
+  /**
+   * KDC+ records the failed delivery itself: for an order whose pharmacy can't (e.g. it was deactivated).
+   * Normally the pharmacy, or the KDC+ agent, records it.
+   */
+  const recordFailed = (o: PharmacyOrder) =>
+    openForm<{ reason: FailureReason; note: string }>({
+      title: `Record a failed delivery for ${o.id}?`,
+      description: `Normally the pharmacy${opsOf(o)?.riderKind === 'fleet' ? ' or the KDC+ delivery agent' : ''} records this; use it when they can’t (for example, the pharmacy was deactivated). The delivery code stops working and ${o.patientName} is told. Then return it to the store, or send it out with a KDC+ agent.`,
+      fields: [
+        { name: 'reason', label: 'What happened?', type: 'select', required: true, full: true, options: FAILURE_REASONS },
+        { name: 'note', label: 'Note', type: 'textarea', full: true, validate: (v, all) => noteRule(all.reason === 'other')(v) },
+      ],
+      submitLabel: 'Record failed delivery',
+      onSubmit: async (v) => updatedOrder(await act(() => adminRecordFailedDelivery(o.id, v.reason, v.note), 'Failed delivery recorded')),
+    })
+  /** Closes a failed delivery: stock back on the pharmacy's shelf, the order returned, an online payment refunded. */
+  const returnToStore = (o: PharmacyOrder) => {
+    const cod = (o as Partial<AdminPharmacyOrder>).paymentMethod === 'cod'
+    openForm<{ note: string }>({
+      title: `Return ${o.id} to the store?`,
+      description: [
+        `The packed medicines go back into ${o.pharmacyName}’s batches as sellable stock, and the order is closed as returned.`,
+        cod ? 'Cash on delivery: nothing was collected, so there is nothing to refund.' : `${o.patientName}’s online payment of ${rupee(o.total)} is refunded in full.`,
+        'The patient is told. This can’t be undone.',
+      ].join(' '),
+      fields: [{ name: 'note', label: 'Note (optional)', type: 'textarea', full: true, validate: noteRule(false) }],
+      submitLabel: 'Return to store',
+      onSubmit: async (v) => updatedOrder(await act(() => adminReturnToStore(o.id, v.note), 'Order returned to the store')),
+    })
+  }
 
   const orderColumns: Column<PharmacyOrder>[] = [
     { key: 'id', header: 'Order', cell: (o) => <span className="tnum font-medium whitespace-nowrap text-ink-700">{o.id}</span>, csv: (o) => o.id },
@@ -469,11 +525,13 @@ export function PharmacyScreen() {
             {canFleet && canGiveToFleet(selected) ? <Button variant={selected.status === 'out_for_delivery' ? 'secondary' : 'primary'} onClick={() => setFleetFor(selected)}><Bike />{fleetActionLabel(selected)}</Button> : null}
             {LIVE && canReview(selected) ? <Button variant="destructive-soft" onClick={() => reject(selected)}><XCircle />Reject prescription</Button> : null}
             {canReview(selected) ? <Button variant="secondary" onClick={() => verify(selected)}><FileCheck2 />Verify prescription</Button> : null}
+            {LIVE && canApprove && selected.status === 'out_for_delivery' ? <Button variant="destructive-soft" onClick={() => recordFailed(selected)}><TriangleAlert />Delivery failed</Button> : null}
+            {LIVE && canApprove && selected.status === 'delivery_failed' ? <Button variant="destructive-soft" onClick={() => returnToStore(selected)}><Warehouse />Return to store</Button> : null}
             {canEdit && next ? <Button onClick={() => advance(selected)}><ChevronRight />Move to {statusLabel(next).toLowerCase()}</Button> : null}
           </>}>
             <KV items={[['Patient', selected.patientName], ['Pharmacy', selected.pharmacyName], ['Deliver to', selected.address], ['Rider', opsOf(selected)?.rider ? <RiderLine key="r" ops={opsOf(selected)!} status={selected.status} /> : (selected.rider ?? 'Not assigned')], ['Prescription', selected.rxRequired ? (selected.rxVerified ? 'Verified' : 'Awaiting verification') : 'Not required'], ['Cancellation', selected.cancelReason ?? '—']]} />
             {selected.status === 'delivery_failed' && opsOf(selected)?.riderKind !== 'fleet' && !(canFleet && canGiveToFleet(selected)) ? (
-              <p className="mt-3 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">Nothing to do here for now: {selected.pharmacyId ? 'the pharmacy sends it out again or records the return in its portal when the parcel is back' : 'the order goes out again or is returned to stock by the store'}.</p>
+              <p className="mt-3 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">Usually nothing to do here: {selected.pharmacyId ? 'the pharmacy sends it out again or records the return in its portal when the parcel is back' : 'the order goes out again or is returned to stock by the store'}.{LIVE && canApprove ? ' If the pharmacy can’t (for example, it was deactivated), use Return to store.' : ''}</p>
             ) : null}
             <SelectedDetail order={selected} tick={tick} onPrescriber={LIVE && canApprove && !['cancelled', 'returned'].includes(selected.status) ? () => prescriber(selected) : undefined} />
             <SectionTitle>Bill</SectionTitle>
@@ -530,7 +588,7 @@ function PartnerStatusCell({ p }: { p: PartnerPharmacy }) {
   return (
     <span className="flex flex-wrap items-center gap-1">
       <PartnerStatusBadge status={p.status} />
-      {p.complianceHoldAt || (p.dlValidUntil && p.dlValidUntil < new Date().toISOString().slice(0, 10)) ? <Chip tone="bad" icon={ShieldAlert} title={p.complianceHoldReason ?? 'Drug licence expired'}>Hold</Chip> : null}
+      {p.complianceHoldAt || (p.dlValidUntil && p.dlValidUntil < toDateInput(new Date().toISOString())) ? <Chip tone="bad" icon={ShieldAlert} title={p.complianceHoldReason ?? 'Drug licence expired'}>Hold</Chip> : null}
       {p.acceptingOrders === false ? <Chip tone="warn" icon={PauseCircle} title={[p.pauseReason, p.pausedUntil ? `until ${dateTime(p.pausedUntil)}` : null].filter(Boolean).join(' · ') || undefined}>Paused</Chip> : null}
     </span>
   )

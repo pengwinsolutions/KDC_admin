@@ -7,9 +7,32 @@ import { AlertTriangle, Info, SearchX, ShoppingCart, Truck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useResource } from '@/hooks/useResource'
 import { Badge, EmptyState, PageHeader, Section } from '@/features/patient-portal/ui/premium'
-import { getMedicine, searchMedicines } from '@/services/portal/patient-pharmacy'
+import { getMedicine, searchMedicines, type MedicineView } from '@/services/portal/patient-pharmacy'
 import { addToCart, CartButton, MedicineThumb, MedicineTile, PriceLine, QtyStepper, RxBadge, useMemberRate } from './parts'
 import { useQtyInCart } from './cart'
+
+type Med = Pick<MedicineView, 'name' | 'pack' | 'strength' | 'salts'>
+const STRENGTH = /\d+(?:\.\d+)?\s*(?:mg|mcg|µg|g|ml|iu|%)(?:\s*\/\s*\d*(?:\.\d+)?\s*ml)?/gi
+const FORMS = ['tablet', 'capsule', 'syrup', 'suspension', 'injection', 'cream', 'ointment', 'gel', 'drops', 'inhaler', 'powder', 'lotion', 'spray', 'solution']
+/** "500mg", from the strength field or, failing that, the name ("Calpol 120 mg/5 ml" → "120mg/5ml"); null when unknown. */
+const strengthOf = (m: Med) => {
+  const raw = m.strength?.trim() || (m.name.match(STRENGTH) ?? []).join('+')
+  return raw ? raw.toLowerCase().replace(/\s+/g, '').replace('µg', 'mcg') : null
+}
+const formOf = (m: Med) => {
+  const t = `${m.name} ${m.pack}`.toLowerCase()
+  return FORMS.find((f) => t.includes(f)) ?? null
+}
+const saltsKey = (m: Med) => m.salts.map((s) => s.trim().toLowerCase()).sort().join('|')
+/** A true substitute: the same salts and the same strength (both known), and the same form when both are known. */
+const sameComposition = (a: Med, b: Med) => {
+  if (saltsKey(a) !== saltsKey(b)) return false
+  const sa = strengthOf(a)
+  if (!sa || sa !== strengthOf(b)) return false
+  const fa = formOf(a)
+  const fb = formOf(b)
+  return !fa || !fb || fa === fb
+}
 
 export function MedicineDetailScreen({ code }: { code: string }) {
   const router = useRouter()
@@ -18,8 +41,9 @@ export function MedicineDetailScreen({ code }: { code: string }) {
   const m = res.data
   const loadSimilar = useCallback(async () => {
     if (!m?.salts.length) return []
-    const page = await searchMedicines({ text: m.salts[0], limit: 9 })
-    return page.rows.filter((x) => x.code !== m.code && x.salts.join('|').toLowerCase() === m.salts.join('|').toLowerCase()).slice(0, 4)
+    if (!strengthOf(m)) return []
+    const page = await searchMedicines({ text: m.salts[0], limit: 24 })
+    return page.rows.filter((x) => x.code !== m.code && sameComposition(m, x)).slice(0, 4)
   }, [m])
   const similar = useResource(loadSimilar, m?.code ?? '')
   const rate = useMemberRate()

@@ -38,7 +38,7 @@ import {
   type ConsultMode,
   type DoctorDetail,
 } from '@/services/portal/patient-consult'
-import { DateSkeleton, DateStrip, MODE, SlotGrid, SlotSkeleton, addDays, clock, consultMinutes, doctorSpecialty, freeCancelUntil, isMode, longDate, shortDate, slotLabel, todayIst, useCareRules, useLoad, usePlus } from './shared'
+import { BOOKABLE_MODES, DateSkeleton, DateStrip, MODE, SlotGrid, SlotSkeleton, addDays, clock, consultMinutes, doctorSpecialty, freeCancelUntil, isMode, longDate, shortDate, slotLabel, todayIst, useCareRules, useLoad, usePlus } from './shared'
 import { NotFound, OpenHolds } from './appointment-ui'
 
 const STEPS = ['Type', 'Date', 'Slot', 'Pay']
@@ -91,7 +91,8 @@ export function BookingScreen({ code }: { code: string }) {
   const doc = useLoad(() => getDoctor(code), code)
   const d = doc.data
 
-  const qMode = sp.get('mode')
+  // Audio is no longer booked: an old ?mode=audio link is ignored like any unknown type.
+  const qMode = BOOKABLE_MODES.find((m) => m === sp.get('mode')) ?? null
   const mode: ConsultMode | null = d ? (isMode(qMode) && d.modes.includes(qMode) ? qMode : null) : isMode(qMode) ? qMode : null
   const badMode = Boolean(d && qMode && !mode)
   const date = isoOk(sp.get('date'))
@@ -441,7 +442,7 @@ export function BookingScreen({ code }: { code: string }) {
               })}
               <p className="flex items-start gap-2 rounded-tile bg-brand-50 px-4 py-3 text-body-sm text-brand-800">
                 <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-                <span><strong>Not sure which to pick?</strong> Video works for most new problems. Audio is ideal for follow-ups and report reviews.</span>
+                <span><strong>Not sure which to pick?</strong> Video works for most new problems and follow-ups. Choose a clinic visit when the doctor needs to examine you.</span>
               </p>
             </div>
           </Section>
@@ -568,7 +569,7 @@ export function BookingScreen({ code }: { code: string }) {
               <Link href="/my/subscription" className="flex items-center gap-3 rounded-tile bg-gold-50 p-4 ring-1 ring-inset ring-gold-200 transition-colors hover:bg-gold-100/60">
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gold-500 text-white"><Sparkles className="size-4" aria-hidden /></span>
                 <span className="min-w-0 text-body-sm text-gold-700">
-                  <strong>Save {rupees(memberSaving(fee, plus.headline))} on this with KDC+ Plus.</strong> {plus.headline}% off every consultation, medicine and test.
+                  <strong>Save {rupees(memberSaving(fee, plus.headline))} on this with KDC+ Plus.</strong> {plus.headline}% off every consultation, plus savings on medicines and lab tests.
                 </span>
               </Link>
             ) : bill.discount ? (

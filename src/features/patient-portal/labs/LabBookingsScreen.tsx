@@ -12,9 +12,12 @@ import { EmptyState, PageHeader, rupees } from '../ui/premium'
 import { BookingBadge, payText } from './status'
 import { LabsTabs } from './ui'
 
-const SCOPES: { id: BookingScope; label: string }[] = [
+/** The tabs. The server's 'completed' scope is reports ready and cancellations: the page splits it into two tabs. */
+type Tab = BookingScope | 'cancelled'
+const SCOPES: { id: Tab; label: string }[] = [
   { id: 'active', label: 'Upcoming' },
   { id: 'completed', label: 'Completed' },
+  { id: 'cancelled', label: 'Cancelled' },
   { id: 'all', label: 'All' },
 ]
 
@@ -23,11 +26,12 @@ export function LabBookingsScreen() {
   const router = useRouter()
   const path = usePathname()
   const params = useSearchParams()
-  const scope = (SCOPES.some((s) => s.id === params.get('scope')) ? params.get('scope') : 'active') as BookingScope
-  const fetcher = useCallback(() => listLabBookings(scope), [scope])
-  const res = useResource(fetcher, scope)
+  const scope = (SCOPES.some((s) => s.id === params.get('scope')) ? params.get('scope') : 'active') as Tab
+  const server: BookingScope = scope === 'cancelled' ? 'completed' : scope
+  const fetcher = useCallback(() => listLabBookings(server), [server])
+  const res = useResource(fetcher, server)
   // Unpaid holds that lapsed aren't bookings.
-  const rows = (res.data ?? []).filter((b) => b.status !== 'pending_payment' || b.paymentRequired)
+  const rows = (res.data ?? []).filter((b) => (b.status !== 'pending_payment' || b.paymentRequired) && (scope === 'cancelled' ? b.status === 'cancelled' : scope === 'completed' ? b.status !== 'cancelled' : true))
 
   return (
     <div>
@@ -55,7 +59,7 @@ export function LabBookingsScreen() {
       ) : (
         <EmptyState
           icon={<FlaskConical />}
-          title={scope === 'active' ? 'No upcoming collections' : scope === 'completed' ? 'No completed tests yet' : 'No lab bookings yet'}
+          title={scope === 'active' ? 'No upcoming collections' : scope === 'completed' ? 'No completed tests yet' : scope === 'cancelled' ? 'No cancelled bookings' : 'No lab bookings yet'}
           body="Book a test and a trained phlebotomist collects the sample at home."
           action={<Button asChild className="shadow-cta"><Link href="/my/lab-tests">Book a test</Link></Button>}
         />
@@ -91,8 +95,14 @@ function BookingRow({ b }: { b: LabBooking }) {
         </div>
       </div>
       <div className="text-right">
-        <p className="tnum font-display text-body font-extrabold text-ink-900">{rupees(b.bill.total)}</p>
-        <p className="text-caption text-ink-400">{payText(b)}</p>
+        {payText(b) === 'Not charged' ? (
+          <p className="text-caption text-ink-400">Not charged</p>
+        ) : (
+          <>
+            <p className="tnum font-display text-body font-extrabold text-ink-900">{rupees(b.bill.total)}</p>
+            <p className="text-caption text-ink-400">{payText(b)}</p>
+          </>
+        )}
       </div>
       <ChevronRight className="size-4 shrink-0 text-ink-300 transition-transform group-hover:translate-x-0.5" aria-hidden />
     </Link>

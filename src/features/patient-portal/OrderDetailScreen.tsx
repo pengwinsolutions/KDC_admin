@@ -34,6 +34,13 @@ const STAGES = ['Order confirmed', 'Prescription verified', 'Packed at pharmacy'
 const STEP: Record<string, number> = { pending_payment: 0, placed: 0, confirmed: 1, packed: 2, out_for_delivery: 3, delivery_failed: 3, delivered: 4 }
 const RELOAD_MS = 20_000
 
+/** "This order was cancelled. Reason: Ordered by mistake." Older reasons repeat who cancelled it ("Cancelled by the patient: …"); that part is dropped. */
+const cancelSentence = (raw: string | null | undefined) => {
+  const reason = (raw ?? '').trim().replace(/^cancel+ed by (?:the )?(?:patient|you|customer)\s*[:.\-–—]?\s*/i, '').trim()
+  if (!reason || /^no reason given\.?$/i.test(reason)) return 'This order was cancelled.'
+  return `This order was cancelled. Reason: ${reason}${/[.!?]$/.test(reason) ? '' : '.'}`
+}
+
 export function PatientOrderDetailScreen({ code }: { code: string }) {
   const fetchOne = useCallback(() => getPlacedOrder(code), [code])
   // A failed background reload (offline, a flaky connection) keeps the last good copy on screen.
@@ -307,8 +314,7 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
             <div className="flex flex-wrap items-start gap-3 rounded-card bg-white p-5 shadow-tile" role="status">
               <XCircle className="mt-0.5 size-5 shrink-0 text-ink-400" />
               <p className="min-w-0 flex-1 text-body-sm text-ink-700">
-                This order was cancelled
-                {o.cancellation?.reason ? `: ${o.cancellation.reason}` : '.'}
+                {cancelSentence(o.cancellation?.reason)}
                 {o.cancellation?.refundAmount != null && num(o.cancellation.refundAmount) > 0 ? ` ${rupees(o.cancellation.refundAmount)} is refunded to the original payment method.` : cod || o.paymentStatus !== 'paid' ? ' Nothing was charged.' : ''}
               </p>
               <OrderAgainButton lines={o.lines} label="Order again" />
@@ -593,7 +599,7 @@ function CancelOrder({ o, onDone }: { o: PlacedOrder; onDone: () => void }) {
         Cancel order
       </Button>
       <Dialog open={open} onOpenChange={(v) => (v ? setOpen(true) : close())}>
-        <DialogContent title="Cancel this order?" description={refund > 0 ? `${rupees(refund)} will be refunded to your original payment method` : 'Nothing has been charged'}>
+        <DialogContent title="Cancel this order?" description={refused ? undefined : 'A cancelled order can’t be reopened.'}>
           <DialogBody className="space-y-4 text-body-sm text-ink-600">
             {refused ? (
               <p className="rounded-tile bg-caution-50 p-3 text-caution-700" role="alert">

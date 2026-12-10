@@ -54,6 +54,18 @@ const colName = (i: number) => {
 /** Built-in number formats that are dates (ECMA-376 18.8.30). */
 const DATE_FORMAT_IDS = new Set([14, 15, 16, 17, 22, 27, 30, 36, 45, 46, 47, 50, 57])
 const isDateFormat = (code: string) => /[dmy]/i.test(code.replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''))
+/** A month-and-year format with no day ("mmm-yy", "mm/yyyy"): built-in 17, or a custom code with m and y but no d, h or s. */
+const isMonthFormat = (id: number, code?: string) => {
+  if (id === 17) return true
+  const c = code?.replace(/"[^"]*"|\[[^\]]*\]|\\./g, '') ?? ''
+  return /m/i.test(c) && /y/i.test(c) && !/[dhs]/i.test(c)
+}
+
+/** Excel's serial day as MM/YYYY: a cell that shows only month and year (an expiry like "May-28" is stored as 1 May). */
+function serialToMonth(serial: number): string | null {
+  const d = serialToDate(serial)
+  return d ? `${d.slice(5, 7)}/${d.slice(0, 4)}` : null
+}
 
 /** Excel's serial day (1900 system) as YYYY-MM-DD. */
 export function serialToDate(serial: number): string | null {
@@ -97,6 +109,7 @@ export function readXlsx(data: ArrayBuffer): Sheet[] {
   })()
 
   const pctStyles = new Set<number>()
+  const monthStyles = new Set<number>()
   const dateStyles = (() => {
     const xml = text('xl/styles.xml')
     const out = new Set<number>()
@@ -107,7 +120,10 @@ export function readXlsx(data: ArrayBuffer): Sheet[] {
     if (!xfs) return out
     Array.from(xfs.children).forEach((xf, i) => {
       const id = Number(xf.getAttribute('numFmtId') ?? 0)
-      if (DATE_FORMAT_IDS.has(id) || (custom.has(id) && isDateFormat(custom.get(id)!))) out.add(i)
+      if (DATE_FORMAT_IDS.has(id) || (custom.has(id) && isDateFormat(custom.get(id)!))) {
+        out.add(i)
+        if (isMonthFormat(id, custom.get(id))) monthStyles.add(i)
+      }
       // Percent formats (built-in 9 and 10, or a custom one with %): the cell holds 0.05 for "5%".
       else if (id === 9 || id === 10 || (custom.has(id) && /%/.test(custom.get(id)!.replace(/"[^"]*"|\\./g, '')))) pctStyles.add(i)
     })
@@ -122,7 +138,7 @@ export function readXlsx(data: ArrayBuffer): Sheet[] {
     const path = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`
     const xml = text(path)
     if (!xml) return []
-    return [{ name: s.getAttribute('name') ?? 'Sheet', rows: readSheet(parse(xml), shared, dateStyles, pctStyles) }]
+    return [{ name: s.getAttribute('name') ?? 'Sheet', rows: readSheet(parse(xml), shared, dateStyles, pctStyles, monthStyles) }]
   })
 }
 
@@ -131,7 +147,7 @@ const MAX_SHEET_ROWS = 100_000
 const MAX_SHEET_COLS = 1_000
 const TOO_BIG = 'The sheet is too big to read. Keep only the table (up to 1,000 columns and 100,000 rows) and try again.'
 
-function readSheet(doc: Document, shared: string[], dateStyles: Set<number>, pctStyles: Set<number> = new Set()): Cell[][] {
+function readSheet(doc: Document, shared: string[], dateStyles: Set<number>, pctStyles: Set<number> = new Set(), monthStyles: Set<number> = new Set()): Cell[][] {
   const rows: Cell[][] = []
   for (const r of all(doc, 'row')) {
     const at = Number(r.getAttribute('r')) - 1
@@ -155,7 +171,8 @@ function readSheet(doc: Document, shared: string[], dateStyles: Set<number>, pct
         const n = Number(v)
         const style = Number(c.getAttribute('s') ?? -1)
         // A %-formatted cell shows what the user typed (5%), so read it that way: 5, not 0.05.
-        value = Number.isFinite(n) ? (dateStyles.has(style) ? serialToDate(n) : pctStyles.has(style) ? Math.round(n * 1e8) / 1e6 : n) : v
+        // A month-only date reads as MM/YYYY, so the importers apply their month rule (expiry: month end; mfg: the 1st).
+        value = Number.isFinite(n) ? (monthStyles.has(style) ? serialToMonth(n) : dateStyles.has(style) ? serialToDate(n) : pctStyles.has(style) ? Math.round(n * 1e8) / 1e6 : n) : v
       }
       if (typeof value === 'string') value = value.trim() || null
       row[i] = value

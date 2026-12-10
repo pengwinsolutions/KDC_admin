@@ -31,7 +31,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   // Signed out: to the Admin console's sign-in (the proxy usually did that already). Other portals' accounts see WrongPortal below.
   useEffect(() => {
-    if (hydrated && !session) router.replace(loginUrl('admin', pathname))
+    if (hydrated && !session) router.replace(loginUrl('admin', pathname + window.location.search)) // keep the page's filters
   }, [hydrated, session, router, pathname])
 
   useEffect(() => {

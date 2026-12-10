@@ -17,14 +17,24 @@ import { toast } from 'sonner'
 import { medicineFields, toDetails, toInitial } from '../medicine-requests/form'
 import { partnerHref } from './PartnerSheet'
 
+const PAGE_SIZE = 50
+
 const SCHEDULE: Record<string, string> = { otc: 'OTC', H: 'Sch. H', H1: 'Sch. H1', X: 'Sch. X', G: 'Sch. G' }
 
 /** Pharmacy approvals → New medicines: pharmacies' requests to add a medicine to the KDC+ catalogue. */
 export function MedicineRequestsQueue({ signal, done }: { signal: number; done: () => void }) {
-  const [status, setStatus] = useState<MedicineRequestStatus>('pending')
-  const fetcher = useCallback(() => listMedicineRequests({ status, limit: 100 }), [status])
-  const res = useResource(fetcher, `${status}:${signal}`, { keepOnError: true })
+  const [status, setStatusState] = useState<MedicineRequestStatus>('pending')
+  const [page, setPage] = useState(1)
+  const setStatus = (v: MedicineRequestStatus) => {
+    setStatusState(v)
+    setPage(1)
+  }
+  const fetcher = useCallback(() => listMedicineRequests({ status, page, limit: PAGE_SIZE }), [status, page])
+  const res = useResource(fetcher, `${status}:${page}:${signal}`, { keepOnError: true })
   const rows = res.data?.rows ?? []
+  const pages = res.data ? Math.max(1, Math.ceil(res.data.total / PAGE_SIZE)) : 1
+  // A decision can empty the last page: step back to the one before.
+  const last = res.data && !rows.length && page > 1
   return (
     <section className="overflow-hidden rounded-card bg-white shadow-tile ring-1 ring-ink-100">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 bg-gradient-to-b from-ink-50/70 to-white px-5 py-4">
@@ -44,10 +54,28 @@ export function MedicineRequestsQueue({ signal, done }: { signal: number; done: 
           <ErrorState message={res.error} onRetry={res.reload} />
         ) : !res.data ? (
           <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">{[0, 1].map((i) => <Skeleton key={i} className="h-44 w-full rounded-card" />)}</div>
+        ) : last ? (
+          <div className="py-6 text-center">
+            <Button variant="secondary" onClick={() => setPage(pages)}>Back to page {count(pages)}</Button>
+          </div>
         ) : !rows.length ? (
           <EmptyState title={status === 'pending' ? 'No medicines waiting' : status === 'approved' ? 'Nothing added yet' : 'Nothing declined'} body="Pharmacies ask for medicines missing from the catalogue from their portal’s Medicine requests page." />
         ) : (
-          <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">{rows.map((r) => <RequestCard key={r.code} r={r} done={done} />)}</ul>
+          <>
+            <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">{rows.map((r) => <RequestCard key={r.code} r={r} done={done} />)}</ul>
+            {pages > 1 ? (
+              <nav aria-label="Pages" className="mt-4 flex items-center justify-between gap-3">
+                <p className="tnum text-caption text-ink-500">
+                  {count((page - 1) * PAGE_SIZE + 1)}–{count((page - 1) * PAGE_SIZE + rows.length)} of {count(res.data.total)}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => setPage((n) => Math.max(1, n - 1))} disabled={page <= 1 || res.loading}>Previous</Button>
+                  <span className="tnum text-caption text-ink-500">Page {count(page)} of {count(pages)}</span>
+                  <Button size="sm" variant="secondary" onClick={() => setPage((n) => Math.min(pages, n + 1))} disabled={page >= pages || res.loading}>Next</Button>
+                </div>
+              </nav>
+            ) : null}
+          </>
         )}
       </div>
     </section>

@@ -1,6 +1,6 @@
 'use client'
 import { useMemo, useState } from 'react'
-import { CircleAlert, CircleCheck, Download, FilePlus2, PackageCheck, RotateCcw, TriangleAlert } from 'lucide-react'
+import { CircleAlert, CircleCheck, Download, FilePlus2, PackageCheck, PencilLine, RotateCcw, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { EmptyState, PageHeader, Panel } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -13,8 +13,9 @@ import { checkCatalogue, importCatalogue, type CatalogueCheck, type CatalogueChe
 import { confirmAction } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import { CountTabs } from '../../kdc-store/ui'
+import { AddMissingMedicines, type MissingMedicine } from '../../pharmacy-portal/AddMissingMedicines'
 import { FileDrop } from '../../pharmacy-portal/stock-import/FileDrop'
-import { readCatalogueFile, SheetError, templateBlob, type ReadResult } from './sheet'
+import { readCatalogueFile, SheetError, templateBlob, type ReadResult, type TemplateRow } from './sheet'
 
 type Filter = 'all' | 'create' | 'update' | 'unchanged' | 'error' | 'warning'
 const ACTION_LABEL: Record<CatalogueCheckedRow['action'], string> = { create: 'New', update: 'Update', unchanged: 'No change', error: 'Problem' }
@@ -22,9 +23,10 @@ const ACTION_TONE: Record<CatalogueCheckedRow['action'], string> = { create: 'bg
 
 /**
  * Pharmacy → Import medicines: adds medicines to the shared KDC+ catalogue from a spreadsheet.
- * The whole file is checked first (nothing changes); it imports only when no row has a problem,
- * all in one go. New medicines appear in the doctors' prescribing search at once, and to patients
- * as soon as a pharmacy has them in stock.
+ * The whole file is checked first (nothing changes). Rows with a problem can be fixed on screen
+ * (the same dialog the bill review uses) or skipped: the other rows import in one go. New medicines
+ * appear at once in the doctors' prescribing search and in the patient app (out of stock until a
+ * pharmacy receives some).
  */
 export function CatalogueImportScreen() {
   const allowed = can('pharmacy.edit')
@@ -35,6 +37,7 @@ export function CatalogueImportScreen() {
   const [updateExisting, setUpdateExisting] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
   const [done, setDone] = useState<CatalogueImportResult | null>(null)
+  const [fixing, setFixing] = useState<MissingMedicine[] | null>(null)
 
   const runCheck = async (rows: CatalogueRow[], update: boolean) => {
     setBusy('checking')
@@ -68,11 +71,26 @@ export function CatalogueImportScreen() {
 
   const s = check?.summary
   const toChange = s ? s.create + s.update : 0
+  const badRows = useMemo(() => new Set((check?.rows ?? []).filter((r) => r.action === 'error').map((r) => r.row)), [check])
+  /** The file's rows that have a problem, as the fix dialog and the download take them. */
+  const problems = () => (read?.rows ?? []).filter((r) => badRows.has(r.row))
+  const str = (v: unknown) => (v === undefined || v === null ? '' : String(v).trim())
+  const numOrNull = (v: unknown) => (str(v) && Number.isFinite(Number(str(v).replace(/[^\d.]/g, ''))) ? Number(str(v).replace(/[^\d.]/g, '')) : null)
+  const openFix = () =>
+    setFixing(
+      problems().map((r) => {
+        const rx = str(r.rxRequired).toLowerCase()
+        const gst = numOrNull(r.gstRate)
+        return { name: str(r.name), pack: str(r.pack), mrp: numOrNull(r.mrp), gstRate: gst === null ? null : gst > 0 && gst < 1 ? Math.round(gst * 100) : gst, generic: str(r.generic) || undefined, brand: str(r.brand) || str(r.manufacturer) || undefined, category: str(r.category) || undefined, rx: ['yes', 'y', 'true', '1', 'rx'].includes(rx) ? true : ['no', 'n', 'false', '0', 'otc'].includes(rx) ? false : null, strength: str(r.strength) || undefined, hsnCode: str(r.hsnCode) || undefined }
+      }),
+    )
+  const downloadProblems = () => downloadBlob(`${file?.name.replace(/\.[^.]+$/, '') ?? 'medicines'} - rows to fix.xlsx`, templateBlob(problems().map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'row')) as TemplateRow)))
   const run = async () => {
     if (!read) return
     setBusy('importing')
     try {
-      const r = await importCatalogue(read.rows, updateExisting)
+      // Rows with a problem are left out; the rest import together.
+      const r = await importCatalogue(read.rows.filter((x) => !badRows.has(x.row)), updateExisting)
       setDone(r)
       reset()
       toast.success(`${count(r.created)} added, ${count(r.updated)} updated`)
@@ -87,7 +105,9 @@ export function CatalogueImportScreen() {
   const confirmRun = () =>
     confirmAction({
       title: `Import ${count(toChange)} medicine${toChange === 1 ? '' : 's'}?`,
-      description: [s?.create ? `${count(s.create)} new` : '', s?.update ? `${count(s.update)} updated` : '', s?.newCategories.length ? `new categories: ${s.newCategories.join(', ')}` : ''].filter(Boolean).join(' · ') + '. New medicines show in doctors’ search at once and to patients once a pharmacy stocks them.',
+      description:
+        [s?.create ? `${count(s.create)} new` : '', s?.update ? `${count(s.update)} updated` : '', s?.newCategories.length ? `new categories: ${s.newCategories.join(', ')}` : ''].filter(Boolean).join(' · ') +
+        `. They show at once in doctors’ search and in the patient app (out of stock until a pharmacy has stock).${s?.errors ? ` ${count(s.errors)} row${s.errors === 1 ? '' : 's'} with a problem ${s.errors === 1 ? 'is' : 'are'} skipped: fix ${s.errors === 1 ? 'it' : 'them'} afterwards.` : ''}`,
       confirmLabel: 'Import',
       onConfirm: run,
     })
@@ -110,7 +130,7 @@ export function CatalogueImportScreen() {
             <div className="text-h4 font-semibold text-ink-900">Catalogue updated</div>
             <p className="max-w-lg text-body-sm text-ink-500">
               {count(done.created)} medicines added, {count(done.updated)} updated, {count(done.unchanged)} left as they were.
-              {done.categoriesCreated.length ? ` New categories: ${done.categoriesCreated.join(', ')}.` : ''} Doctors can prescribe them now; patients see them when a partner pharmacy has stock (the pharmacies receive or import it in their portal).
+              {done.categoriesCreated.length ? ` New categories: ${done.categoriesCreated.join(', ')}.` : ''} Doctors can prescribe them and patients can find them in the app now. They show as out of stock until a partner pharmacy receives or imports stock in its portal.
             </p>
             <Button variant="secondary" onClick={() => setDone(null)}>
               <FilePlus2 />
@@ -133,7 +153,7 @@ export function CatalogueImportScreen() {
         <Panel
           flush
           title={file.name}
-          description={`${count(s!.total)} rows${read.sheetName ? ` from “${read.sheetName}”` : ''}. Columns used: ${read.mapped.join(', ')}${read.ignored.length ? `; ignored: ${read.ignored.join(', ')}` : ''}.`}
+          description={`${count(s!.total)} rows${read.sheetName ? ` from “${read.sheetName}”` : ''}. Columns used: ${read.mapped.join(', ')}${read.ignored.length ? `; ignored: ${read.ignored.join(', ')}` : ''}.${read.toFill.length ? ` Not in the file: ${read.toFill.join(', ')}.` : ''}`}
           actions={
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-body-sm text-ink-700">
@@ -144,16 +164,27 @@ export function CatalogueImportScreen() {
                 <RotateCcw />
                 Another file
               </Button>
-              <Button onClick={confirmRun} disabled={busy !== null || s!.errors > 0 || !toChange}>
+              <Button onClick={confirmRun} disabled={busy !== null || !toChange}>
                 {busy === 'importing' ? 'Importing…' : busy === 'checking' ? 'Checking…' : `Import ${count(toChange)}`}
               </Button>
             </div>
           }
         >
           {s!.errors ? (
-            <div className="mx-4 mt-3 flex gap-2 rounded-tile bg-critical-50 px-3 py-2 text-body-sm text-critical-800">
-              <CircleAlert className="mt-0.5 size-4 shrink-0" />
-              {count(s!.errors)} row{s!.errors === 1 ? ' has a problem' : 's have problems'}. Nothing is imported until they’re fixed: correct them in the file and upload it again.
+            <div className="mx-4 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-tile bg-critical-50 px-3 py-2 text-body-sm text-critical-800">
+              <CircleAlert className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1">
+                {count(s!.errors)} row{s!.errors === 1 ? ' has a problem' : 's have problems'}.{' '}
+                {toChange ? `Fix ${s!.errors === 1 ? 'it' : 'them'} here, or import the other ${count(toChange)} now and fix ${s!.errors === 1 ? 'it' : 'these'} later.` : `Fix ${s!.errors === 1 ? 'it' : 'them'} here (fill in what’s missing), or in the file and upload it again.`}
+              </span>
+              <Button size="sm" onClick={openFix} disabled={busy !== null}>
+                <PencilLine />
+                Fix {count(s!.errors)} here
+              </Button>
+              <Button size="sm" variant="secondary" onClick={downloadProblems} disabled={busy !== null}>
+                <Download />
+                Download these rows
+              </Button>
             </div>
           ) : !toChange ? (
             <div className="mx-4 mt-3 rounded-tile bg-ink-50 px-3 py-2 text-body-sm text-ink-600">Everything in this file is already in the catalogue.{s!.unchanged && !updateExisting ? ' Turn on “Update existing medicines” to apply the differences shown.' : ''}</div>
@@ -219,6 +250,14 @@ export function CatalogueImportScreen() {
           </div>
         </Panel>
       )}
+      <AddMissingMedicines
+        medicines={fixing ?? []}
+        mode="catalogue"
+        source="sheet"
+        open={fixing !== null}
+        onClose={() => setFixing(null)}
+        onAdded={() => (read ? runCheck(read.rows, updateExisting) : undefined)}
+      />
     </>
   )
 }

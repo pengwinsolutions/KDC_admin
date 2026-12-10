@@ -100,7 +100,7 @@ function SalesRegister({ month }: { month: string }) {
           emptyTitle="No invoices or credit notes this month"
           columns={[
             { key: 'number', header: 'Number', cell: (r) => <div><span className="tnum font-medium whitespace-nowrap text-ink-800">{r.number}</span>{r.against ? <div className="tnum text-caption text-ink-400">against {r.against}</div> : null}</div> },
-            { key: 'type', header: 'Type', hideBelow: 'sm', cell: (r) => <StatusBadge label={r.type === 'invoice' ? 'Invoice' : 'Credit note'} tone={r.type === 'invoice' ? 'info' : 'pending'} /> },
+            { key: 'type', header: 'Type', hideBelow: 'sm', cell: (r) => (r.status === 'cancelled' ? <StatusBadge label="Cancelled" tone="danger" /> : <StatusBadge label={r.type === 'invoice' ? 'Invoice' : 'Credit note'} tone={r.type === 'invoice' ? 'info' : 'pending'} />) },
             { key: 'date', header: 'Date', cell: (r) => <span className="tnum whitespace-nowrap">{day(r.date)}</span> },
             { key: 'order', header: 'Order', hideBelow: 'lg', cell: (r) => <span className="tnum text-ink-500">{r.orderCode}</span> },
             { key: 'taxable', header: 'Taxable', align: 'right', cell: (r) => paise(r.taxablePaise) },

@@ -11,7 +11,7 @@ import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useResource } from '@/hooks/useResource'
 import { ApiError, errorText } from '@/lib/api/errors'
-import { GSTIN, INDIAN_STATES } from '@/lib/india'
+import { GSTIN_INVALID, GSTIN_STRICT, INDIAN_STATES } from '@/lib/india'
 import { cn } from '@/lib/utils'
 import { createPharmacy, getPharmacy, updatePharmacy, type PartnerPharmacy, type PharmacyInput } from '@/services/pharmacy.service'
 import { CITIES } from '@/services/reference.service'
@@ -50,7 +50,7 @@ function validate(v: Values): Partial<Record<Key, string>> {
   // A pharmacy still onboarding enters these itself: KDC+ may correct them, but needn't fill them in.
   const optional = (k: Key) => isOnboardingStatus(v.status) && !v[k].trim()
   if (v.name.trim().length < 2) e.name = 'At least 2 characters.'
-  if (!optional('gstin') && !GSTIN.test(v.gstin.trim().toUpperCase())) e.gstin = '15 characters, starting with the 2-digit state code.'
+  if (!optional('gstin') && !GSTIN_STRICT.test(v.gstin.trim().toUpperCase())) e.gstin = GSTIN_INVALID
   if (!optional('licence') && v.licence.trim().length < 5) e.licence = 'The drug licence number is required.'
   // The server takes a mobile only (no landlines).
   if (!optional('phone') && !/^(?:91|0)?[6-9]\d{9}$/.test(v.phone.replace(/\D/g, ''))) e.phone = 'A 10-digit mobile number (landlines aren’t accepted).'
@@ -88,7 +88,7 @@ function serverErrors(e: unknown): Partial<Record<Key, string>> {
 /** Everything an invoice from this pharmacy needs to be a valid tax invoice. */
 const READINESS: { label: string; done: (v: Values) => boolean }[] = [
   { label: 'Legal name', done: (v) => v.legalName.trim().length >= 2 },
-  { label: 'GSTIN', done: (v) => GSTIN.test(v.gstin.trim().toUpperCase()) },
+  { label: 'GSTIN', done: (v) => GSTIN_STRICT.test(v.gstin.trim().toUpperCase()) },
   { label: 'Drug licence and validity', done: (v) => v.licence.trim().length >= 5 && Boolean(v.dlValidUntil) },
   { label: 'Registered pharmacist', done: (v) => Boolean(v.pharmacistName.trim() && v.pharmacistRegNo.trim()) },
   { label: 'Full address with PIN code', done: (v) => v.addressLine.trim().length >= 5 && /^[1-9]\d{5}$/.test(v.pincode.trim()) },

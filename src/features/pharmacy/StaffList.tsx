@@ -17,7 +17,7 @@ export function staffFields(withRole: boolean): FormField[] {
   return [
     { name: 'name', label: 'Full name', required: true, full: true },
     { name: 'email', label: 'Email', type: 'email', required: true, hint: 'We email them a link to set their password. It works once, for 72 hours.' },
-    { name: 'mobile', label: 'Mobile (optional)', placeholder: '98765 43210', validate: (v) => (!String(v).trim() || MOBILE.test(mobileDigits(String(v))) ? undefined : 'Enter a 10-digit mobile number.') },
+    { name: 'mobile', label: 'Mobile (optional)', placeholder: '98765 43210', validate: (v) => (!String(v).trim() || MOBILE.test(mobileDigits(String(v))) ? undefined : 'Enter a valid 10-digit mobile number starting with 6–9.') },
     ...(withRole ? [{ name: 'role', label: 'Role', type: 'select' as const, required: true, options: [{ value: 'owner', label: 'Owner (orders, stock, staff and earnings)' }, { value: 'employee', label: 'Staff (access you choose)' }] }] : []),
   ]
 }

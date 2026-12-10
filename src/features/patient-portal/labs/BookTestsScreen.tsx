@@ -442,10 +442,18 @@ export function BookTestsScreen() {
     return (
       <div className="space-y-5">
         <LabsTabs />
+        <PageHeader title="Book lab tests" back={{ href: '/my/lab-tests/search', label: 'Search tests' }} />
         <EmptyState icon={<FlaskConical />} title="Choose a test first" body="Search for the tests you need and add them to your booking." action={<Button asChild className="shadow-cta"><Link href="/my/lab-tests/search">Search tests</Link></Button>} />
       </div>
     )
-  if (tests.error) return <ErrorState message={tests.error} onRetry={tests.reload} />
+  if (tests.error)
+    return (
+      <div>
+        <LabsTabs />
+        <PageHeader title="Book lab tests" back={{ href: '/my/lab-tests/search', label: 'Search tests' }} />
+        <ErrorState message={tests.error} onRetry={tests.reload} />
+      </div>
+    )
 
   const summaryRows: SummaryRow[] = [
     { label: `Tests${people > 1 ? ` (${rupees(perPerson)} × ${people} people)` : ''}`, value: rupees(subtotal) },

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Ban, CheckCircle2, Copy, IdCard, KeyRound, Link2, LockKeyhole, LogOut, MailPlus, MoreHorizontal, RotateCcwKey, Sparkles, UserPlus, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -66,6 +66,28 @@ export function StaffManager({ pharmacyName, rows, loading, error, reload, actio
   const [inviting, setInviting] = useState<'invite' | 'login' | null>(null)
   const [editing, setEditing] = useState<PharmacyStaff | null>(null)
   const [issued, setIssued] = useState<IssuedCredentials | null>(null)
+  // The button that opened the invite (or create-login) dialog: focus goes back to it when that flow ends,
+  // since the dialog is unmounted rather than closed and would otherwise leave focus on <body>.
+  const opener = useRef<HTMLElement | null>(null)
+  const startInvite = (k: 'invite' | 'login') => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setInviting(k)
+  }
+  const refocus = () => requestAnimationFrame(() => (opener.current?.isConnected ? opener.current.focus() : undefined))
+  // The link or sign-in details shown right after an invite: closing them goes back to the opener too.
+  const afterInvite = useRef(false)
+  const refocusAfterClose = (e: Event) => {
+    if (!afterInvite.current) return
+    afterInvite.current = false
+    if (opener.current?.isConnected) {
+      e.preventDefault()
+      opener.current.focus()
+    }
+  }
+  const endInvite = () => {
+    setInviting(null)
+    refocus()
+  }
 
   /** The link came back: email can't go out, or it was asked for. Shown once. */
   const reveal = (name: string, email: string, outcome: InviteOutcome | null) => {
@@ -75,12 +97,15 @@ export function StaffManager({ pharmacyName, rows, loading, error, reload, actio
   const invited = (name: string, email: string, outcome: InviteOutcome | null) => {
     setInviting(null)
     reload()
-    reveal(name, email, outcome)
+    afterInvite.current = Boolean(outcome?.link)
+    if (outcome?.link) reveal(name, email, outcome)
+    else refocus()
   }
 
   const loginCreated = (credentials: IssuedCredentials) => {
     setInviting(null)
     reload()
+    afterInvite.current = true
     setIssued(credentials)
   }
 
@@ -214,12 +239,12 @@ export function StaffManager({ pharmacyName, rows, loading, error, reload, actio
       {canManage ? (
         <div className="mb-2 flex justify-end gap-2">
           {actions.createLogin ? (
-            <Button size="sm" variant="secondary" onClick={() => setInviting('login')}>
+            <Button size="sm" variant="secondary" onClick={() => startInvite('login')}>
               <LockKeyhole />
               Create login
             </Button>
           ) : null}
-          <Button size="sm" onClick={() => setInviting('invite')}>
+          <Button size="sm" onClick={() => startInvite('invite')}>
             <UserPlus />
             {inviteLabel}
           </Button>
@@ -237,7 +262,7 @@ export function StaffManager({ pharmacyName, rows, loading, error, reload, actio
           createLogin={inviting === 'login' ? actions.createLogin : undefined}
           onInvited={invited}
           onLoginCreated={loginCreated}
-          onCancel={() => setInviting(null)}
+          onCancel={endInvite}
         />
       ) : null}
       {editing ? (
@@ -254,17 +279,17 @@ export function StaffManager({ pharmacyName, rows, loading, error, reload, actio
         />
       ) : null}
       <Dialog open={shown !== null} onOpenChange={(o) => !o && setShown(null)}>
-        {shown ? <InviteLinkDialog {...shown} onDone={() => setShown(null)} /> : null}
+        {shown ? <InviteLinkDialog {...shown} onDone={() => setShown(null)} onCloseAutoFocus={refocusAfterClose} /> : null}
       </Dialog>
       <Dialog open={issued !== null} onOpenChange={(o) => !o && setIssued(null)}>
-        {issued ? <CredentialsDialog credentials={issued} onDone={() => setIssued(null)} /> : null}
+        {issued ? <CredentialsDialog credentials={issued} onDone={() => setIssued(null)} onCloseAutoFocus={refocusAfterClose} /> : null}
       </Dialog>
     </>
   )
 }
 
 /** The invitation link, shown once: it isn't stored anywhere it could be shown again. */
-function InviteLinkDialog({ name, email, outcome, onDone }: { name: string; email: string; outcome: InviteOutcome; onDone: () => void }) {
+function InviteLinkDialog({ name, email, outcome, onDone, onCloseAutoFocus }: { name: string; email: string; outcome: InviteOutcome; onDone: () => void; onCloseAutoFocus?: (e: Event) => void }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
     try {
@@ -276,7 +301,7 @@ function InviteLinkDialog({ name, email, outcome, onDone }: { name: string; emai
     }
   }
   return (
-    <DialogContent title={`Invitation link for ${name}`} description={outcome.emailQueued ? `We also emailed it to ${email}.` : `${outcome.reason ?? 'Email can’t go out right now'}, so share this link with ${name} yourself.`} className="max-w-lg">
+    <DialogContent title={`Invitation link for ${name}`} description={outcome.emailQueued ? `We also emailed it to ${email}.` : `${outcome.reason ?? 'Email can’t go out right now'}, so share this link with ${name} yourself.`} className="max-w-lg" onCloseAutoFocus={onCloseAutoFocus}>
       <DialogBody className="space-y-3">
         <div className="flex gap-2">
           <Input readOnly value={outcome.link ?? ''} aria-label="Invitation link" onFocus={(e) => e.currentTarget.select()} className="font-mono text-caption" />
@@ -308,7 +333,7 @@ function sentText(c: IssuedCredentials | null) {
  * The user ID, temporary password and sign-in address, shown once (only a hash of the password is
  * kept), with copy buttons and which channels they were sent on.
  */
-export function CredentialsDialog({ credentials: c, onDone }: { credentials: IssuedCredentials; onDone: () => void }) {
+export function CredentialsDialog({ credentials: c, onDone, onCloseAutoFocus }: { credentials: IssuedCredentials; onDone: () => void; onCloseAutoFocus?: (e: Event) => void }) {
   const [copied, setCopied] = useState<string | null>(null)
   const copy = async (what: string, text: string) => {
     try {
@@ -334,7 +359,7 @@ export function CredentialsDialog({ credentials: c, onDone }: { credentials: Iss
   )
   const skipped = (['email', 'sms'] as const).filter((x) => c.delivery[x].status !== 'sent')
   return (
-    <DialogContent title={`Sign-in details for ${c.name}`} description="Shown once: the password isn’t stored anywhere it could be shown again." className="max-w-lg">
+    <DialogContent title={`Sign-in details for ${c.name}`} description="Shown once: the password isn’t stored anywhere it could be shown again." className="max-w-lg" onCloseAutoFocus={onCloseAutoFocus}>
       <DialogBody className="space-y-3">
         {field('User ID', c.userId)}
         {field('Password', c.password, true)}
@@ -375,6 +400,8 @@ export function generatePassword(): string {
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+/** The server's limits (name 2–120, email 254, a 10-digit mobile with room for +91 and spaces). */
+const MAX_LEN = { name: 120, email: 254, mobile: 16 } as const
 
 /** Warns before the tab closes or reloads while `dirty`. */
 function useUnsavedGuard(dirty: boolean) {
@@ -430,7 +457,7 @@ function InviteDialog({ pharmacyName, withRole, withAccess, limitTo, suggestOwne
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     const next: Record<string, string | undefined> = {
-      name: v.name.trim().length < 2 ? 'Full name is required.' : undefined,
+      name: v.name.trim().length < 2 ? 'Full name is required.' : v.name.trim().length > MAX_LEN.name ? `Keep the name to ${MAX_LEN.name} characters.` : undefined,
       email: !EMAIL.test(v.email.trim()) ? (v.email.trim() ? 'Enter a valid email address.' : 'Email is required.') : undefined,
       mobile: fields.find((f) => f.name === 'mobile')?.validate?.(v.mobile, v),
       password: createLogin && v.password ? passwordProblems(v.password, { email: v.email.trim(), mobile: mobileDigits(v.mobile) })[0] : undefined,
@@ -470,7 +497,7 @@ function InviteDialog({ pharmacyName, withRole, withAccess, limitTo, suggestOwne
           {f.label}
           {f.required ? <span className="text-critical-600"> *</span> : null}
         </Label>
-        <Input id={`invite-${k}`} type={k === 'email' ? 'email' : 'text'} value={v[k]} onChange={(e) => set(k, e.target.value)} placeholder={f.placeholder} aria-invalid={Boolean(errors[k])} autoComplete="off" />
+        <Input id={`invite-${k}`} type={k === 'email' ? 'email' : 'text'} value={v[k]} onChange={(e) => set(k, e.target.value)} placeholder={f.placeholder} aria-invalid={Boolean(errors[k])} autoComplete="off" maxLength={MAX_LEN[k]} />
         {errors[k] ? <p className="mt-1 text-caption text-critical-700">{errors[k]}</p> : f.hint ? <p className="mt-1 text-caption text-ink-400">{f.hint}</p> : null}
       </div>
     )

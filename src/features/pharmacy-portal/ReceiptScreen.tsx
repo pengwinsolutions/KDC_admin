@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useResource } from '@/hooks/useResource'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { saveBlob } from '@/lib/api/http'
-import { GSTIN } from '@/lib/india'
+import { GSTIN_INVALID, GSTIN_STRICT } from '@/lib/india'
 import { count, date, dateTime, rupee } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { fileContent, lineAmounts, uploadSupplierInvoice, type CatalogueMatch, type MatchedMedicine, type Receipt, type ReceiptInput } from '@/services/portal/inventory'
@@ -23,6 +23,8 @@ import { confirmAction } from '@/store/overlay.store'
 import { GST_RATES } from '@/types'
 import { MedicinePicker } from './MedicinePicker'
 import { askForMedicine } from './MedicineRequestsScreen'
+import { AddMissingMedicines, type MissingMedicine } from './AddMissingMedicines'
+import { can } from '@/store/session.store'
 import { templateBlob as catalogueTemplate, type TemplateRow } from '../pharmacy/catalogue-import/sheet'
 import { FileDrop } from './stock-import/FileDrop'
 import { BillError, billTemplate, HEADER_LABEL, readBill, type Bill, type BillHeader } from './receipt-sheet'
@@ -79,7 +81,7 @@ const fromReceipt = (r: Receipt): DraftLine[] =>
 function validate(h: Header, lines: DraftLine[], po?: LinkedPo | null): Record<string, string> {
   const e: Record<string, string> = {}
   if (!h.supplierName.trim()) e.supplierName = 'Supplier name is required.'
-  if (h.supplierGstin.trim() && !GSTIN.test(h.supplierGstin.trim().toUpperCase())) e.supplierGstin = 'GSTIN is 15 characters, starting with the 2-digit state code.'
+  if (h.supplierGstin.trim() && !GSTIN_STRICT.test(h.supplierGstin.trim().toUpperCase())) e.supplierGstin = GSTIN_INVALID
   if (!h.supplierInvoiceNo.trim()) e.supplierInvoiceNo = 'Invoice number is required.'
   if (!h.supplierInvoiceDate) e.supplierInvoiceDate = 'Invoice date is required.'
   else if (h.supplierInvoiceDate > today()) e.supplierInvoiceDate = 'Invoice date can’t be in the future.'
@@ -377,7 +379,15 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
     else onChanged(saved)
   }
 
-  const onPost = () =>
+  const onPost = () => {
+    // Check the form first: a receipt that can't be posted isn't offered for confirmation.
+    const problems = validate(header, lines.filter((l) => !isBlank(l)), linked)
+    setErrors(problems)
+    if (Object.keys(problems).length) {
+      setGeneral(`Fix ${count(Object.keys(problems).length)} problem${Object.keys(problems).length > 1 ? 's' : ''} before posting.`)
+      return
+    }
+    setGeneral(null)
     confirmAction({
       title: 'Post this receipt?',
       description: `${count(lines.filter((l) => !isBlank(l)).length)} lines${anyHidden ? '' : `, ${rupee2(totals.total)}`}. The stock is added to your inventory and the receipt can’t be edited afterwards.`,
@@ -405,6 +415,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
         }
       },
     })
+  }
 
   const onCancel = () =>
     confirmAction({
@@ -463,6 +474,13 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
     } finally {
       setBusy(null)
     }
+  }
+
+  /** After medicines were added to the catalogue from the review: match the bill's lines again. */
+  async function rematchBill() {
+    if (!bill) return
+    const matches = await matchCatalogue(bill.lines.map((l) => ({ row: l.row, medicineCode: l.medicineCode, name: l.name, pack: l.pack })))
+    setBill((b) => (b ? { ...b, matches: new Map(matches.map((m) => [m.row, m])) } : b))
   }
 
   /** Adds the bill's matched lines (and its invoice details), then saves the draft so the server checks every line. */
@@ -687,7 +705,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
         </div>
       </Panel>
 
-      <BillReview data={bill} current={header} canAsk={kind === 'portal'} busy={busy === 'import'} onChange={setBill} onClose={() => setBill(null)} onImport={() => void importBill()} />
+      <BillReview data={bill} current={header} canAsk={kind === 'portal'} addMode={kind === 'portal' ? 'request' : can('pharmacy.edit') ? 'catalogue' : null} onRematch={rematchBill} busy={busy === 'import'} onChange={setBill} onClose={() => setBill(null)} onImport={() => void importBill()} />
     </>
   )
 }
@@ -740,9 +758,10 @@ function missingRows(data: ReviewedBill, medicineOf: (row: number) => MatchedMed
 }
 
 /** The bill as read: invoice details, each line's medicine (matched, or to choose), and what's wrong. */
-function BillReview({ data, current, canAsk, busy, onChange, onClose, onImport }: { data: ReviewedBill | null; current: Header; canAsk: boolean; busy: boolean; onChange: (b: ReviewedBill) => void; onClose: () => void; onImport: () => void }) {
+function BillReview({ data, current, canAsk, addMode, onRematch, busy, onChange, onClose, onImport }: { data: ReviewedBill | null; current: Header; canAsk: boolean; addMode: 'catalogue' | 'request' | null; onRematch: () => Promise<void>; busy: boolean; onChange: (b: ReviewedBill) => void; onClose: () => void; onImport: () => void }) {
   const [picking, setPicking] = useState<number | null>(null)
   const [filter, setFilter] = useState<'all' | 'choose' | 'problems'>('all')
+  const [adding, setAdding] = useState<MissingMedicine[] | null>(null)
   if (!data) return <Dialog open={false} onOpenChange={() => undefined}>{null}</Dialog>
   const medicineOf = (row: number) => data.picked.get(row) ?? data.matches.get(row)?.medicine ?? null
   const pick = (row: number, m: MatchedMedicine) => {
@@ -803,12 +822,17 @@ function BillReview({ data, current, canAsk, busy, onChange, onClose, onImport }
               <div className="min-w-0 flex-1 text-body-sm text-ink-700">
                 <p className="font-semibold text-ink-900">{count(unmatched)} medicine{unmatched === 1 ? ' isn’t' : 's aren’t'} in the KDC+ catalogue yet</p>
                 <p className="mt-0.5 text-caption text-ink-600">
-                  {canAsk
-                    ? 'Pick the right one with “Search the catalogue”, or ask KDC+ to add it. To send them all at once, download them as a catalogue sheet and share it with KDC+. Once they’re added, upload this bill again.'
-                    : 'Pick the right one with “Search the catalogue”, or download them as a catalogue sheet, fill in the generic name, salts, brand and category, and import it in Pharmacy → Import medicines. Then upload this bill again.'}
+                  {addMode === 'catalogue'
+                    ? 'Add them here: check the generic name, brand, category and prescription, and the lines are matched straight away. Or pick an existing one with “Search the catalogue”.'
+                    : canAsk
+                      ? 'Send them to KDC+ in one go (filled in from the bill), or pick an existing one with “Search the catalogue”. Once KDC+ approves them, upload this bill again; the lines already matched can be added now.'
+                      : 'Pick the right one with “Search the catalogue”, or download them as a catalogue sheet for someone with catalogue access to import.'}
                 </p>
               </div>
-              <Button variant="secondary" size="sm" onClick={() => downloadBlob('kdc-medicines-to-add.xlsx', catalogueTemplate(missingRows(data, medicineOf)))}><Download />Download as catalogue sheet</Button>
+              <span className="flex flex-wrap gap-2">
+                {addMode ? <Button size="sm" onClick={() => setAdding(missingRows(data, medicineOf).map((r) => ({ name: String(r.name ?? ''), pack: String(r.pack ?? ''), mrp: typeof r.mrp === 'number' ? r.mrp : null, gstRate: typeof r.gstRate === 'number' ? r.gstRate : null })))}><Plus />{addMode === 'catalogue' ? `Add ${count(unmatched)} missing medicine${unmatched === 1 ? '' : 's'}` : `Ask KDC+ to add ${unmatched === 1 ? 'it' : `all ${count(unmatched)}`}`}</Button> : null}
+                <Button variant="ghost" size="sm" onClick={() => downloadBlob('kdc-medicines-to-add.xlsx', catalogueTemplate(missingRows(data, medicineOf)))}><Download />Catalogue sheet</Button>
+              </span>
             </div>
           ) : null}
 
@@ -886,10 +910,11 @@ function BillReview({ data, current, canAsk, busy, onChange, onClose, onImport }
           </div>
           <p className="text-micro text-ink-400">* Not on the bill: taken from the KDC+ catalogue. Problems on a line can be fixed in the receipt after it’s added; the server checks every line when the draft is saved.</p>
         </DialogBody>
+        {addMode ? <AddMissingMedicines medicines={adding ?? []} mode={addMode} source="bill" open={Boolean(adding)} onClose={() => setAdding(null)} onAdded={addMode === 'catalogue' ? onRematch : () => undefined} /> : null}
         <DialogFooter>
           <span className="mr-auto text-caption text-ink-500">{unmatched ? `${count(unmatched)} line${unmatched === 1 ? '' : 's'} without a medicine will be left out: add ${unmatched === 1 ? 'it' : 'them'} by hand once KDC+ adds the medicine.` : 'Every line has its medicine.'}</span>
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button onClick={onImport} disabled={busy || !ready}><Upload />{busy ? 'Adding…' : `Add ${count(ready)} line${ready === 1 ? '' : 's'} to the receipt`}</Button>
+          <Button onClick={onImport} disabled={busy || !ready}><Upload />{busy ? 'Adding…' : ready ? `Add ${count(ready)} line${ready === 1 ? '' : 's'} to the receipt` : 'No line has its medicine yet'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -860,7 +860,7 @@ function LiveCall({ a, mode, media, name, devices, session, onLeave, onRejoin }:
           <Button size="lg" className="shadow-cta" disabled={!online} onClick={onRejoin}>{mode === 'video' ? 'Rejoin consultation' : 'Call again'}</Button>
           <Button size="lg" variant="destructive" onClick={() => setConfirmLeave(true)}>Leave call</Button>
         </div>
-        {mode === 'video' ? <p className="mt-4 text-caption text-white/45">If this keeps happening, switch to an audio consultation.</p> : null}
+        {mode === 'video' ? <p className="mt-4 text-caption text-white/45">If this keeps happening, turn your camera off or move somewhere with a stronger signal.</p> : null}
         {leaveDialog}
       </div>
     )
