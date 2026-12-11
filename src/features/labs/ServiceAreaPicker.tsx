@@ -1,12 +1,13 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { MapPin, Plus, Search, Sparkles, X } from 'lucide-react'
+import { Globe2, MapPin, Plus, Search, Sparkles, X } from 'lucide-react'
 import { StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { listServiceAreas, type ServiceArea } from '@/services/agents.service'
+import { ApiError } from '@/lib/api/errors'
+import { listServiceAreas, searchAddresses, type FoundAddress, type ServiceArea } from '@/services/agents.service'
 
 const PIN = /^[1-9]\d{5}$/
 
@@ -62,6 +63,35 @@ export function ServiceAreaPicker({
       alive = false
     }
   }, [city, term])
+
+  // Google Maps suggestions for a typed place name: any address, not only areas KDC+ has seen.
+  const [found, setFound] = useState<{ key: string; rows: FoundAddress[]; note: string | null } | null>(null)
+  const placesKey = city && term.length >= 3 && !/^\d+$/.test(term) ? `${city}|${term}` : null
+  useEffect(() => {
+    if (!placesKey) return
+    let alive = true
+    searchAddresses(term, city).then(
+      (rows) => alive && setFound({ key: placesKey, rows, note: null }),
+      (e: unknown) => {
+        if (!alive) return
+        const status = e instanceof ApiError ? e.status : 0
+        // 503: Google Maps isn't set up; the KDC+ list above still works, so say nothing.
+        setFound({ key: placesKey, rows: [], note: status === 503 ? null : status === 404 ? `No address found for “${term}”.` : e instanceof Error ? e.message : 'Address search failed.' })
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [placesKey, city, term])
+  const current = placesKey && found?.key === placesKey ? found : null
+  const placesBusy = Boolean(placesKey) && !current
+  const places = current?.rows ?? []
+  const placesNote = current?.note ?? null
+  const addPlace = (f: FoundAddress) => {
+    setKnown((k) => (k[f.pincode] ? k : { ...k, [f.pincode]: { pincode: f.pincode, areas: [f.area || f.city], bookings30d: 0, agentsCovering: 0 } }))
+    add(f.pincode)
+    setQ('')
+  }
 
   const chosen = useMemo(() => new Set(value), [value])
   const add = (pin: string) => !chosen.has(pin) && onChange([...value, pin])
@@ -189,6 +219,44 @@ export function ServiceAreaPicker({
               </ul>
             )}
           </div>
+
+          {placesKey && (placesBusy || places.length > 0 || placesNote) ? (
+            <div className="overflow-hidden rounded-tile ring-1 ring-inset ring-brand-100">
+              <p className="flex items-center gap-2 bg-brand-50/60 px-3 py-2 text-micro font-bold tracking-[0.08em] text-brand-700 uppercase">
+                <Globe2 className="size-3.5" aria-hidden />
+                Address suggestions · Google Maps
+              </p>
+              {placesBusy ? (
+                <p className="px-3 py-2.5 text-body-sm text-ink-500">Searching addresses…</p>
+              ) : placesNote ? (
+                <p className="px-3 py-2.5 text-body-sm text-ink-500">{placesNote}</p>
+              ) : (
+                <ul className="divide-y divide-ink-100" aria-label="Address suggestions">
+                  {places.map((f) => {
+                    const on = chosen.has(f.pincode)
+                    return (
+                      <li key={`${f.pincode}-${f.formatted}`} className={cn('flex items-center justify-between gap-3 px-3 py-2.5', on && 'bg-brand-50/50')}>
+                        <div className="flex min-w-0 items-start gap-2">
+                          <MapPin className="mt-0.5 size-4 shrink-0 text-brand-500" aria-hidden />
+                          <div className="min-w-0">
+                            <p className="truncate text-body-sm font-semibold text-ink-900">{f.area || f.city}</p>
+                            <p className="truncate text-caption text-ink-500">{f.formatted}</p>
+                          </div>
+                        </div>
+                        <Button type="button" size="sm" variant={on ? 'ghost' : 'secondary'} onClick={() => (on ? remove(f.pincode) : addPlace(f))} aria-pressed={on}>
+                          {on ? `Added ${f.pincode} ✓` : (
+                            <>
+                              <Plus /> Add {f.pincode}
+                            </>
+                          )}
+                        </Button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          ) : null}
         </>
       )}
     </div>

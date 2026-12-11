@@ -62,6 +62,8 @@ function validate(v: Values): Partial<Record<Key, string>> {
     if (!/^-?\d{1,2}(\.\d{1,6})?$/.test(lat) || Math.abs(Number(lat)) > 90) e.lat = lat ? '−90 to 90, up to 6 decimals.' : 'Enter the latitude too.'
     if (!/^-?\d{1,3}(\.\d{1,6})?$/.test(lng) || Math.abs(Number(lng)) > 180) e.lng = lng ? '−180 to 180, up to 6 decimals.' : 'Enter the longitude too.'
   }
+  // A live store needs its pin: orders go to the store nearest the patient, within its radius.
+  else if (v.status === 'active') e.lat = 'Pin the store on the map: patients near it are sent to it.'
   if (!optional('city') && !v.city) e.city = 'Choose the city.'
   if (!optional('locality') && v.locality.trim().length < 2) e.locality = 'Required.'
   if (v.pincode.trim() && !/^[1-9]\d{5}$/.test(v.pincode.trim())) e.pincode = '6 digits.'
@@ -238,8 +240,8 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
               {field('pincode', 'PIN code', { inputMode: 'numeric', maxLength: 6, className: 'tnum', placeholder: '500033' })}
               {select('state', 'State', INDIAN_STATES.map((s) => ({ value: s, label: s })), { placeholder: 'Choose the state', hint: 'Same state as the patient: CGST + SGST; otherwise IGST.' })}
               {field('coverageKm', 'Delivery radius (km)', { required: true, type: 'number', min: 1, max: 50, inputMode: 'numeric', className: 'tnum' })}
-              {field('lat', 'Latitude', { inputMode: 'decimal', maxLength: 11, className: 'tnum', placeholder: '17.432600', hint: 'Map pin for KDC+ agents’ pickups.' })}
-              {field('lng', 'Longitude', { inputMode: 'decimal', maxLength: 12, className: 'tnum', placeholder: '78.407100', hint: lat(v) && lng(v) ? undefined : 'Both, or leave both empty.' })}
+              {field('lat', 'Latitude', { required: v.status === 'active', inputMode: 'decimal', maxLength: 11, className: 'tnum', placeholder: '17.432600', hint: 'Store’s map pin: patients within the delivery radius are sent here.' })}
+              {field('lng', 'Longitude', { required: v.status === 'active', inputMode: 'decimal', maxLength: 12, className: 'tnum', placeholder: '78.407100', hint: lat(v) && lng(v) ? undefined : 'Both, or leave both empty.' })}
               {lat(v) && lng(v) && !errors.lat && !errors.lng ? <p className="self-end pb-2 text-caption"><a href={`https://www.google.com/maps?q=${v.lat.trim()},${v.lng.trim()}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand-700 hover:underline"><MapPin className="size-3.5" />Check on the map</a></p> : null}
             </div>
           </Panel>

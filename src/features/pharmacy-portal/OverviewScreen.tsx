@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { useCallback } from 'react'
-import { Banknote, CalendarClock, CalendarX2, CheckCircle2, ClipboardList, PackageCheck, PackageMinus, PackageOpen, ShoppingBag, Truck } from 'lucide-react'
+import { Banknote, CalendarClock, CalendarX2, CheckCircle2, ClipboardList, MapPin, PackageCheck, PackageMinus, PackageOpen, ShoppingBag, Truck } from 'lucide-react'
 import { Panel, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
 import { SimpleTable } from '@/components/data/simple-table'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,8 @@ import { useResource } from '@/hooks/useResource'
 import { count, dateTime, rupee } from '@/lib/format'
 import { useSessionStore } from '@/store/session.store'
 import { useStoreCaps, useStoreScope } from './store-scope'
+import { getServiceArea } from '@/services/portal/settings'
+import { Callout } from './settings/shared'
 // Wave 5: performance KPIs (Partner portal only).
 import { KpiBoard } from './kpis/KpiBoard'
 
@@ -64,6 +66,9 @@ export function PharmacyOverviewScreen({ store: given, actions, children }: { st
   const s = stats.data
   const by = (k: string) => count(s?.byStatus[k] ?? 0)
   const store = given ?? session?.pharmacy
+  // A store without a map pin can't be matched to the patients near it: ask for it (no settings.view: no prompt).
+  const fetchArea = useCallback(() => (kind === 'portal' ? getServiceArea().catch(() => null) : Promise.resolve(null)), [kind])
+  const area = useResource(fetchArea)
 
   return (
     <>
@@ -96,6 +101,17 @@ export function PharmacyOverviewScreen({ store: given, actions, children }: { st
           ) : null}
         </div>
       </section>
+      {area.data && !area.data.location ? (
+        <Callout
+          tone="warn"
+          icon={MapPin}
+          title="Pin your store on the map"
+          className="mb-5"
+          action={<Button asChild size="sm"><Link href="/pharmacy-portal/settings?tab=area">Set location</Link></Button>}
+        >
+          KDC+ sends each order to the store nearest the patient. Add your store’s location so patients within your delivery radius are sent to you.
+        </Callout>
+      ) : null}
       {!caps.dashboard && !caps.viewStock && !caps.viewOrders && !children ? (
         <Panel>
           <p className="py-6 text-center text-body-sm text-ink-500">Your account can’t see the store’s orders, stock or reports yet. Ask the store’s owner to give you access.</p>

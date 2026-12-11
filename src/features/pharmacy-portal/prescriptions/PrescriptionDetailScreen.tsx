@@ -4,22 +4,32 @@ import { useCallback, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
+  BadgeCheck,
+  CalendarClock,
   CheckCircle2,
   Copy,
   Download,
+  FlaskConical,
+  HeartPulse,
+  Inbox,
+  Info,
+  MapPin,
+  MessageSquareText,
+  PackageCheck,
   PhoneCall,
   PhoneOutgoing,
+  Pill,
   Printer,
+  ShieldCheck,
+  Stethoscope,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   ErrorState,
-  KV,
-  PageHeader,
   Panel,
   StatusBadge,
 } from "@/components/data/primitives";
-import { SimpleTable } from "@/components/data/simple-table";
 import { NoAccess } from "@/components/layout/no-access";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -36,7 +46,6 @@ import {
   rxContact,
   type RxCallOutcome,
   type RxDetail,
-  type RxItem,
 } from "@/services/portal/prescriptions";
 import { openForm } from "@/store/overlay.store";
 import { useCan } from "../wave5-ui";
@@ -135,6 +144,65 @@ export function PrescriptionDetailScreen({ code }: { code: string }) {
       },
     });
 
+  const expiredOpen = expired && share.status !== "dispensed" && !withdrawn;
+  const statusLabel = expiredOpen ? "Expired" : status.label;
+  const dot = withdrawn
+    ? "bg-critical-500"
+    : expiredOpen
+      ? "bg-ink-300"
+      : share.status === "dispensed"
+        ? "bg-vital-400"
+        : "bg-caution-300";
+  const initials = (name: string | null | undefined) =>
+    (name ?? "?")
+      .replace(/^Dr\.?\s+/i, "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]!.toUpperCase())
+      .join("");
+  const steps: Step[] = [
+    {
+      icon: Inbox,
+      label: "Received",
+      value: dateTime(share.sentAt),
+      sub: share.matchedBy ? `Why your store: ${share.matchedBy}` : undefined,
+      tone: "brand",
+    },
+    withdrawn
+      ? {
+          icon: XCircle,
+          label: "Withdrawn by the doctor",
+          value: dateTime(share.withdrawnAt ?? rx.cancelledAt),
+          sub: rx.cancelReason ?? undefined,
+          tone: "danger",
+        }
+      : share.status === "dispensed"
+        ? {
+            icon: CheckCircle2,
+            label: "Dispensed",
+            value: `${dateTime(share.dispensedAt)}${share.dispensedByName ? ` by ${share.dispensedByName}` : ""}`,
+            sub: share.dispenseNote ?? undefined,
+            tone: "success",
+          }
+        : {
+            icon: PackageCheck,
+            label: "Not dispensed yet",
+            value: expired ? "Can’t be dispensed: expired" : "Waiting for the patient",
+            tone: "muted",
+          },
+    ...(withdrawn
+      ? []
+      : [
+          {
+            icon: CalendarClock,
+            label: expired ? "Expired on" : "Valid until",
+            value: date(rx.validUntil),
+            tone: expiredOpen ? "danger" : "muted",
+          } as Step,
+        ]),
+  ];
+
   return (
     <>
       <Link
@@ -144,15 +212,47 @@ export function PrescriptionDetailScreen({ code }: { code: string }) {
         <ArrowLeft className="size-3.5" aria-hidden />
         All prescriptions
       </Link>
-      <PageHeader
-        title={
-          rx.patient.name ? `${rx.patient.name}’s prescription` : "Prescription"
-        }
-        description={`${rx.code} · ${MODE[rx.mode] ?? rx.mode} · issued ${dateTime(rx.issuedAt)}`}
-        actions={
-          <div className="flex flex-wrap gap-2">
+
+      {/* Header: who it's for, where it stands, and what to do with it. */}
+      <section className="hero-gradient relative mb-5 overflow-hidden rounded-[24px] px-6 py-6 text-white shadow-card sm:px-8">
+        <span className="pointer-events-none absolute -top-16 right-24 size-56 rounded-full bg-white/10 blur-2xl" aria-hidden />
+        <span className="pointer-events-none absolute -bottom-20 -left-10 size-48 rounded-full bg-violet-400/20 blur-2xl" aria-hidden />
+        <div className="relative flex flex-wrap items-center justify-between gap-6">
+          <div className="flex min-w-0 items-center gap-4">
+            <span className="grid size-14 shrink-0 place-items-center rounded-[18px] bg-white/15 font-display text-[28px] font-extrabold ring-1 ring-white/25 backdrop-blur" aria-hidden>
+              ℞
+            </span>
+            <div className="min-w-0">
+              <p className="tnum flex flex-wrap items-center gap-x-2 text-caption font-medium text-white/75">
+                <span>{rx.code}</span>
+                <span aria-hidden>·</span>
+                <span>{MODE[rx.mode] ?? rx.mode}</span>
+              </p>
+              <h1 className="mt-0.5 truncate font-display text-[28px] leading-9 font-extrabold tracking-tight">
+                {rx.patient.name ? `${rx.patient.name}’s prescription` : "Prescription"}
+              </h1>
+              <div className="mt-2.5 flex flex-wrap gap-2 text-caption font-semibold">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 ring-1 ring-white/25 backdrop-blur">
+                  <span className={`size-2 rounded-full ${dot}`} aria-hidden />
+                  {statusLabel}
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 ring-1 ring-white/20">
+                  <CalendarClock className="size-3.5" aria-hidden />
+                  Issued {dateTime(rx.issuedAt)}
+                </span>
+                {!withdrawn ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 ring-1 ring-white/20">
+                    <ShieldCheck className="size-3.5" aria-hidden />
+                    {expired ? "Expired" : "Valid until"} {date(rx.validUntil)}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 [&_button]:shadow-none">
             <Button
               variant="secondary"
+              className="bg-white/10 text-white ring-1 ring-white/25 hover:bg-white/20"
               onClick={() => void file("print")}
               disabled={busy !== null}
             >
@@ -161,6 +261,7 @@ export function PrescriptionDetailScreen({ code }: { code: string }) {
             </Button>
             <Button
               variant="secondary"
+              className="bg-white/10 text-white ring-1 ring-white/25 hover:bg-white/20"
               onClick={() => void file("pdf")}
               disabled={busy !== null}
             >
@@ -168,14 +269,14 @@ export function PrescriptionDetailScreen({ code }: { code: string }) {
               {busy === "pdf" ? "Downloading…" : "PDF"}
             </Button>
             {canDispense ? (
-              <Button onClick={dispense}>
+              <Button className="bg-white text-brand-700 hover:bg-white/90" onClick={dispense}>
                 <CheckCircle2 />
                 Mark dispensed
               </Button>
             ) : null}
           </div>
-        }
-      />
+        </div>
+      </section>
 
       {withdrawn ? (
         <Alert tone="danger" title="Withdrawn by the doctor: don’t dispense">
@@ -183,14 +284,14 @@ export function PrescriptionDetailScreen({ code }: { code: string }) {
             ? `Reason: ${rx.cancelReason}`
             : "The doctor cancelled this prescription."}
         </Alert>
-      ) : expired && share.status !== "dispensed" ? (
+      ) : expiredOpen ? (
         <Alert tone="warn" title="This prescription has expired">
           It was valid until {date(rx.validUntil)}. The patient needs a new one
           from their doctor.
         </Alert>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid min-w-0 content-start gap-4">
           <Panel
             title="Medicines"
@@ -202,143 +303,98 @@ export function PrescriptionDetailScreen({ code }: { code: string }) {
             flush
           >
             {rx.items.length ? (
-              <>
-                {/* Phones: one card per medicine; a five-column table doesn't fit. */}
-                <ul className="divide-y divide-ink-50 sm:hidden">
-                  {rx.items.map((it, i) => (
-                    <li key={i} className="px-4 py-3">
-                      <p className="font-semibold text-ink-900">
+              <ol className="grid gap-3 p-4">
+                {rx.items.map((it, i) => (
+                  <li
+                    key={i}
+                    className="flex gap-4 rounded-[16px] bg-linear-to-br from-brand-50/70 to-white p-4 ring-1 ring-brand-100/70"
+                  >
+                    <span className="relative grid size-11 shrink-0 place-items-center rounded-[14px] bg-white text-brand-600 shadow-tile ring-1 ring-brand-100">
+                      <Pill className="size-5" aria-hidden />
+                      <span className="tnum absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-brand-600 text-[10px] font-bold text-white ring-2 ring-white">
+                        {i + 1}
+                      </span>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-display text-[15px] font-bold text-ink-900">
                         {withStrength(it.name, it.strength)}
                       </p>
-                      <p className="text-caption text-ink-500">{it.generic}</p>
-                      <p className="mt-1 text-body-sm text-ink-700">
-                        {[it.dosage, it.frequency, it.duration]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
+                      {it.generic ? (
+                        <p className="text-caption text-ink-500">{it.generic}</p>
+                      ) : null}
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        {(
+                          [
+                            ["Dose", it.dosage],
+                            ["Frequency", it.frequency],
+                            ["Duration", it.duration],
+                          ] as const
+                        )
+                          .filter(([, v]) => v)
+                          .map(([k, v]) => (
+                            <span
+                              key={k}
+                              className="inline-flex items-baseline gap-1.5 rounded-full bg-white px-3 py-1 text-body-sm ring-1 ring-ink-100"
+                            >
+                              <span className="text-micro font-semibold tracking-wide text-ink-400 uppercase">{k}</span>
+                              <span className="font-semibold text-ink-800">{v}</span>
+                            </span>
+                          ))}
+                      </div>
                       {it.food || it.instructions ? (
-                        <p className="text-caption text-ink-500">
-                          {[it.food, it.instructions]
-                            .filter(Boolean)
-                            .join(". ")}
+                        <p className="mt-2 flex items-start gap-1.5 text-body-sm text-ink-600">
+                          <Info className="mt-0.5 size-3.5 shrink-0 text-brand-500" aria-hidden />
+                          {[it.food, it.instructions].filter(Boolean).join(". ")}
                         </p>
                       ) : null}
-                    </li>
-                  ))}
-                </ul>
-                <div className="hidden sm:block">
-                  <SimpleTable<RxItem & { i: number }>
-                    rows={rx.items.map((it, i) => ({ ...it, i }))}
-                    rowKey={(r) => String(r.i)}
-                    columns={[
-                      {
-                        key: "name",
-                        header: "Medicine",
-                        cell: (r) => (
-                          <div>
-                            <p className="font-semibold text-ink-900">
-                              {withStrength(r.name, r.strength)}
-                            </p>
-                            <p className="text-caption text-ink-500">
-                              {r.generic}
-                            </p>
-                          </div>
-                        ),
-                      },
-                      { key: "dose", header: "Dose", cell: (r) => r.dosage },
-                      {
-                        key: "freq",
-                        header: "Frequency",
-                        cell: (r) => r.frequency,
-                      },
-                      {
-                        key: "dur",
-                        header: "Duration",
-                        cell: (r) => r.duration,
-                      },
-                      {
-                        key: "how",
-                        header: "Instructions",
-                        cell: (r) =>
-                          [r.food, r.instructions].filter(Boolean).join(". ") ||
-                          "—",
-                      },
-                    ]}
-                  />
-                </div>
-              </>
+                    </div>
+                  </li>
+                ))}
+              </ol>
             ) : null}
           </Panel>
           <Panel title="Clinical notes">
-            <KV
-              items={[
-                ["Diagnosis", rx.diagnosis.join("; ") || "—"],
-                ["Vitals", vitalsLine(rx.vitals) || "—"],
-                ["Advice", rx.advice.length ? rx.advice.join("; ") : "—"],
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(
                 [
-                  "Tests advised",
-                  rx.investigations.length ? rx.investigations.join("; ") : "—",
-                ],
-              ]}
-            />
+                  [Stethoscope, "Diagnosis", rx.diagnosis.join("; "), "text-brand-600 bg-brand-50"],
+                  [HeartPulse, "Vitals", vitalsLine(rx.vitals), "text-critical-600 bg-critical-50"],
+                  [MessageSquareText, "Advice", rx.advice.join("; "), "text-vital-600 bg-vital-50"],
+                  [FlaskConical, "Tests advised", rx.investigations.join("; "), "text-violet-600 bg-violet-50"],
+                ] as const
+              ).map(([Icon, label, value, tint]) => (
+                <div key={label} className="flex gap-3 rounded-[16px] bg-ink-50/60 p-3.5 ring-1 ring-ink-50">
+                  <span className={`grid size-9 shrink-0 place-items-center rounded-[12px] ${tint}`}>
+                    <Icon className="size-4.5" aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-micro font-semibold tracking-wide text-ink-400 uppercase">{label}</p>
+                    <p className={value ? "text-body-sm font-medium text-ink-800" : "text-body-sm text-ink-400"}>
+                      {value || "None recorded"}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
           </Panel>
         </div>
         <div className="grid content-start gap-4">
           <Panel
             title="Status"
-            actions={
-              <StatusBadge
-                label={
-                  expired && share.status !== "dispensed" && !withdrawn
-                    ? "Expired"
-                    : status.label
-                }
-                tone={
-                  expired && share.status !== "dispensed" && !withdrawn
-                    ? "neutral"
-                    : status.tone
-                }
-              />
-            }
+            actions={<StatusBadge label={statusLabel} tone={expiredOpen ? "neutral" : status.tone} />}
           >
-            <KV
-              className="sm:grid-cols-1"
-              items={[
-                ["Received", dateTime(share.sentAt)],
-                ["Why your store", share.matchedBy],
-                ...(withdrawn
-                  ? ([
-                      [
-                        "Withdrawn",
-                        dateTime(share.withdrawnAt ?? rx.cancelledAt),
-                      ],
-                    ] as [string, string][])
-                  : ([["Valid until", date(rx.validUntil)]] as [
-                      string,
-                      string,
-                    ][])),
-                ...(share.status === "dispensed"
-                  ? ([
-                      [
-                        "Dispensed",
-                        `${dateTime(share.dispensedAt)}${share.dispensedByName ? ` by ${share.dispensedByName}` : ""}`,
-                      ],
-                      ...(share.dispenseNote
-                        ? [["Note", share.dispenseNote]]
-                        : []),
-                    ] as [string, string][])
-                  : []),
-              ]}
-            />
+            <Timeline steps={steps} />
           </Panel>
           <Panel title="Patient">
-            <KV
-              className="sm:grid-cols-1"
-              items={[
-                ["Name", rx.patient.name ?? "—"],
-                ["Age / gender", ageGender(rx.patient) || "—"],
-              ]}
-            />
+            <div className="flex items-center gap-3">
+              <span className="grid size-12 shrink-0 place-items-center rounded-full bg-linear-to-br from-brand-500 to-violet-500 font-display text-[15px] font-bold text-white shadow-tile">
+                {initials(rx.patient.name)}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate font-display text-[15px] font-bold text-ink-900">{rx.patient.name ?? "—"}</p>
+                <p className="text-caption text-ink-500">{ageGender(rx.patient) || "Age and gender not given"}</p>
+              </div>
+            </div>
             <CallPatient
               code={rx.code}
               call={share.call}
@@ -347,28 +403,72 @@ export function PrescriptionDetailScreen({ code }: { code: string }) {
             />
           </Panel>
           <Panel title="Prescriber">
-            <KV
-              className="sm:grid-cols-1"
-              items={[
-                [
-                  "Doctor",
-                  [rx.doctor.name, rx.doctor.qualification]
-                    .filter(Boolean)
-                    .join(", "),
-                ],
-                [
-                  "Registration",
-                  [rx.doctor.regNo, rx.doctor.council]
-                    .filter(Boolean)
-                    .join(" · ") || "—",
-                ],
-                ["Clinic", rx.doctor.clinic ?? "—"],
-              ]}
-            />
+            <div className="flex items-center gap-3">
+              <span className="grid size-12 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-600 ring-1 ring-brand-100">
+                <Stethoscope className="size-5" aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <p className="font-display text-[15px] font-bold text-ink-900">{rx.doctor.name}</p>
+                {rx.doctor.qualification ? <p className="text-caption text-ink-500">{rx.doctor.qualification}</p> : null}
+              </div>
+            </div>
+            {rx.doctor.regNo || rx.doctor.council ? (
+              <p className="mt-3 flex items-start gap-2 rounded-[12px] bg-vital-50 px-3 py-2 text-caption text-vital-700 ring-1 ring-vital-100">
+                <BadgeCheck className="mt-px size-4 shrink-0" aria-hidden />
+                <span>
+                  <span className="font-semibold">Reg. {rx.doctor.regNo ?? "—"}</span>
+                  {rx.doctor.council ? ` · ${rx.doctor.council}` : ""}
+                </span>
+              </p>
+            ) : null}
+            {rx.doctor.clinic ? (
+              <p className="mt-2.5 flex items-start gap-2 text-caption text-ink-600">
+                <MapPin className="mt-px size-4 shrink-0 text-ink-400" aria-hidden />
+                {rx.doctor.clinic}
+              </p>
+            ) : null}
           </Panel>
         </div>
       </div>
     </>
+  );
+}
+
+type Step = {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  value: string;
+  sub?: string;
+  tone: "brand" | "success" | "danger" | "muted";
+};
+
+const STEP_TONE: Record<Step["tone"], string> = {
+  brand: "bg-brand-50 text-brand-600 ring-brand-100",
+  success: "bg-vital-50 text-vital-600 ring-vital-100",
+  danger: "bg-critical-50 text-critical-600 ring-critical-100",
+  muted: "bg-ink-50 text-ink-400 ring-ink-100",
+};
+
+/** The prescription's life at this store, top to bottom. */
+function Timeline({ steps }: { steps: Step[] }) {
+  return (
+    <ol className="relative">
+      {steps.map((s, i) => (
+        <li key={s.label} className="relative flex gap-3 pb-4 last:pb-0">
+          {i < steps.length - 1 ? (
+            <span className="absolute top-9 bottom-0 left-[17px] w-px bg-ink-100" aria-hidden />
+          ) : null}
+          <span className={`relative grid size-9 shrink-0 place-items-center rounded-full ring-1 ${STEP_TONE[s.tone]}`}>
+            <s.icon className="size-4" aria-hidden />
+          </span>
+          <div className="min-w-0 pt-0.5">
+            <p className="text-body-sm font-semibold text-ink-900">{s.label}</p>
+            <p className="tnum text-caption text-ink-600">{s.value}</p>
+            {s.sub ? <p className="mt-0.5 text-caption text-ink-400">{s.sub}</p> : null}
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }
 

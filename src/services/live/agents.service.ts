@@ -2,7 +2,7 @@ import { api, saveBlob } from '@/lib/api/http'
 import { listQuery, mapPage, pagedList, type ListMapping } from '@/lib/api/list'
 import type { ListParams, Paged } from '@/types'
 import { servicesOf, type AgentDelivery, type DeliveryOutcome } from '../agents.types'
-import type { ServiceArea } from '../agents.types'
+import type { FoundAddress, ServiceArea } from '../agents.types'
 import type { AgentBulkResult, AgentContact, AgentInput, AgentJob, AgentJobOutcome, AgentNote, AgentStats, AgentTimelineEntry, AgentWeek, CashEntry, CashSummary, FieldAgentDetail, FieldAgentRow } from '../agents.types'
 
 /**
@@ -50,6 +50,9 @@ export const bulkAgents = (codes: string[], action: 'activate' | 'deactivate' | 
 
 /** GET /admin/agents/service-areas: PIN codes in a city (area names, last 30 days' collections, agents covering), searchable. */
 export const listServiceAreas = (city: string, q = ''): Promise<ServiceArea[]> => api.get<ServiceArea[]>('/admin/agents/service-areas', { city, ...(q.trim() ? { q: q.trim() } : {}) })
+
+/** GET /geo/search: Google Maps address suggestions for typed text near the city (up to 5, each with a PIN code). */
+export const searchAddresses = (q: string, city: string): Promise<FoundAddress[]> => api.get<FoundAddress[]>('/geo/search', { q: q.trim(), ...(city ? { city } : {}) })
 
 export const getFieldAgent = async (code: string): Promise<FieldAgentDetail> => toDetail(await api.get<Detail>(`/admin/agents/${enc(code)}`))
 
