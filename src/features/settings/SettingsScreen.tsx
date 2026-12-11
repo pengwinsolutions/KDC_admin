@@ -85,6 +85,17 @@ const CONSULT_FIELDS: FormField[] = [
   int('doctorFeeMin', 'Doctor fee: lowest (₹)', 0), { ...int('doctorFeeMax', 'Doctor fee: highest (₹)', 0), validate: (v, all) => (Number(v) >= Number(all.doctorFeeMin) ? undefined : 'Must be at least the lowest fee.') },
 ]
 const PHARMACY_LAB_FIELDS: FormField[] = [
+  {
+    name: 'pharmacyFulfilment',
+    label: 'Medicine orders',
+    type: 'select',
+    required: true,
+    full: true,
+    options: [
+      { value: 'pickup', label: 'Store pickup: the patient collects from the nearest pharmacy (no delivery fee)' },
+      { value: 'delivery', label: 'Home delivery to the patient’s address' },
+    ],
+  },
   int('pharmacyDeliveryFee', 'Medicine delivery fee (₹)', 0, 500), int('pharmacyFreeDeliveryAbove', 'Free delivery above (₹)', 0, 100000),
   int('pharmacyAcceptMinutes', 'Pharmacy must accept within (minutes)', 1, 1440), int('pharmacyPackLeadMinutes', 'Packed before the delivery window (minutes)', 0, 720),
   int('pharmacyCommission', 'Pharmacy commission (%)', 0, 100), int('diagnosticsCommission', 'Lab test commission (%)', 0, 100),

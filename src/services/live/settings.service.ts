@@ -80,6 +80,7 @@ export const EXTRA_PATHS: Record<keyof ExtraSettings, ServerPath> = {
   pharmacyAcceptMinutes: ['healthcare', 'pharmacySla.acceptMinutes'],
   pharmacyPackLeadMinutes: ['healthcare', 'pharmacySla.packLeadMinutes'],
   pharmacyAutoRoute: ['healthcare', 'pharmacyAutoRoute'],
+  pharmacyFulfilment: ['healthcare', 'pharmacyFulfilment'],
   pharmacyCommission: ['healthcare', 'commissionPercent.pharmacy'],
   homeCollectionFee: ['healthcare', 'homeCollectionFee'],
   labVisitDiscount: ['healthcare', 'labVisitDiscount'],

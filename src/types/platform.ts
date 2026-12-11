@@ -240,6 +240,8 @@ export interface ExtraSettings {
   pharmacyAcceptMinutes: number
   pharmacyPackLeadMinutes: number
   pharmacyAutoRoute: boolean
+  /** pickup: patients collect medicine orders at the store (no delivery fee); delivery: sent to their address. */
+  pharmacyFulfilment: 'pickup' | 'delivery'
   pharmacyCommission: number
   homeCollectionFee: number
   labVisitDiscount: number

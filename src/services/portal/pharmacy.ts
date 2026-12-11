@@ -25,6 +25,8 @@ export interface PortalOrder extends PharmacyOrder {
   paymentMethod: string | null
   paymentStatus: string | null
   deliverySlot: string | null
+  /** pickup: the patient collects it at the store (no rider); delivery: sent to the address. */
+  fulfilment: 'delivery' | 'pickup'
   riderMobile?: string
   deliveredAt: string | null
   /** Wave 2: SLA, timeline, rider, delivery attempts, declines, the prescription record (docs/pharmacy-wave2-api.md). */
@@ -41,6 +43,7 @@ type PortalRow = Omit<OrderRow, 'id' | 'patient' | 'lines'> & {
   paymentMethod?: string | null
   paymentStatus?: string | null
   deliverySlot?: string | null
+  fulfilment?: 'delivery' | 'pickup'
   deliveredAt?: string | null
 }
 
@@ -52,6 +55,7 @@ const toPortalOrder = (o: PortalRow): PortalOrder => ({
   paymentMethod: o.paymentMethod ?? null,
   paymentStatus: o.paymentStatus ?? null,
   deliverySlot: o.deliverySlot ?? null,
+  fulfilment: o.fulfilment ?? 'delivery',
   riderMobile: o.rider?.mobile,
   deliveredAt: o.deliveredAt ?? null,
   ops: toOps(o),

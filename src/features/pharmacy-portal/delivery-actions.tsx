@@ -208,6 +208,14 @@ export function wave2Actions(done: Done, opts: { onPharmacistBlock?: (message: s
         ? confirmAction({ title: `Go out again with ${o.id}?`, description: 'The patient gets a new delivery code.', confirmLabel: 'Out for delivery', onConfirm: async () => done(await act(() => view(reattemptOrder(o.id, {}, base)), 'Out for delivery again')) })
         : openDeliveryDialog({ kind: 'reattempt', order: o, done, base }),
     deliver: (o: PortalOrder) => openDeliveryDialog({ kind: 'deliver', order: o, done, base }),
+    /** A store-pickup order is packed: it waits at the counter and the patient gets the pickup code (no rider). */
+    readyForPickup: (o: PortalOrder) =>
+      confirmAction({
+        title: `${o.id} is ready for pickup?`,
+        description: `${o.patientName} is told to collect it from your store, with a pickup code to give you at the counter.`,
+        confirmLabel: 'Ready for pickup',
+        onConfirm: async () => done(await act(() => dispatchOrder(o.id, {}, base).then(portalOrderOf), 'Ready for pickup')),
+      }),
   }
 }
 

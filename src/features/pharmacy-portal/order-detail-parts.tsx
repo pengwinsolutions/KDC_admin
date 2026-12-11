@@ -286,7 +286,7 @@ export function PatientCard({ order }: { order: PortalOrder }) {
           ))}
           {order.patientMobile || order.patientPhone ? null : '—'}
         </Row>
-        <Row icon={MapPin} label="Deliver to">{order.address || '—'}</Row>
+        {order.fulfilment === 'pickup' ? <Row icon={MapPin} label="Collects at">Your store (patient lives at {order.address || '—'})</Row> : <Row icon={MapPin} label="Deliver to">{order.address || '—'}</Row>}
         <Row icon={Bike} label="Delivery slot">{order.deliverySlot ?? '—'}</Row>
         <Row icon={Phone} label="Rider">
           {order.rider ? (

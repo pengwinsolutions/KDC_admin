@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Ban, Bike, CheckCircle2, ChevronRight, Download, FileCheck2, FileText, Hand, History, ListChecks, PackageX, Pencil, Pill, RotateCcw, ScrollText, ShieldAlert, Undo2, UserRound, Warehouse, XCircle } from 'lucide-react'
+import { ArrowLeft, Ban, Bike, CheckCircle2, ChevronRight, Download, FileCheck2, FileText, Hand, History, ListChecks, PackageX, Pencil, Pill, RotateCcw, ScrollText, ShieldAlert, Store, Undo2, UserRound, Warehouse, XCircle } from 'lucide-react'
 import { ErrorState, KV, SectionTitle, StatusBadge, statusLabel } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -70,6 +70,7 @@ export function PharmacyOrderDetailScreen({ code }: { code: string }) {
   // In the portal, sending out and delivering have their own routes (rider, delivery code); advance only confirms and packs.
   const advanceTo = wave2 && (next === 'out_for_delivery' || next === 'delivered') ? null : next
   const s = order.status
+  const pickup = order.fulfilment === 'pickup'
   const canDispatch = wave2 && caps.deliveryEdit && s === 'packed' && (!caps.ownDeliveries || ops.riderStaffId === null)
   // A KDC+ delivery agent records a failed attempt in their app (they have the parcel); the delivery
   // itself the store may complete too, with the patient's code.
@@ -90,9 +91,10 @@ export function PharmacyOrderDetailScreen({ code }: { code: string }) {
           {advanceTo === 'packed' ? 'Mark packed' : `Move to ${statusLabel(advanceTo).toLowerCase()}`}
         </Button>
       ) : null}
-      {canDispatch ? <Button onClick={() => w2.dispatch(order, caps.ownDeliveries)}><Bike />{caps.ownDeliveries ? 'Take it out' : 'Send out for delivery'}</Button> : null}
-      {out && !fleet ? <Button variant="secondary" onClick={() => w2.failed(order)}><PackageX />Delivery failed</Button> : null}
-      {out && !ops.delivery.codeLocked ? <Button variant="success" onClick={() => w2.deliver(order)}><CheckCircle2 />Deliver with code</Button> : null}
+      {canDispatch && pickup ? <Button onClick={() => w2.readyForPickup(order)}><Store />Ready for pickup</Button> : null}
+      {canDispatch && !pickup ? <Button onClick={() => w2.dispatch(order, caps.ownDeliveries)}><Bike />{caps.ownDeliveries ? 'Take it out' : 'Send out for delivery'}</Button> : null}
+      {out && !fleet && !pickup ? <Button variant="secondary" onClick={() => w2.failed(order)}><PackageX />Delivery failed</Button> : null}
+      {out && !ops.delivery.codeLocked ? <Button variant="success" onClick={() => w2.deliver(order)}><CheckCircle2 />{pickup ? 'Hand over with code' : 'Deliver with code'}</Button> : null}
       {failed && caps.deliveryApprove ? <Button variant="destructive-soft" onClick={() => w2.returnToStore(order)}><Warehouse />Return to store</Button> : null}
       {failed && caps.deliveryEdit && ops.delivery.attempts < MAX_DELIVERY_ATTEMPTS ? <Button onClick={() => w2.reattempt(order, caps.ownDeliveries)}><RotateCcw />Send out again</Button> : null}
     </>
@@ -109,7 +111,7 @@ export function PharmacyOrderDetailScreen({ code }: { code: string }) {
       </nav>
       <OrderHero
         order={order}
-        status={wave2 ? <OrderStatusBadge status={s} /> : <StatusBadge status={s} />}
+        status={wave2 ? <OrderStatusBadge status={s} pickup={pickup} /> : <StatusBadge status={s} />}
         sla={portal ? <SlaChip order={order} full /> : null}
         actions={headerActions}
       />
