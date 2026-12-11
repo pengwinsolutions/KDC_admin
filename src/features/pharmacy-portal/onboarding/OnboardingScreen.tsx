@@ -588,8 +588,8 @@ function AddressStep({ values, set, errors, disabled }: { values: Values; set: (
           {pinned ? <Button variant="ghost" size="sm" asChild><a href={`https://www.openstreetmap.org/?mlat=${a}&mlon=${b}#map=17/${a}/${b}`} target="_blank" rel="noreferrer"><ExternalLink />Check on map</a></Button> : null}
         </div>
         <div className="grid grid-cols-1 gap-4 px-4 py-3 sm:grid-cols-3">
-          <TextField k="lat" {...props} inputMode="decimal" maxLength={11} placeholder="17.432600" className="tnum" transform={coord} onPaste={pastePair} />
-          <TextField k="lng" {...props} inputMode="decimal" maxLength={12} placeholder="78.407100" className="tnum" transform={coord} onPaste={pastePair} />
+          <TextField k="lat" {...props} required inputMode="decimal" maxLength={11} placeholder="17.432600" className="tnum" transform={coord} onPaste={pastePair} />
+          <TextField k="lng" {...props} required inputMode="decimal" maxLength={12} placeholder="78.407100" className="tnum" transform={coord} onPaste={pastePair} />
           <TextField k="coverageKm" {...props} required type="number" min={1} max={50} inputMode="numeric" className="tnum" placeholder="5" hint="How far you deliver, 1–50 km." />
           <p className="text-caption text-ink-400 sm:col-span-3">{canLocate ? 'Use your location while you’re at the store, or paste' : 'Paste'} the coordinates (“17.4326, 78.4071”): in Google Maps, long-press your store’s spot and copy the numbers.</p>
         </div>

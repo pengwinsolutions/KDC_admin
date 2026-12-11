@@ -85,6 +85,7 @@ export function DocumentChip({ doc }: { doc: PharmacyDocument }) {
 export async function openFile(load: () => Promise<{ blob: Blob; name: string | null }>) {
   // Opened first, so the browser doesn't block it as a pop-up.
   const w = window.open('', '_blank')
+  if (w) w.opener = null // the new tab can't reach back into this one
   try {
     const { blob } = await load()
     const url = URL.createObjectURL(blob)

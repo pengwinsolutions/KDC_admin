@@ -359,6 +359,7 @@ function TimelineList({ memberId, filter, onFilter }: { memberId: number; filter
 async function openDocument(d: DocumentRow) {
   // Opened first so the browser doesn't block it as a pop-up; filled once the file arrives.
   const w = window.open('', '_blank')
+  if (w) w.opener = null // the new tab can't reach back into this one
   try {
     const { blob } = await documentFile(d.file.id)
     const url = URL.createObjectURL(blob)

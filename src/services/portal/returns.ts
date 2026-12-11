@@ -135,6 +135,7 @@ export async function downloadCreditNote(returnCode: string, number?: string) {
 /** Opens the credit note PDF in a new tab (opened inside the click so it isn't blocked). */
 export async function openCreditNote(returnCode: string) {
   const tab = window.open('', '_blank')
+  if (tab) tab.opener = null // the new tab can't reach back into this one
   if (tab) tab.document.body.textContent = 'Preparing the credit note…'
   try {
     const { blob } = await api.file(`${BASE}/returns/${enc(returnCode)}/credit-note.pdf`)

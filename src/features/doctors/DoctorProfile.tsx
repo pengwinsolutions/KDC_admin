@@ -556,6 +556,7 @@ function Reviews({ id }: { id: string }) {
 /** Opens an uploaded document in a new tab (the content route needs the session, so it's fetched first). */
 async function openDocument(fileId: string, label: string) {
   const tab = window.open('', '_blank')
+  if (tab) tab.opener = null // the new tab can't reach back into this one
   try {
     const f = await documentFile(Number(fileId))
     const url = URL.createObjectURL(f.blob)

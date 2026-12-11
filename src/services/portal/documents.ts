@@ -35,6 +35,7 @@ export async function downloadDocument(base: DocumentsBase, code: string, doc: O
  */
 export async function printPdf(path: string, title: string) {
   const tab = window.open('', '_blank')
+  if (tab) tab.opener = null // the new tab can't reach back into this one
   if (tab) {
     tab.document.title = title
     tab.document.body.style.cssText = 'font: 14px system-ui, sans-serif; color: #475569; padding: 32px'
