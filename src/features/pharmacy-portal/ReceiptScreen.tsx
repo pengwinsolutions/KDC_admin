@@ -17,14 +17,14 @@ import { saveBlob } from '@/lib/api/http'
 import { GSTIN_INVALID, GSTIN_STRICT } from '@/lib/india'
 import { count, date, dateTime, rupee } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { autoAddMedicines, namedDetails, type AutoAddResult, type CatalogueRow } from '@/services/catalogue-import.service'
+import { autoAddMedicines, namedDetails, newCategoriesText, type AutoAddResult, type CatalogueRow } from '@/services/catalogue-import.service'
 import { fileContent, lineAmounts, uploadSupplierInvoice, type CatalogueMatch, type MatchedMedicine, type Receipt, type ReceiptInput } from '@/services/portal/inventory'
 import { downloadBlob } from '@/lib/xlsx'
 import { confirmAction } from '@/store/overlay.store'
 import { GST_RATES } from '@/types'
 import { MedicinePicker } from './MedicinePicker'
 import { askForMedicine } from './MedicineRequestsScreen'
-import { AddMissingMedicines, type MissingMedicine } from './AddMissingMedicines'
+import { AddMissingMedicines, withExtras, type MissingMedicine } from './AddMissingMedicines'
 import { can } from '@/store/session.store'
 import { templateBlob as catalogueTemplate, type TemplateRow } from '../pharmacy/catalogue-import/sheet'
 import { FileDrop } from './stock-import/FileDrop'
@@ -497,7 +497,8 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
   }
 
   /** Adds the bill's matched lines (and its invoice details), then saves the draft so the server checks every line. */
-  async function importBill() {
+  /** Adds the bill's lines; with `accept`, also saves and posts the receipt in one go (the stock goes on the shelf). */
+  async function importBill(accept = false) {
     if (!bill) return
     setBusy('import')
     try {
@@ -525,6 +526,20 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
         return
       }
       const saved = await save(next, false, h)
+      if (saved && accept) {
+        try {
+          const posted = await postReceipt(saved.code)
+          po.reload()
+          setDirty(false)
+          toast.success(`${posted.code} posted: ${count(added.length)} line${added.length === 1 ? '' : 's'} added to stock`)
+          if (!code) router.replace(href(`/receipts/${encodeURIComponent(posted.code)}`))
+          else onChanged(posted)
+        } catch (e) {
+          showServerErrors(e)
+          if (!code) router.replace(href(`/receipts/${encodeURIComponent(saved.code)}`))
+        }
+        return
+      }
       if (saved && !code) router.replace(href(`/receipts/${encodeURIComponent(saved.code)}`))
       else if (saved) onChanged(saved)
     } finally {
@@ -628,7 +643,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
         flush
         actions={
           <span className="flex flex-wrap gap-2">
-            <input ref={csvRef} type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" id="r-csv" onChange={(e) => void onBillFile(e.target.files?.[0])} />
+            <input ref={csvRef} type="file" accept=".xlsx,.xls,.csv,.tsv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" id="r-csv" onChange={(e) => void onBillFile(e.target.files?.[0])} />
             <Button variant="ghost" size="sm" onClick={() => downloadBlob('kdc-supplier-bill-template.xlsx', billTemplate())}><FileText />Bill template (XLSX)</Button>
             <Button variant="secondary" size="sm" onClick={() => csvRef.current?.click()} disabled={Boolean(busy)}><FileSpreadsheet />{busy === 'read' ? 'Reading the bill…' : 'Upload supplier bill'}</Button>
           </span>
@@ -718,7 +733,7 @@ function ReceiptEditor({ receipt, onChanged }: { receipt: Receipt | null; onChan
         </div>
       </Panel>
 
-      <BillReview data={bill} current={header} canAsk={kind === 'portal'} addMode={kind === 'portal' ? 'request' : can('pharmacy.edit') ? 'catalogue' : null} onRematch={rematchBill} busy={busy === 'import'} onChange={setBill} onClose={() => setBill(null)} onImport={() => void importBill()} />
+      <BillReview data={bill} current={header} canAsk={kind === 'portal'} addMode={kind === 'portal' ? 'request' : can('pharmacy.edit') ? 'catalogue' : null} onRematch={rematchBill} busy={busy === 'import'} onChange={setBill} onClose={() => setBill(null)} onImport={() => void importBill()} onAccept={() => void importBill(true)} />
     </>
   )
 }
@@ -765,7 +780,7 @@ function missingRows(data: ReviewedBill, medicineOf: (row: number) => MatchedMed
   const seen = new Set<string>()
   return data.lines.flatMap((l) => {
     const key = `${(l.name ?? '').toLowerCase()}|${(l.pack ?? '').toLowerCase()}`
-    if (medicineOf(l.row) || !l.name || seen.has(key)) return []
+    if (medicineOf(l.row) || !l.name || seen.has(key) || data.autoAdded?.skipped.some((s) => s.row === l.row)) return []
     seen.add(key)
     const strength = /(\d+(?:\.\d+)?)\s*(mg|mcg|g|ml|iu|%)\b/i.exec(l.name)
     const form = /\b(tab|tablet|cap|capsule|syrup|syp|susp|suspension|inj|injection|ointment|cream|gel|drops|inhaler|powder|sachet|solution|spray)s?\b/i.exec(`${l.name} ${l.pack ?? ''}`)?.[1].toLowerCase()
@@ -784,7 +799,7 @@ function missingRows(data: ReviewedBill, medicineOf: (row: number) => MatchedMed
 }
 
 /** The bill as read: invoice details, each line's medicine (matched, or to choose), and what's wrong. */
-function BillReview({ data, current, canAsk, addMode, onRematch, busy, onChange, onClose, onImport }: { data: ReviewedBill | null; current: Header; canAsk: boolean; addMode: 'catalogue' | 'request' | null; onRematch: () => Promise<void>; busy: boolean; onChange: (b: ReviewedBill) => void; onClose: () => void; onImport: () => void }) {
+function BillReview({ data, current, canAsk, addMode, onRematch, busy, onChange, onClose, onImport, onAccept }: { onAccept: () => void; data: ReviewedBill | null; current: Header; canAsk: boolean; addMode: 'catalogue' | 'request' | null; onRematch: () => Promise<void>; busy: boolean; onChange: (b: ReviewedBill) => void; onClose: () => void; onImport: () => void }) {
   const [picking, setPicking] = useState<number | null>(null)
   const [filter, setFilter] = useState<'all' | 'choose' | 'problems'>('all')
   const [adding, setAdding] = useState<MissingMedicine[] | null>(null)
@@ -798,13 +813,18 @@ function BillReview({ data, current, canAsk, addMode, onRematch, busy, onChange,
   }
   const ready = data.lines.filter((l) => medicineOf(l.row)).length
   const unmatched = data.lines.length - ready
+  // Lines the server already declined to add (e.g. no MRP): the note says why; nothing to ask KDC+ for.
+  const askable = data.lines.filter((l) => !medicineOf(l.row) && !data.autoAdded?.skipped.some((s) => s.row === l.row)).length
+  const head = data.useHeader ? { ...current, ...Object.fromEntries(Object.entries(data.header).filter(([, v]) => v)) } : current
+  // One-click accept: every line has its medicine and no problems, and the bill says who and which invoice.
+  const canAccept = !unmatched && data.lines.every((l) => !l.problems.length) && Boolean(head.supplierName && head.supplierInvoiceNo && head.supplierInvoiceDate)
   const problems = data.lines.filter((l) => l.problems.length).length
   const headerKeys = (Object.keys(data.header) as (keyof BillHeader)[]).filter((k) => data.header[k])
   const shown = data.lines.filter((l) => (filter === 'choose' ? !medicineOf(l.row) : filter === 'problems' ? l.problems.length > 0 : true))
   const packs = data.lines.reduce((t, l) => t + (medicineOf(l.row) ? Number(l.values.qty || 0) + Number(l.values.freeQty || 0) : 0), 0)
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent title="Review the supplier bill" description={`${data.name}${data.sheetName ? ` · sheet “${data.sheetName}”` : ''}. Check the medicines before they’re added; nothing goes into stock until you post the receipt.`} className="max-w-6xl">
+      <DialogContent title="Review the supplier bill" description={`${data.name}${data.sheetName ? ` · sheet “${data.sheetName}”` : ''}. ${canAccept ? "Everything on the bill is matched: Accept adds it to your stock in one step." : "Check the medicines before they’re added; nothing goes into stock until you post the receipt."}`} className="max-w-6xl">
         <DialogBody className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-4">
             {[
@@ -842,13 +862,13 @@ function BillReview({ data, current, canAsk, addMode, onRematch, busy, onChange,
 
           {data.notes.map((n) => <p key={n} className="flex items-start gap-2 text-caption text-ink-500"><AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-caution-600" />{n}</p>)}
 
-          {data.autoAdded?.added.length ? <AutoAddedNote result={data.autoAdded} portal={canAsk} doc="bill" /> : null}
+          {data.autoAdded?.added.length || data.autoAdded?.skipped.length ? <AutoAddedNote result={data.autoAdded} portal={canAsk} doc="bill" /> : null}
 
-          {unmatched ? (
+          {askable ? (
             <div className="flex flex-wrap items-start gap-3 rounded-tile bg-caution-50 px-4 py-3 ring-1 ring-caution-100">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-caution-600" aria-hidden />
               <div className="min-w-0 flex-1 text-body-sm text-ink-700">
-                <p className="font-semibold text-ink-900">{count(unmatched)} medicine{unmatched === 1 ? ' isn’t' : 's aren’t'} in the KDC+ catalogue yet</p>
+                <p className="font-semibold text-ink-900">{count(askable)} medicine{askable === 1 ? ' isn’t' : 's aren’t'} in the KDC+ catalogue yet</p>
                 <p className="mt-0.5 text-caption text-ink-600">
                   {addMode === 'catalogue'
                     ? 'Add them here: check the generic name, brand, category and prescription, and the lines are matched straight away. Or pick an existing one with “Search the catalogue”.'
@@ -858,7 +878,7 @@ function BillReview({ data, current, canAsk, addMode, onRematch, busy, onChange,
                 </p>
               </div>
               <span className="flex flex-wrap gap-2">
-                {addMode ? <Button size="sm" onClick={() => setAdding(missingRows(data, medicineOf).map((r) => ({ name: String(r.name ?? ''), pack: String(r.pack ?? ''), mrp: typeof r.mrp === 'number' ? r.mrp : null, gstRate: typeof r.gstRate === 'number' ? r.gstRate : null })))}><Plus />{addMode === 'catalogue' ? `Add ${count(unmatched)} missing medicine${unmatched === 1 ? '' : 's'}` : `Ask KDC+ to add ${unmatched === 1 ? 'it' : `all ${count(unmatched)}`}`}</Button> : null}
+                {addMode ? <Button size="sm" onClick={() => setAdding(missingRows(data, medicineOf).map((r) => withExtras({ name: String(r.name ?? ''), pack: String(r.pack ?? ''), mrp: typeof r.mrp === 'number' ? r.mrp : null, gstRate: typeof r.gstRate === 'number' ? r.gstRate : null }, data.extras.get(data.lines.find((l) => l.name === r.name && (l.pack ?? '') === (r.pack ?? ''))?.row ?? -1))))}><Plus />{addMode === 'catalogue' ? `Add ${count(unmatched)} missing medicine${unmatched === 1 ? '' : 's'}` : `Ask KDC+ to add ${unmatched === 1 ? 'it' : `all ${count(unmatched)}`}`}</Button> : null}
                 <Button variant="ghost" size="sm" onClick={() => downloadBlob('kdc-medicines-to-add.xlsx', catalogueTemplate(missingRows(data, medicineOf)))}><Download />Catalogue sheet</Button>
               </span>
             </div>
@@ -942,7 +962,14 @@ function BillReview({ data, current, canAsk, addMode, onRematch, busy, onChange,
         <DialogFooter>
           <span className="mr-auto text-caption text-ink-500">{unmatched ? `${count(unmatched)} line${unmatched === 1 ? '' : 's'} without a medicine will be left out: add ${unmatched === 1 ? 'it' : 'them'} by hand once KDC+ adds the medicine.` : 'Every line has its medicine.'}</span>
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button onClick={onImport} disabled={busy || !ready}><Upload />{busy ? 'Adding…' : ready ? `Add ${count(ready)} line${ready === 1 ? '' : 's'} to the receipt` : 'No line has its medicine yet'}</Button>
+          {canAccept ? (
+            <>
+              <Button variant="secondary" onClick={onImport} disabled={busy}>Edit before posting</Button>
+              <Button variant="success" onClick={onAccept} disabled={busy}><CheckCircle2 />{busy ? 'Adding to stock…' : `Accept: add ${count(ready)} line${ready === 1 ? '' : 's'} to stock`}</Button>
+            </>
+          ) : (
+            <Button onClick={onImport} disabled={busy || !ready}><Upload />{busy ? 'Adding…' : ready ? `Add ${count(ready)} line${ready === 1 ? '' : 's'} to the receipt` : 'No line has its medicine yet'}</Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -955,14 +982,19 @@ export function AutoAddedNote({ result, portal, doc }: { result: AutoAddResult; 
   const filled = result.added.filter((a) => a.warnings.length).length
   return (
     <div className="rounded-tile bg-vital-50 px-4 py-3 text-body-sm text-ink-700 ring-1 ring-vital-100" role="status">
-      <p className="font-semibold text-vital-800">
-        {count(n)} new medicine{n === 1 ? '' : 's'} added to the KDC+ catalogue from this {doc}
+      <p className={n ? 'font-semibold text-vital-800' : 'font-semibold text-caution-800'}>
+        {n ? `${count(n)} new medicine${n === 1 ? '' : 's'} added to the KDC+ catalogue from this ${doc}` : `New medicines in this ${doc} couldn’t be added`}
       </p>
-      <p className="mt-0.5 text-caption text-ink-600">
+      {n ? <p className="mt-0.5 text-caption text-ink-600">
         {n === 1 ? 'It’s' : 'They’re'} matched below and patients can find {n === 1 ? 'it' : 'them'} in the app.
         {filled ? ` What the ${doc} didn’t say was filled in on the safe side (category General, prescription required, GST 5%); ` : ' '}
         {portal ? 'KDC+ reviews them (Medicine requests → Added).' : 'Complete them any time in Pharmacy → Medicines.'}
-      </p>
+      </p> : null}
+      {result.newCategories?.length ? (
+        <p className="mt-1 text-caption text-vital-800">
+          New {result.newCategories.length === 1 ? 'category' : 'categories'} created from the {doc}: {newCategoriesText(result.newCategories)}.
+        </p>
+      ) : null}
       {result.skipped.length ? (
         <p className="mt-1 text-caption text-caution-800">
           Not added: {result.skipped.slice(0, 5).map((s) => `${s.name || `row ${s.row}`} (${s.reason})`).join('; ')}

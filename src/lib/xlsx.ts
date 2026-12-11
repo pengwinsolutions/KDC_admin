@@ -80,6 +80,7 @@ export function serialToDate(serial: number): string | null {
  */
 export function readXlsx(data: ArrayBuffer): Sheet[] {
   const bytes = new Uint8Array(data)
+  if (!bytes.length) throw new XlsxError('The file is empty. Choose the saved spreadsheet and upload it again.')
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
     if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new XlsxError('This is an old Excel 97–2003 (.xls) or a password-protected file. Open it in Excel, remove any password and save it as .xlsx (Excel Workbook).')
     throw new XlsxError('This isn’t an Excel .xlsx file.')

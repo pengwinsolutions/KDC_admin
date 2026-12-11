@@ -9,7 +9,7 @@ import { ApiError, errorText } from '@/lib/api/errors'
 import { count } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { downloadBlob } from '@/lib/xlsx'
-import { checkCatalogue, importCatalogue, type CatalogueCheck, type CatalogueCheckedRow, type CatalogueImportResult, type CatalogueRow } from '@/services/catalogue-import.service'
+import { checkCatalogue, importCatalogue, newCategoriesText, type CatalogueCheck, type CatalogueCheckedRow, type CatalogueImportResult, type CatalogueRow } from '@/services/catalogue-import.service'
 import { confirmAction } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import { CountTabs } from '../../kdc-store/ui'
@@ -130,7 +130,7 @@ export function CatalogueImportScreen() {
             <div className="text-h4 font-semibold text-ink-900">Catalogue updated</div>
             <p className="max-w-lg text-body-sm text-ink-500">
               {count(done.created)} medicines added, {count(done.updated)} updated, {count(done.unchanged)} left as they were.
-              {done.categoriesCreated.length ? ` New categories: ${done.categoriesCreated.join(', ')}.` : ''} Doctors can prescribe them and patients can find them in the app now. They show as out of stock until a partner pharmacy receives or imports stock in its portal.
+              {done.newCategories?.length ? ` New categories: ${newCategoriesText(done.newCategories)}.` : done.categoriesCreated.length ? ` New categories: ${done.categoriesCreated.join(', ')}.` : ''} Doctors can prescribe them and patients can find them in the app now. They show as out of stock until a partner pharmacy receives or imports stock in its portal.
             </p>
             <Button variant="secondary" onClick={() => setDone(null)}>
               <FilePlus2 />

@@ -48,7 +48,18 @@ export interface CatalogueImportResult {
   updated: number
   unchanged: number
   categoriesCreated: string[]
+  /** Categories created by this import, with their new ids (older servers don't send it). */
+  newCategories?: NewCategory[]
 }
+
+/** A medicine category KDC+ didn't have, created from a file: its new id. */
+export interface NewCategory {
+  id: number
+  name: string
+  slug: string
+}
+/** "Allergy (ID 21), Bone health (ID 22)" */
+export const newCategoriesText = (c: NewCategory[]) => c.map((x) => `${x.name} (ID ${x.id})`).join(', ')
 
 export const checkCatalogue = (rows: CatalogueRow[], updateExisting: boolean) => api.post<CatalogueCheck>('/admin/medicines/import/check', { rows, updateExisting })
 export const importCatalogue = (rows: CatalogueRow[], updateExisting: boolean) => api.post<CatalogueImportResult>('/admin/medicines/import', { rows, updateExisting })
@@ -58,6 +69,7 @@ export interface AutoAddResult {
   added: { row: number; code: string; name: string; pack: string; warnings: string[] }[]
   existing: { row: number; code: string; name: string; pack: string }[]
   skipped: { row: number; name: string; reason: string }[]
+  newCategories?: NewCategory[]
 }
 
 /**

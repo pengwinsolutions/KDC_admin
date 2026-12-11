@@ -33,7 +33,7 @@ export function FileDrop({ onFile, busy, hint }: { onFile: (file: File) => void;
       <input
         ref={input}
         type="file"
-        accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+        accept=".xlsx,.xls,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
         className="hidden"
         onChange={(e) => {
           take(e.target.files)

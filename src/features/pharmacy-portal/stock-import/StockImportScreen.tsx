@@ -15,7 +15,7 @@ import { confirmAction } from '@/store/overlay.store'
 import { CountTabs } from '../../kdc-store/ui'
 import { askForMedicine } from '../MedicineRequestsScreen'
 import { autoAddMedicines, namedDetails, type AutoAddResult, type CatalogueRow } from '@/services/catalogue-import.service'
-import { AddMissingMedicines, type MissingMedicine } from '../AddMissingMedicines'
+import { AddMissingMedicines, withExtras, type MissingMedicine } from '../AddMissingMedicines'
 import { AutoAddedNote } from '../ReceiptScreen'
 import { can } from '@/store/session.store'
 import { useStoreCaps, useStoreScope } from '../store-scope'
@@ -134,9 +134,9 @@ export function StockImportScreen() {
     return loaded.rows.flatMap((c) => {
       const src = loaded.read.rows.find((r) => r.row === c.row)
       const key = medKey({ name: src?.name ?? '', pack: src?.pack })
-      if (c.medicine || !src?.name || seen.has(key) || (addMode === 'request' && requested.has(key))) return []
+      if (c.medicine || !src?.name || seen.has(key) || loaded.autoAdded?.skipped.some((s) => s.row === c.row) || (addMode === 'request' && requested.has(key))) return []
       seen.add(key)
-      return [{ name: src.name, pack: src.pack ?? '', mrp: src.mrp ?? null, gstRate: src.gstRate ?? null }]
+      return [withExtras({ name: src.name, pack: src.pack ?? '', mrp: src.mrp ?? null, gstRate: src.gstRate ?? null }, loaded.read.extras.get(c.row))]
     })
   }
   const pickMedicine = (c: CheckedRow, code: string) => {
@@ -146,7 +146,10 @@ export function StockImportScreen() {
 
   const counts = useMemo(() => {
     const rows = loaded?.rows ?? []
+    // Rows the server already declined to add (e.g. no MRP): their own problem says why; nothing to ask KDC+ for.
+    const declined = new Set(loaded?.autoAdded?.skipped.map((s) => s.row) ?? [])
     return {
+      askable: rows.filter((r) => !r.medicine && !declined.has(r.row)).length,
       all: rows.length,
       ready: rows.filter((r) => r.line).length,
       warning: rows.filter((r) => r.status === 'warning').length,
@@ -189,15 +192,6 @@ export function StockImportScreen() {
     } finally {
       setBusy(null)
     }
-  }
-  const confirmRun = () => {
-    const skip = counts.all - counts.ready
-    confirmAction({
-      title: `Import ${count(counts.ready)} row${counts.ready === 1 ? '' : 's'}?`,
-      description: `${count(counts.packs)} packs worth ${rupee(counts.value)} at purchase rate will be added to your stock as opening stock.${skip ? ` ${count(skip)} row${skip === 1 ? ' has' : 's have'} problems and will be left out; fix them in the file and import it later.` : ''} Patients can order these medicines as soon as they’re in stock.`,
-      confirmLabel: 'Import',
-      onConfirm: () => run(),
-    })
   }
 
   const template = () => downloadBlob('KDC+ opening stock template.xlsx', templateBlob(today()))
@@ -289,18 +283,18 @@ export function StockImportScreen() {
                 <RotateCcw />
                 Choose another file
               </Button>
-              <Button onClick={confirmRun} disabled={!counts.ready || busy !== null}>
-                {busy === 'importing' ? `Importing… ${count(progress)}/${count(counts.ready)}` : `Import ${count(counts.ready)} ready row${counts.ready === 1 ? '' : 's'}`}
+              <Button variant="success" onClick={() => void run()} disabled={!counts.ready || busy !== null}>
+                {busy === 'importing' ? `Importing… ${count(progress)}/${count(counts.ready)}` : `Accept: import ${count(counts.ready)} row${counts.ready === 1 ? '' : 's'}`}
               </Button>
             </div>
           }
         >
-          {loaded.autoAdded?.added.length ? <div className="mx-4 mt-3"><AutoAddedNote result={loaded.autoAdded} portal={kind === 'portal'} doc="stock file" /></div> : null}
-          {counts.unmatched && addMode ? (
+          {loaded.autoAdded?.added.length || loaded.autoAdded?.skipped.length ? <div className="mx-4 mt-3"><AutoAddedNote result={loaded.autoAdded} portal={kind === 'portal'} doc="stock file" /></div> : null}
+          {counts.askable && addMode ? (
             <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-tile bg-caution-50 px-4 py-3 ring-1 ring-caution-100">
               <TriangleAlert className="size-4 shrink-0 text-caution-600" aria-hidden />
               <p className="min-w-0 flex-1 text-body-sm text-ink-700">
-                <span className="font-semibold text-ink-900">{count(counts.unmatched)} row{counts.unmatched === 1 ? '' : 's'} name{counts.unmatched === 1 ? 's' : ''} a medicine not in the KDC+ catalogue.</span>{' '}
+                <span className="font-semibold text-ink-900">{count(counts.askable)} row{counts.askable === 1 ? '' : 's'} name{counts.askable === 1 ? 's' : ''} a medicine not in the KDC+ catalogue.</span>{' '}
                 {addMode === 'catalogue' ? 'Add them here, and the rows are checked again.' : 'Send them to KDC+ in one go; once approved, upload the file again. The ready rows can be imported now.'}
               </p>
               {missing().length ? (

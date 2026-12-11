@@ -3,6 +3,7 @@
 // (/admin/pharmacy/medicine-requests). Live only.
 import { api } from '@/lib/api/http'
 import type { Paged } from '@/types'
+import type { NewCategory } from './catalogue-import.service'
 
 type Raw = Record<string, unknown>
 const obj = (v: unknown): Raw => (v && typeof v === 'object' ? (v as Raw) : {})
@@ -89,7 +90,12 @@ export async function medicineCategories(): Promise<{ slug: string; name: string
 /* ---------------------------------------------------------------- Partner portal */
 
 export const listMyMedicineRequests = async (p: RequestQuery) => page(await api.get<unknown>('/pharmacy-portal/medicine-requests', query(p)))
-export const requestMedicine = async (details: MedicineDetails & { note?: string }) => toRequest(await api.post<Raw>('/pharmacy-portal/medicine-requests', details))
+/** Sends the request; `newCategory`: the category KDC+ created for it from the pharmacy's own name (with its new id). */
+export const requestMedicine = async (details: MedicineDetails & { note?: string }) => {
+  const raw = await api.post<Raw>('/pharmacy-portal/medicine-requests', details)
+  const c = obj(raw).newCategory
+  return { ...toRequest(raw), newCategory: c && typeof c === 'object' ? (c as NewCategory) : null }
+}
 
 /* ---------------------------------------------------------------- KDC+ admin */
 

@@ -1,7 +1,7 @@
 // The opening-stock spreadsheet: its columns (with the header names other pharmacy
 // software exports use), the downloadable template, and reading an uploaded .xlsx or
 // .csv into rows for the server's check.
-import { parseCsv } from '@/lib/csv'
+import { isTextTable, parseCsv } from '@/lib/csv'
 import { cellNumber, gstPercent, readXlsx, writeXlsx, XlsxError, type Cell, type WriteSheet } from '@/lib/xlsx'
 import type { StockImportRow } from '@/services/portal/stock-imports'
 import { extraColumns, extrasOf, NEW_MEDICINE_COLUMNS, type CatalogueExtras } from '../../pharmacy/catalogue-import/sheet'
@@ -103,7 +103,7 @@ export const MAX_ROWS = 10_000
 export async function readStockFile(file: File): Promise<ReadResult> {
   const buf = await file.arrayBuffer()
   let sheets: { name: string | null; rows: Cell[][] }[]
-  if (/\.csv$/i.test(file.name) || file.type === 'text/csv') sheets = [{ name: null, rows: parseCsv(new TextDecoder().decode(buf)) }]
+  if (isTextTable(file, buf)) sheets = [{ name: null, rows: parseCsv(new TextDecoder().decode(buf)) }]
   else {
     try {
       sheets = readXlsx(buf)
@@ -117,7 +117,7 @@ export async function readStockFile(file: File): Promise<ReadResult> {
   if (!pick?.h) throw new SheetError('No header row found. The first row should name the columns, e.g. “Medicine name”, “Batch no.”, “Expiry date”, “Qty (packs)”, “Purchase rate (₹)”. Download the template to see them.')
   const { index, map, ignored } = pick.h
   const missing = COLUMNS.filter((c) => c.required && !map.has(c.key) && !(c.key === 'name' && map.has('medicineCode'))).map((c) => c.key)
-  if (missing.length) throw new SheetError(`These columns are missing: ${missing.map((k) => COLUMNS.find((c) => c.key === k)!.header).join(', ')}. Add them (or rename your columns to match the template) and upload again.`)
+  if (missing.length) throw new SheetError(`These columns are missing: ${missing.map((k) => COLUMNS.find((c) => c.key === k)!.header).join(', ').replace(/\.$/, '')}. Add them (or rename your columns to match the template) and upload again.`)
 
   const rows: StockImportRow[] = []
   const local = new Map<number, Record<string, string>>()
@@ -126,6 +126,9 @@ export async function readStockFile(file: File): Promise<ReadResult> {
   const data = pick.s.rows.slice(index + 1)
   data.forEach((cells, i) => {
     if (!cells || !cells.some((c) => c !== null && c !== '')) return
+    // Stock reports end with totals ("TOTAL", "Grand total"): a row with no batch and a total label isn't a medicine.
+    const label = String(cells.find((c) => c !== null && c !== '') ?? '').trim().toLowerCase()
+    if ((!map.has('batchNo') || !String(cells[map.get('batchNo')!] ?? '').trim()) && /^(grand\s*|sub\s*)?total\b|^net\s+(amount|value)\b/.test(label)) return
     const sheetRow = index + i + 2
     const errs: Record<string, string> = {}
     const get = (k: ColumnKey) => (map.has(k) ? (cells[map.get(k)!] ?? null) : null)

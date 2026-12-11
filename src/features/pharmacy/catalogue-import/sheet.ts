@@ -1,7 +1,7 @@
 // The medicine catalogue spreadsheet: its columns (with names other pharmacy software
 // exports use), the downloadable template, and reading an uploaded .xlsx or .csv into
 // rows for the server's check (POST /admin/medicines/import/check).
-import { parseCsv } from '@/lib/csv'
+import { isTextTable, parseCsv } from '@/lib/csv'
 import { readXlsx, writeXlsx, XlsxError, type Cell, type WriteSheet } from '@/lib/xlsx'
 import type { CatalogueRow } from '@/services/catalogue-import.service'
 
@@ -99,7 +99,7 @@ export interface ReadResult {
 export async function readCatalogueFile(file: File): Promise<ReadResult> {
   const buf = await file.arrayBuffer()
   let sheets: { name: string | null; rows: Cell[][] }[]
-  if (/\.csv$/i.test(file.name) || file.type === 'text/csv') sheets = [{ name: null, rows: parseCsv(new TextDecoder().decode(buf)) }]
+  if (isTextTable(file, buf)) sheets = [{ name: null, rows: parseCsv(new TextDecoder().decode(buf)) }]
   else {
     try {
       sheets = readXlsx(buf)
@@ -114,7 +114,7 @@ export async function readCatalogueFile(file: File): Promise<ReadResult> {
   // Only the medicine name and MRP have to be columns in the file. Any other required column that's missing
   // (a stock list or a supplier's product list has no generic name or category) is filled in on screen.
   const missing = COLUMNS.filter((c) => FILE_REQUIRED.has(c.key) && !map.has(c.key))
-  if (missing.length) throw new SheetError(`These columns are missing: ${missing.map((c) => c.header).join(', ')}. Add them (or rename your columns to match the template) and upload again.`)
+  if (missing.length) throw new SheetError(`These columns are missing: ${missing.map((c) => c.header).join(', ').replace(/\.$/, '')}. Add them (or rename your columns to match the template) and upload again.`)
   const toFill = COLUMNS.filter((c) => RECOMMENDED.has(c.key) && !map.has(c.key) && !(c.key === 'salts' && map.has('generic'))).map((c) => c.header)
   const rows: CatalogueRow[] = []
   pick.s.rows.slice(index + 1).forEach((cells, i) => {

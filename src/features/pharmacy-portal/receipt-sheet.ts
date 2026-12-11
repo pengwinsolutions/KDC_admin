@@ -2,7 +2,7 @@
 // above the table (supplier, GSTIN, invoice no. and date) and one line per batch. Column
 // names that distributor software uses (Product, Batch, Exp, Qty, Free, PTR, Disc%, GST%,
 // MRP) are recognised; medicines are matched to the catalogue on the server.
-import { parseCsv } from '@/lib/csv'
+import { isTextTable, parseCsv } from '@/lib/csv'
 import { GSTIN_STRICT as GSTIN } from '@/lib/india'
 import { cellNumber, gstPercent, readXlsx, writeXlsx, XlsxError, type Cell, type WriteSheet } from '@/lib/xlsx'
 import { extraColumns, extrasOf, NEW_MEDICINE_COLUMNS, type CatalogueExtras } from '../pharmacy/catalogue-import/sheet'
@@ -171,7 +171,7 @@ const cellText = (c: Cell) => (c === null || c === undefined ? '' : String(c).tr
 export async function readBill(file: File): Promise<Bill> {
   const buf = await file.arrayBuffer()
   let sheets: { name: string | null; rows: Cell[][] }[]
-  if (/\.csv$/i.test(file.name) || file.type === 'text/csv') sheets = [{ name: null, rows: parseCsv(new TextDecoder().decode(buf)) }]
+  if (isTextTable(file, buf)) sheets = [{ name: null, rows: parseCsv(new TextDecoder().decode(buf)) }]
   else {
     try {
       sheets = readXlsx(buf)
