@@ -275,6 +275,17 @@ export function PatientCard({ order }: { order: PortalOrder }) {
         </div>
       </div>
       <div className="divide-y divide-ink-50 border-t border-ink-50">
+        <Row icon={Phone} label="Patient mobile">
+          {[order.patientMobile, order.patientPhone].filter((n, i, all): n is string => Boolean(n) && all.indexOf(n) === i).map((n, i) => (
+            <span key={n}>
+              {i ? <span className="text-ink-400"> · delivery contact </span> : null}
+              <a href={`tel:+91${n}`} className="tnum font-semibold text-brand-700 hover:underline">
+                +91 {n}
+              </a>
+            </span>
+          ))}
+          {order.patientMobile || order.patientPhone ? null : '—'}
+        </Row>
         <Row icon={MapPin} label="Deliver to">{order.address || '—'}</Row>
         <Row icon={Bike} label="Delivery slot">{order.deliverySlot ?? '—'}</Row>
         <Row icon={Phone} label="Rider">

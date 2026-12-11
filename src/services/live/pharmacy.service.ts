@@ -20,6 +20,8 @@ export interface Address {
   area?: string
   city?: string | null
   pincode?: string
+  /** The contact mobile the patient gave with this address. */
+  phone?: string
 }
 
 /** An order line; the detail adds the tax snapshot and the batches reserved for it. */
@@ -57,7 +59,7 @@ export interface OrderRow {
   placedAt: string | null
   createdAt: string
   cancellation: { reason: string | null } | null
-  patient: { code?: string; name: string }
+  patient: { code?: string; name: string; mobile?: string | null }
   lines: OrderLineRow[]
   itemCount: number
   pharmacy: { code: string; name: string } | null
@@ -78,6 +80,8 @@ export const toOrder = (o: OrderRow): AdminPharmacyOrder => ({
   id: o.id,
   patientId: o.patient.code ?? '',
   patientName: o.patient.name,
+  patientMobile: o.patient.mobile || undefined,
+  patientPhone: o.address?.phone || undefined,
   pharmacyId: o.pharmacy?.code ?? '',
   pharmacyName: o.pharmacy?.name ?? 'Not assigned',
   lines: o.lines.map(toLine),

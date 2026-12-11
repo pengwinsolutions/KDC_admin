@@ -53,6 +53,10 @@ export interface PharmacyOrder {
   id: string
   patientId: string
   patientName: string
+  /** The mobile the patient signed up with. */
+  patientMobile?: string
+  /** The contact mobile on the delivery address. */
+  patientPhone?: string
   pharmacyId: string
   pharmacyName: string
   lines: OrderLine[]
