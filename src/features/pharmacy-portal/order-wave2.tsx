@@ -18,9 +18,9 @@ const TONE: Record<string, Tone> = { delivery_failed: 'danger', returned: 'neutr
 const LABEL: Record<string, string> = { delivery_failed: 'Delivery failed', returned: 'Returned to store' }
 
 /** The order status, with the Wave 2 statuses' own tone and words. */
-export function OrderStatusBadge({ status, pickup }: { status: string; pickup?: boolean }) {
-  // A store-pickup order "out for delivery" is waiting at the counter; "delivered" is collected.
-  const label = pickup && status === 'out_for_delivery' ? 'Ready for pickup' : pickup && status === 'delivered' ? 'Collected' : (LABEL[status] ?? statusLabel(status))
+export function OrderStatusBadge({ status, pickup, cancelReason }: { status: string; pickup?: boolean; cancelReason?: string }) {
+  // A store-pickup order "out for delivery" is waiting at the counter; "delivered" is collected; cancelled "Not collected: …" was never picked up.
+  const label = pickup && status === 'out_for_delivery' ? 'Ready for pickup' : pickup && status === 'delivered' ? 'Collected' : pickup && status === 'cancelled' && cancelReason?.startsWith('Not collected') ? 'Not collected' : (LABEL[status] ?? statusLabel(status))
   return <StatusBadge status={status} tone={TONE[status]} label={label} />
 }
 

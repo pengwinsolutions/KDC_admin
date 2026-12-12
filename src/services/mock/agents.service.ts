@@ -567,8 +567,5 @@ const DEMO_AREAS: ServiceArea[] = [
   { pincode: '500049', areas: ['Miyapur'], bookings30d: 9, agentsCovering: 0 },
   { pincode: '500081', areas: ['Madhapur', 'HITEC City'], bookings30d: 6, agentsCovering: 2 },
 ]
-export const searchAddresses = (q: string, city: string) =>
-  respond(() => DEMO_AREAS.filter((a) => a.areas.some((n) => n.toLowerCase().includes(q.trim().toLowerCase()))).map((a) => ({ area: a.areas[0], city, pincode: a.pincode, formatted: `${a.areas[0]}, ${city} ${a.pincode}` })))
-
 export const listServiceAreas = (_city: string, q = '') =>
   respond(() => DEMO_AREAS.filter((a) => !q.trim() || a.pincode.includes(q.trim()) || a.areas.some((n) => n.toLowerCase().includes(q.trim().toLowerCase()))))

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ArrowLeft, Building2, CheckCircle2, Circle, Lock, MapPin, Save } from 'lucide-react'
 import { ErrorState, PageHeader, Panel } from '@/components/data/primitives'
+import { AddressSearch, addressFill } from '@/components/forms/AddressSearch'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -233,6 +234,20 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
           </Panel>
 
           <Panel title="Address and delivery area">
+            {readOnly ? null : (
+              <AddressSearch
+                id="partner-address-search"
+                city={v.city}
+                label="Find the store on Google Maps"
+                disabled={busy}
+                className="mb-3"
+                onPick={(a) => {
+                  for (const [k, x] of Object.entries(addressFill(a, v, cities))) set(k as Key, x)
+                  set('lat', a.lat.toFixed(6))
+                  set('lng', a.lng.toFixed(6))
+                }}
+              />
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {field('addressLine', 'Address', { maxLength: 200, placeholder: 'Shop no., building, street', span: true })}
               {select('city', 'City', cityOptions, { required: true, placeholder: 'Choose the city' })}

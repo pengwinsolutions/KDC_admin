@@ -343,7 +343,7 @@ function TestDialog({ item, onClose }: { item: Integration; onClose: () => void 
 
   return (
     <Dialog open onOpenChange={(o) => (!o ? onClose() : undefined)}>
-      <DialogContent title={`Test ${meta?.title ?? item.label}`} description={item.liveCheck ? 'Checks the saved credentials with the provider itself.' : 'Checks the saved credentials offline.'}>
+      <DialogContent title={`Test ${meta?.title ?? item.label}`} description={item.liveCheck || item.key === 'maps.google' ? 'Checks the saved credentials with the provider itself.' : 'Checks the saved credentials offline.'}>
         <DialogBody className="space-y-4">
           {meta?.testTo ? (
             <Field label={meta.testTo.label} hint={meta.testTo.hint}>

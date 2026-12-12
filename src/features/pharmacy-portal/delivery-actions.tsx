@@ -16,6 +16,7 @@ import {
   FAILURE_REASONS,
   MAX_CODE_ATTEMPTS,
   MAX_DELIVERY_ATTEMPTS,
+  NOT_COLLECTED_REASONS,
   acceptOrder,
   cancelPortalOrder,
   declineOrder,
@@ -23,6 +24,7 @@ import {
   dispatchOrder,
   isFleet,
   listRiderOptions,
+  markNotCollected,
   reattemptOrder,
   recordFailedDelivery,
   returnToStore,
@@ -32,6 +34,7 @@ import {
   type CancelReason,
   type DeclineReason,
   type FailureReason,
+  type NotCollectedReason,
   type DeliveryBase,
   type FleetRider,
   type Rider,
@@ -200,6 +203,23 @@ export function wave2Actions(done: Done, opts: { onPharmacistBlock?: (message: s
         fields: [{ name: 'note', label: 'Note (optional)', type: 'textarea', full: true, validate: noteRule(() => false) }],
         submitLabel: 'Return to store',
         onSubmit: async (v) => done(await act(() => view(returnToStore(o.id, v.note, base)), 'Returned to store')),
+      }),
+
+    /** A pickup order the patient never collected: cancelled, stock back on the shelf. */
+    notCollected: (o: PortalOrder) =>
+      openForm<{ reason: NotCollectedReason; note: string }>({
+        title: `${o.id} wasn’t collected?`,
+        description: [
+          'The order is cancelled and its medicines go back on the shelf as sellable stock. The pickup code stops working.',
+          o.paymentStatus === 'paid' ? `${o.patientName}’s online payment of ${rupee(o.total)} is refunded in full.` : 'Pay at the store: nothing was collected, so there is nothing to refund.',
+          `${o.patientName} is told. This can’t be undone.`,
+        ].join(' '),
+        fields: [
+          { name: 'reason', label: 'What happened?', type: 'select', required: true, full: true, options: NOT_COLLECTED_REASONS },
+          { name: 'note', label: 'Note (optional)', type: 'textarea', full: true, validate: noteRule(() => false) },
+        ],
+        submitLabel: 'Mark not collected',
+        onSubmit: async (v) => done(await act(() => view(markNotCollected(o.id, v.reason, v.note, base)), 'Marked not collected')),
       }),
 
     dispatch: (o: PortalOrder, self: boolean) => (self ? takeMyself(o, done) : openDeliveryDialog({ kind: 'dispatch', order: o, done, base })),

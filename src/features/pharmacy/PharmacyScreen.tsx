@@ -29,6 +29,7 @@ import { canGiveToFleet, FleetAssignDialog, fleetActionLabel } from './FleetAssi
 import { PARTNER_TABS, PartnerSheet, partnerHref, type PartnerTab } from './PartnerSheet'
 // Wave 3: assignment with the store rules (refusals, override), partner store status.
 import { AssignDialog } from './AssignDialog'
+import { PatientMobileReveal } from './PatientMobileReveal'
 import { Chip } from './partner/shared'
 import { PartnerStatusBadge, isOnboardingStatus, partnerStatusLabel } from './partner/OnboardingReview'
 import { OnboardPharmacyDialog } from './OnboardPharmacyDialog'
@@ -529,7 +530,7 @@ export function PharmacyScreen() {
             {LIVE && canApprove && selected.status === 'delivery_failed' ? <Button variant="destructive-soft" onClick={() => returnToStore(selected)}><Warehouse />Return to store</Button> : null}
             {canEdit && next ? <Button onClick={() => advance(selected)}><ChevronRight />Move to {statusLabel(next).toLowerCase()}</Button> : null}
           </>}>
-            <KV items={[['Patient', selected.patientName], ['Pharmacy', selected.pharmacyName], ['Deliver to', selected.address], ['Rider', opsOf(selected)?.rider ? <RiderLine key="r" ops={opsOf(selected)!} status={selected.status} /> : (selected.rider ?? 'Not assigned')], ['Prescription', selected.rxRequired ? (selected.rxVerified ? 'Verified' : 'Awaiting verification') : 'Not required'], ['Cancellation', selected.cancelReason ?? '—']]} />
+            <KV items={[['Patient', selected.patientName], ['Patient mobile', <PatientMobileReveal key={selected.id} code={selected.id} mobile={selected.patientMobile} />], ['Pharmacy', selected.pharmacyName], ['Deliver to', selected.address], ['Rider', opsOf(selected)?.rider ? <RiderLine key="r" ops={opsOf(selected)!} status={selected.status} /> : (selected.rider ?? 'Not assigned')], ['Prescription', selected.rxRequired ? (selected.rxVerified ? 'Verified' : 'Awaiting verification') : 'Not required'], ['Cancellation', selected.cancelReason ?? '—']]} />
             {selected.status === 'delivery_failed' && opsOf(selected)?.riderKind !== 'fleet' && !(canFleet && canGiveToFleet(selected)) ? (
               <p className="mt-3 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">Usually nothing to do here: {selected.pharmacyId ? 'the pharmacy sends it out again or records the return in its portal when the parcel is back' : 'the order goes out again or is returned to stock by the store'}.{LIVE && canApprove ? ' If the pharmacy can’t (for example, it was deactivated), use Return to store.' : ''}</p>
             ) : null}

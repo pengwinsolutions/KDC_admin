@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { toast } from 'sonner'
 import { ArrowLeft, ArrowRight, BadgeCheck, Building2, CheckCircle2, Circle, ClipboardCheck, Crosshair, ExternalLink, FileText, Hourglass, KeyRound, Lock, MapPin, MessageSquareWarning, Phone, Plus, ReceiptText, RefreshCw, Save, Send, ShieldCheck, Sparkles, Store, Upload, UserRound } from 'lucide-react'
 import { ErrorState, Panel, StatusBadge, type Tone } from '@/components/data/primitives'
+import { AddressSearch, addressFill } from '@/components/forms/AddressSearch'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -13,6 +14,7 @@ import { ApiError, errorText } from '@/lib/api/errors'
 import { date, dateTime } from '@/lib/format'
 import { GSTIN, INDIAN_STATES } from '@/lib/india'
 import { cn } from '@/lib/utils'
+import { reverseGeocode, type FoundAddress } from '@/services/geo.service'
 import { getCompliance, type ComplianceState } from '@/services/portal/compliance'
 import { saveOnboarding, submitOnboarding, type ChecklistKey, type OnboardingField, type OnboardingProfile, type OnboardingView } from '@/services/portal/onboarding'
 import { CITIES } from '@/services/reference.service'
@@ -550,6 +552,8 @@ function AddressStep({ values, set, errors, disabled }: { values: Values; set: (
         set('lng', String(round6(p.coords.longitude)))
         setLocating(false)
         toast.success(`Location found (within about ${Math.round(p.coords.accuracy)} m). Check it on the map, then save.`)
+        // Fill the address fields still empty from the spot (Google Maps; silently skipped when it isn't set up).
+        reverseGeocode(p.coords.latitude, p.coords.longitude).then((a) => fill(a, true), () => undefined)
       },
       (e) => {
         setLocating(false)
@@ -557,6 +561,9 @@ function AddressStep({ values, set, errors, disabled }: { values: Values; set: (
       },
       { enableHighAccuracy: true, timeout: 15_000 },
     )
+  }
+  const fill = (a: FoundAddress, onlyEmpty = false) => {
+    for (const [k, x] of Object.entries(addressFill(a, values, cities, onlyEmpty))) set(k as OnboardingField, x)
   }
   /** "17.4326, 78.4071" pasted into either box (copied from a maps app). */
   const pastePair = (e: React.ClipboardEvent) => {
@@ -570,6 +577,18 @@ function AddressStep({ values, set, errors, disabled }: { values: Values; set: (
 
   return (
     <div className="space-y-5">
+      {disabled ? null : (
+        <AddressSearch
+          id="ob-address-search"
+          city={values.city}
+          label="Find your store on Google Maps"
+          onPick={(a) => {
+            fill(a)
+            set('lat', a.lat.toFixed(6))
+            set('lng', a.lng.toFixed(6))
+          }}
+        />
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <TextField k="addressLine" {...props} required span maxLength={200} placeholder="e.g. Shop 4, Lakshmi Towers, Road No. 36" hint="As on your drug licence. It is printed on your invoices." />
         <TextField k="locality" {...props} required maxLength={120} placeholder="e.g. Jubilee Hills" />

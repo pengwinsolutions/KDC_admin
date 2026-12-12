@@ -245,14 +245,6 @@ export interface AgentInput {
 export type AgentContact = { mobile: string; email: string | null; emergencyPhone: string | null }
 
 /** A PIN code an agent can be given: its area names, demand and current coverage. */
-/** An address Google Maps found for typed text (GET /geo/search). */
-export interface FoundAddress {
-  area: string
-  city: string
-  pincode: string
-  formatted: string
-}
-
 export interface ServiceArea {
   pincode: string
   areas: string[]

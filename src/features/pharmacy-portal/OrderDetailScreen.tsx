@@ -17,6 +17,7 @@ import { OrderDocuments } from './OrderDocuments'
 import { ActivityFeed, ItemsTable, OrderHero, PatientCard, Section } from './order-detail-parts'
 import { PackPicker, type PackChoice } from './PackPicker'
 import { useStoreCaps, useStoreScope } from './store-scope'
+import { PatientMobileReveal } from '../pharmacy/PatientMobileReveal'
 // Wave 2: intake and delivery actions and read-outs (Partner portal only).
 import { PHARMACIST_REQUIRED, wave2Actions } from './delivery-actions'
 // Wave 4: the recall flag and re-pick prompt (Partner portal).
@@ -27,7 +28,7 @@ import { OrderChangesPanel } from './changes/OrderChangesPanel'
 
 export function PharmacyOrderDetailScreen({ code }: { code: string }) {
   const router = useRouter()
-  const { orders, href, apiBase } = useStoreScope()
+  const { orders, href, apiBase, kind } = useStoreScope()
   const caps = useStoreCaps()
   const fetchOrder = useCallback(() => orders.getOrder(code), [orders, code])
   const res = useResource(fetchOrder, code)
@@ -94,6 +95,7 @@ export function PharmacyOrderDetailScreen({ code }: { code: string }) {
       {canDispatch && pickup ? <Button onClick={() => w2.readyForPickup(order)}><Store />Ready for pickup</Button> : null}
       {canDispatch && !pickup ? <Button onClick={() => w2.dispatch(order, caps.ownDeliveries)}><Bike />{caps.ownDeliveries ? 'Take it out' : 'Send out for delivery'}</Button> : null}
       {out && !fleet && !pickup ? <Button variant="secondary" onClick={() => w2.failed(order)}><PackageX />Delivery failed</Button> : null}
+      {out && pickup ? <Button variant="destructive-soft" onClick={() => w2.notCollected(order)}><PackageX />Not collected</Button> : null}
       {out && !ops.delivery.codeLocked ? <Button variant="success" onClick={() => w2.deliver(order)}><CheckCircle2 />{pickup ? 'Hand over with code' : 'Deliver with code'}</Button> : null}
       {failed && caps.deliveryApprove ? <Button variant="destructive-soft" onClick={() => w2.returnToStore(order)}><Warehouse />Return to store</Button> : null}
       {failed && caps.deliveryEdit && ops.delivery.attempts < MAX_DELIVERY_ATTEMPTS ? <Button onClick={() => w2.reattempt(order, caps.ownDeliveries)}><RotateCcw />Send out again</Button> : null}
@@ -111,7 +113,7 @@ export function PharmacyOrderDetailScreen({ code }: { code: string }) {
       </nav>
       <OrderHero
         order={order}
-        status={wave2 ? <OrderStatusBadge status={s} pickup={pickup} /> : <StatusBadge status={s} />}
+        status={wave2 ? <OrderStatusBadge status={s} pickup={pickup} cancelReason={order.cancelReason} /> : <StatusBadge status={s} />}
         sla={portal ? <SlaChip order={order} full /> : null}
         actions={headerActions}
       />
@@ -190,7 +192,7 @@ export function PharmacyOrderDetailScreen({ code }: { code: string }) {
         {/* Side column: who and where, the full timeline, paperwork. */}
         <aside className="min-w-0 space-y-5 xl:sticky xl:top-4 xl:self-start">
           <Section icon={UserRound} title="Patient and delivery">
-            <PatientCard order={order} />
+            <PatientCard order={order} mobile={kind === 'admin' && order.patientMobile ? <PatientMobileReveal code={order.id} mobile={order.patientMobile} /> : undefined} />
           </Section>
           {wave2 && !ops.legacy ? (
             <Section icon={ListChecks} title="Timeline" description={ops.sla?.late ? (ops.sla.lateLabel ?? 'Late') : 'Each step with its time'}>

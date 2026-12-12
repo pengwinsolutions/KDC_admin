@@ -263,7 +263,8 @@ function Row({ icon: Icon, label, children }: { icon: LucideIcon; label: string;
 }
 
 /** Who it's for, where it goes, when, and who's taking it. */
-export function PatientCard({ order }: { order: PortalOrder }) {
+/** `mobile`: what to show for the patient's own mobile instead of a plain link (the admin's audited reveal of a masked number). */
+export function PatientCard({ order, mobile }: { order: PortalOrder; mobile?: React.ReactNode }) {
   const initials = order.patientName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')
   return (
     <>
@@ -276,15 +277,16 @@ export function PatientCard({ order }: { order: PortalOrder }) {
       </div>
       <div className="divide-y divide-ink-50 border-t border-ink-50">
         <Row icon={Phone} label="Patient mobile">
-          {[order.patientMobile, order.patientPhone].filter((n, i, all): n is string => Boolean(n) && all.indexOf(n) === i).map((n, i) => (
+          {mobile}
+          {[mobile ? undefined : order.patientMobile, order.patientPhone].filter((n, i, all): n is string => Boolean(n) && all.indexOf(n) === i).map((n, i) => (
             <span key={n}>
-              {i ? <span className="text-ink-400"> · delivery contact </span> : null}
+              {i || mobile ? <span className="text-ink-400"> · delivery contact </span> : null}
               <a href={`tel:+91${n}`} className="tnum font-semibold text-brand-700 hover:underline">
                 +91 {n}
               </a>
             </span>
           ))}
-          {order.patientMobile || order.patientPhone ? null : '—'}
+          {mobile || order.patientMobile || order.patientPhone ? null : '—'}
         </Row>
         {order.fulfilment === 'pickup' ? <Row icon={MapPin} label="Collects at">Your store (patient lives at {order.address || '—'})</Row> : <Row icon={MapPin} label="Deliver to">{order.address || '—'}</Row>}
         <Row icon={Bike} label="Delivery slot">{order.deliverySlot ?? '—'}</Row>

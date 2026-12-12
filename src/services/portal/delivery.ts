@@ -146,6 +146,14 @@ export const FAILURE_REASONS: { value: FailureReason; label: string }[] = [
   { value: 'other', label: 'Other (add a note)' },
 ]
 
+/** Why a store-pickup order was never collected (POST orders/:code/not-collected). */
+export type NotCollectedReason = 'no_show' | 'declined' | 'unreachable'
+export const NOT_COLLECTED_REASONS: { value: NotCollectedReason; label: string }[] = [
+  { value: 'no_show', label: 'Patient didn’t come' },
+  { value: 'declined', label: 'Patient declined the order' },
+  { value: 'unreachable', label: 'Couldn’t reach the patient' },
+]
+
 const labelOf = (list: { value: string; label: string }[], v: string | null | undefined) => (v ? (list.find((x) => x.value === v)?.label.replace(/ \(add a note\)$/, '') ?? v.replace(/_/g, ' ')) : '')
 export const declineLabel = (v: string | null | undefined) => labelOf(DECLINE_REASONS, v)
 export const failureLabel = (v: string | null | undefined) => labelOf(FAILURE_REASONS, v)
@@ -261,6 +269,9 @@ export const recordFailedDelivery = (code: string, reason: FailureReason, note?:
 
 /** POST orders/:code/return-to-store (delivery.approve): stock back to its batches, an online payment refunded. */
 export const returnToStore = (code: string, note?: string, base: DeliveryBase = P) => api.post<Raw>(`${orderAt(base, code)}/return-to-store`, note?.trim() ? { note: note.trim().slice(0, 255) } : {})
+
+/** POST orders/:code/not-collected (delivery.edit): a pickup order ready at the counter → cancelled; stock released, an online payment refunded. */
+export const markNotCollected = (code: string, reason: NotCollectedReason, note?: string, base: DeliveryBase = P) => api.post<Raw>(`${orderAt(base, code)}/not-collected`, { reason, ...(note?.trim() ? { note: note.trim().slice(0, 255) } : {}) })
 
 /** GET orders/:code/proof/:fileId/content (delivery.view); a KDC+ Store order's proof (taken by a KDC+ agent) opens from the admin order route. */
 export const proofFile = (code: string, fileId: number, base: DeliveryBase = P) => api.file(`${orderAt(base === P ? P : '/admin/pharmacy', code)}/proof/${fileId}/content`)

@@ -74,7 +74,7 @@ export function PharmacyOrdersScreen({ initialStatus = '', initialRx, initialSea
       key: 'status',
       header: 'Status',
       // The SLA chip (accept by, pack by, Late) sits under the status in the Partner portal.
-      cell: (o) => (portal ? <span className="flex flex-col items-start gap-1"><OrderStatusBadge status={o.status} pickup={o.fulfilment === 'pickup'} /><SlaChip order={o} /></span> : wave2 ? <OrderStatusBadge status={o.status} /> : <StatusBadge status={o.status} />),
+      cell: (o) => (portal ? <span className="flex flex-col items-start gap-1"><OrderStatusBadge status={o.status} pickup={o.fulfilment === 'pickup'} cancelReason={o.cancelReason} /><SlaChip order={o} /></span> : wave2 ? <OrderStatusBadge status={o.status} /> : <StatusBadge status={o.status} />),
       csv: (o) => o.status,
     },
     ...(portal ? [{ key: 'sla', header: 'SLA', csvOnly: true, cell: () => null, csv: (o: PortalOrder) => (o.ops.sla?.late ? (o.ops.sla.lateLabel ?? 'Late') : '') }] : []),

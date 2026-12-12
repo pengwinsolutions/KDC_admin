@@ -161,6 +161,9 @@ export async function advanceOrder(id: string, details: { pharmacyCode?: string;
 }
 
 /** GET /admin/pharmacy/orders/:code: the detail, with each item's HSN, GST rate and reserved batches. */
+/** POST /admin/pharmacy/orders/:code/reveal-contact (pharmacy.view): the patient's full mobile behind the masked one. Audited. */
+export const revealOrderPatientContact = (id: string) => api.post<{ name: string | null; mobile: string | null }>(`/admin/pharmacy/orders/${encodeURIComponent(id)}/reveal-contact`)
+
 export async function getOrder(id: string): Promise<PharmacyOrder> {
   return toOrder(await api.get<OrderRow>(`/admin/pharmacy/orders/${encodeURIComponent(id)}`))
 }

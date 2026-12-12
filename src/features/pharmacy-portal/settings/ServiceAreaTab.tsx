@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Crosshair, ExternalLink, MapPin, MapPinned, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react'
 import { ErrorState, Panel } from '@/components/data/primitives'
+import { AddressSearch } from '@/components/forms/AddressSearch'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -258,6 +259,19 @@ function LocationEditor({ location, canEdit, onSaved }: { location: GeoPoint | n
             <p className="tnum truncate text-caption text-ink-500">{valid ? `${a.toFixed(5)}° N, ${b.toFixed(5)}° E` : 'Agents see only the address until you add it.'}</p>
           </div>
         </div>
+        {canEdit ? (
+          <AddressSearch
+            id="geo-search"
+            label="Find the store on Google Maps"
+            hint="Pick a result to set the pin, then save."
+            disabled={busy !== null}
+            onPick={(a) => {
+              setLat(a.lat.toFixed(6))
+              setLng(a.lng.toFixed(6))
+              setErrors({})
+            }}
+          />
+        ) : null}
         <div className="grid grid-cols-2 gap-2">
           <div>
             <Label htmlFor="geo-lat">Latitude</Label>

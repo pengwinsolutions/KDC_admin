@@ -1,13 +1,14 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { Globe2, MapPin, Plus, Search, Sparkles, X } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Loader2, MapPin, Plus, Search, Sparkles, X } from 'lucide-react'
 import { StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { ApiError } from '@/lib/api/errors'
-import { listServiceAreas, searchAddresses, type FoundAddress, type ServiceArea } from '@/services/agents.service'
+import { newSession, SuggestionMenu, useAddressSuggestions } from '@/components/forms/AddressSearch'
+import { listServiceAreas, type ServiceArea } from '@/services/agents.service'
+import { getPlace, type AddressSuggestion } from '@/services/geo.service'
 
 const PIN = /^[1-9]\d{5}$/
 
@@ -41,6 +42,8 @@ export function ServiceAreaPicker({
   const [failed, setFailed] = useState<string | null>(null)
   // Names for chips, remembered from every list seen (selected PINs may not be in the current search).
   const [known, setKnown] = useState<Record<string, ServiceArea>>({})
+  // Names of places picked from Google: the chip says "500084 · Kondapur", not whatever an old address called it.
+  const [picked, setPicked] = useState<Record<string, string>>({})
 
   useEffect(() => {
     const t = setTimeout(() => setTerm(q.trim()), 250)
@@ -64,39 +67,65 @@ export function ServiceAreaPicker({
     }
   }, [city, term])
 
-  // Google Maps suggestions for a typed place name: any address, not only areas KDC+ has seen.
-  const [found, setFound] = useState<{ key: string; rows: FoundAddress[]; note: string | null } | null>(null)
-  const placesKey = city && term.length >= 3 && !/^\d+$/.test(term) ? `${city}|${term}` : null
-  useEffect(() => {
-    if (!placesKey) return
-    let alive = true
-    searchAddresses(term, city).then(
-      (rows) => alive && setFound({ key: placesKey, rows, note: null }),
-      (e: unknown) => {
-        if (!alive) return
-        const status = e instanceof ApiError ? e.status : 0
-        // 503: Google Maps isn't set up; the KDC+ list above still works, so say nothing.
-        setFound({ key: placesKey, rows: [], note: status === 503 ? null : status === 404 ? `No address found for “${term}”.` : e instanceof Error ? e.message : 'Address search failed.' })
-      },
-    )
-    return () => {
-      alive = false
+  // Google Maps type-ahead: any area or address, not only the PIN codes KDC+ has seen.
+  const { key: suggestKey, current, loading, suggestions, sessionRef } = useAddressSuggestions(city ? term : '', city)
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  const [picking, setPicking] = useState<string | null>(null)
+  const [pickError, setPickError] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const listId = useId()
+  const showMenu = open && Boolean(suggestKey) && !current?.off
+
+  const pick = async (sg: AddressSuggestion) => {
+    setPickError(null)
+    let pin = sg.pincode
+    let area = sg.main
+    if (!pin && sg.placeId) {
+      setPicking(sg.placeId)
+      try {
+        const place = await getPlace(sg.placeId, sessionRef.current || newSession())
+        pin = place.pincode
+        area = place.area || sg.main
+      } catch (e) {
+        setPickError(e instanceof Error ? e.message : 'Couldn’t look up that place.')
+        return
+      } finally {
+        setPicking(null)
+      }
     }
-  }, [placesKey, city, term])
-  const current = placesKey && found?.key === placesKey ? found : null
-  const placesBusy = Boolean(placesKey) && !current
-  const places = current?.rows ?? []
-  const placesNote = current?.note ?? null
-  const addPlace = (f: FoundAddress) => {
-    setKnown((k) => (k[f.pincode] ? k : { ...k, [f.pincode]: { pincode: f.pincode, areas: [f.area || f.city], bookings30d: 0, agentsCovering: 0 } }))
-    add(f.pincode)
+    if (!pin) return setPickError('Google has no PIN code for this place. Type the PIN code instead.')
+    const code = pin
+    setPicked((m) => ({ ...m, [code]: area }))
+    add(code)
     setQ('')
+    setOpen(false)
+    sessionRef.current = ''
+    inputRef.current?.focus()
+  }
+
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') return setOpen(false)
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!suggestions.length) return
+      e.preventDefault()
+      setOpen(true)
+      setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : suggestions.length - 1)) % suggestions.length)
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault() // never submit the agent form from the search box
+      const pinTyped = q.trim()
+      if (PIN.test(pinTyped)) {
+        add(pinTyped)
+        setQ('')
+      } else if (showMenu && suggestions[active]) void pick(suggestions[active])
+    }
   }
 
   const chosen = useMemo(() => new Set(value), [value])
   const add = (pin: string) => !chosen.has(pin) && onChange([...value, pin])
   const remove = (pin: string) => onChange(value.filter((p) => p !== pin))
-  const label = (pin: string) => known[pin]?.areas[0]
+  const label = (pin: string) => picked[pin] ?? known[pin]?.areas[0]
   const typedPin = PIN.test(q.trim()) && !chosen.has(q.trim()) && !results?.some((r) => r.pincode === q.trim()) ? q.trim() : null
   // Busy areas nobody covers yet: one click to take them on.
   const gaps = !term && results ? results.filter((r) => r.bookings30d > 0 && r.agentsCovering === 0 && !chosen.has(r.pincode)) : []
@@ -160,16 +189,45 @@ export function ServiceAreaPicker({
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-400" aria-hidden />
             <Input
+              ref={inputRef}
               id={id}
               value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder={`Search an area or PIN code in ${city || 'the city'}`}
-              className="pl-9"
+              onChange={(e) => (setQ(e.target.value), setOpen(true), setActive(0), setPickError(null))}
+              onFocus={() => setOpen(true)}
+              onBlur={() => setOpen(false)}
+              onKeyDown={onKey}
+              placeholder={`Search an area, street or PIN code in ${city || 'the city'}`}
+              className="pl-9 pr-9"
+              role="combobox"
               aria-label="Search service areas"
+              aria-autocomplete="list"
+              aria-expanded={showMenu}
+              aria-controls={listId}
+              aria-activedescendant={showMenu && suggestions[active] ? `${listId}-${active}` : undefined}
               aria-invalid={Boolean(error)}
               aria-describedby={error ? `${id}-err` : undefined}
+              autoComplete="off"
               disabled={!city}
             />
+            {loading || picking ? <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-brand-500" aria-hidden /> : null}
+
+            {showMenu ? (
+              <SuggestionMenu
+                listId={listId}
+                loading={loading}
+                suggestions={suggestions}
+                note={current?.note}
+                term={term}
+                active={active}
+                setActive={setActive}
+                onPick={(sg) => void pick(sg)}
+                picking={picking}
+                pickError={pickError}
+                isOn={(sg) => Boolean(sg.pincode && chosen.has(sg.pincode))}
+                verb="Add"
+                empty={`No address matches “${term}”. Check the spelling, or type a 6-digit PIN code.`}
+              />
+            ) : null}
           </div>
 
           <div className="max-h-[280px] overflow-y-auto rounded-tile ring-1 ring-inset ring-ink-100">
@@ -219,44 +277,6 @@ export function ServiceAreaPicker({
               </ul>
             )}
           </div>
-
-          {placesKey && (placesBusy || places.length > 0 || placesNote) ? (
-            <div className="overflow-hidden rounded-tile ring-1 ring-inset ring-brand-100">
-              <p className="flex items-center gap-2 bg-brand-50/60 px-3 py-2 text-micro font-bold tracking-[0.08em] text-brand-700 uppercase">
-                <Globe2 className="size-3.5" aria-hidden />
-                Address suggestions · Google Maps
-              </p>
-              {placesBusy ? (
-                <p className="px-3 py-2.5 text-body-sm text-ink-500">Searching addresses…</p>
-              ) : placesNote ? (
-                <p className="px-3 py-2.5 text-body-sm text-ink-500">{placesNote}</p>
-              ) : (
-                <ul className="divide-y divide-ink-100" aria-label="Address suggestions">
-                  {places.map((f) => {
-                    const on = chosen.has(f.pincode)
-                    return (
-                      <li key={`${f.pincode}-${f.formatted}`} className={cn('flex items-center justify-between gap-3 px-3 py-2.5', on && 'bg-brand-50/50')}>
-                        <div className="flex min-w-0 items-start gap-2">
-                          <MapPin className="mt-0.5 size-4 shrink-0 text-brand-500" aria-hidden />
-                          <div className="min-w-0">
-                            <p className="truncate text-body-sm font-semibold text-ink-900">{f.area || f.city}</p>
-                            <p className="truncate text-caption text-ink-500">{f.formatted}</p>
-                          </div>
-                        </div>
-                        <Button type="button" size="sm" variant={on ? 'ghost' : 'secondary'} onClick={() => (on ? remove(f.pincode) : addPlace(f))} aria-pressed={on}>
-                          {on ? `Added ${f.pincode} ✓` : (
-                            <>
-                              <Plus /> Add {f.pincode}
-                            </>
-                          )}
-                        </Button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </div>
-          ) : null}
         </>
       )}
     </div>

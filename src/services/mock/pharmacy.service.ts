@@ -52,6 +52,13 @@ export const advanceOrder = (id: string, details: { pharmacyCode?: string; rider
 /** GET /v1/pharmacy/orders/:id (the demo has no tax snapshots or batches). */
 export const getOrder = (id: string) => respond(() => ({ ...byId(db().orders, id) }))
 
+export const revealOrderPatientContact = (id: string) =>
+  respond(() => {
+    const o = byId(db().orders, id)
+    audit('Revealed the patient mobile', id)
+    return { name: o.patientName as string | null, mobile: o.patientMobile ?? null }
+  })
+
 /** Partner stock lives only on the KDC+ server; the demo shows that instead of made-up batches. */
 export const listPartnerInventory = (code: string, params: ListParams): Promise<Paged<InventoryRow>> => respond(() => ({ rows: [], total: 0, page: params.page, pageSize: params.pageSize }))
 export const listPartnerMovements = (code: string, params: ListParams): Promise<Paged<Movement>> => respond(() => ({ rows: [], total: 0, page: params.page, pageSize: params.pageSize }))
