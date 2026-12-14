@@ -84,6 +84,7 @@ export const EXTRA_PATHS: Record<keyof ExtraSettings, ServerPath> = {
   pharmacyCommission: ['healthcare', 'commissionPercent.pharmacy'],
   homeCollectionFee: ['healthcare', 'homeCollectionFee'],
   labVisitDiscount: ['healthcare', 'labVisitDiscount'],
+  agentCashAlertAbove: ['healthcare', 'agentCashAlertAbove'],
   diagnosticsCommission: ['healthcare', 'commissionPercent.diagnostics'],
   verificationSlaHours: ['healthcare', 'verification.slaHours'],
   verifyRegistration: ['healthcare', 'verification.requiredDocuments', 'registration'],

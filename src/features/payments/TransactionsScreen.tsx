@@ -35,17 +35,20 @@ export function TransactionsScreen() {
   const refundable = (t: Transaction) => t.status === 'paid' || t.status === 'partially_refunded'
   const refund = (t: Transaction) => {
     const consultation = t.type === 'Consultation'
-    openForm<{ reason: string; reverseDoctorEarning?: boolean }>({
-      title: `Refund ${rupee(t.amount - (t.refundedAmount ?? 0))}?`,
+    const left = Math.round((t.amount - (t.refundedAmount ?? 0)) * 100) / 100
+    openForm<{ amount: number; reason: string; reverseDoctorEarning?: boolean }>({
+      title: `Refund up to ${rupee(left)}?`,
       description: `Back to ${t.patientName} via ${t.method}, within 3 working days.`,
       fields: [
+        { name: 'amount', label: 'Amount (₹)', type: 'number', required: true, min: 1, max: left, hint: `Up to ${rupee(left)}; less for a partial refund.`, validate: (v) => (Number(v) > left ? `At most ${rupee(left)}` : Number(v) < 1 ? 'At least ₹1' : !/^\d+(\.\d{1,2})?$/.test(String(v)) ? 'At most 2 decimals' : undefined) },
         { name: 'reason', label: 'Reason', type: 'select', required: true, full: true, options: plainOpts(['Service not delivered', 'Duplicate payment', 'Requested by patient', 'Goodwill']) },
-        ...(consultation ? [{ name: 'reverseDoctorEarning', label: 'Also take the fee back from the doctor’s earnings', type: 'switch' as const, full: true, hint: 'Leave on when the consultation didn’t happen or was charged twice; turn off for goodwill refunds.' }] : []),
+        ...(consultation ? [{ name: 'reverseDoctorEarning', label: 'Also take the fee back from the doctor’s earnings', type: 'switch' as const, full: true, hint: 'In proportion to the amount refunded. Leave on when the consultation didn’t happen or was charged twice; turn off for goodwill refunds.' }] : []),
       ],
-      initial: consultation ? { reverseDoctorEarning: true } : {},
+      initial: { amount: left, ...(consultation ? { reverseDoctorEarning: true } : {}) },
       submitLabel: 'Refund',
-      onSubmit: async ({ reason, reverseDoctorEarning }) => {
-        await act(() => refundTransaction(t.id, reason, { reverseDoctorEarning: consultation && Boolean(reverseDoctorEarning) }), 'Refund issued')
+      onSubmit: async ({ amount, reason, reverseDoctorEarning }) => {
+        const value = Number(amount)
+        await act(() => refundTransaction(t.id, reason, { reverseDoctorEarning: consultation && Boolean(reverseDoctorEarning), ...(value < left ? { amount: value } : {}) }), value < left ? `Refund of ${rupee(value)} issued` : 'Refund issued')
         refresh()
       },
     })

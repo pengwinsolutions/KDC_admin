@@ -100,6 +100,7 @@ const PHARMACY_LAB_FIELDS: FormField[] = [
   int('pharmacyAcceptMinutes', 'Pharmacy must accept within (minutes)', 1, 1440), int('pharmacyPackLeadMinutes', 'Packed before the delivery window (minutes)', 0, 720),
   int('pharmacyCommission', 'Pharmacy commission (%)', 0, 100), int('diagnosticsCommission', 'Lab test commission (%)', 0, 100),
   int('homeCollectionFee', 'Home sample collection fee (₹)', 0, 1000), int('labVisitDiscount', 'Discount for visiting the lab (₹)', 0, 5000),
+  int('agentCashAlertAbove', 'Alert when an agent holds more cash than (₹)', 0, 1000000, '0 turns the alert off.'),
   { ...sw('pharmacyAutoRoute', 'Send medicine orders to the best pharmacy automatically'), hint: 'Off: operations assign every order.' },
 ]
 const ONBOARDING_FIELDS: FormField[] = [

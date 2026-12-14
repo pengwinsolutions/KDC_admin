@@ -212,7 +212,9 @@ function Actions({ o, rider, size, w2, caps }: { o: PortalOrder; rider: boolean;
     )
   }
   if (caps.deliveryEdit && s === 'out_for_delivery') {
-    buttons.push(<Button key="f" size={size} variant="secondary" className="flex-1" onClick={() => w2.failed(o)}><PackageX />Couldn’t deliver</Button>)
+    // A pickup waits at the counter: never a failed delivery (that would send it out as a home delivery).
+    if (o.fulfilment === 'pickup') buttons.push(<Button key="f" size={size} variant="secondary" className="flex-1" onClick={() => w2.notCollected(o)}><PackageX />Not collected</Button>)
+    else buttons.push(<Button key="f" size={size} variant="secondary" className="flex-1" onClick={() => w2.failed(o)}><PackageX />Couldn’t deliver</Button>)
     if (!ops.delivery.codeLocked) buttons.push(<Button key="v" size={size} variant="success" className="flex-1" onClick={() => w2.deliver(o)}><CheckCircle2 />Deliver</Button>)
   }
   if (s === 'delivery_failed') {

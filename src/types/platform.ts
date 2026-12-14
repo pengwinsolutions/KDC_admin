@@ -245,6 +245,8 @@ export interface ExtraSettings {
   pharmacyCommission: number
   homeCollectionFee: number
   labVisitDiscount: number
+  /** Alert operations when a field agent holds more cash than this (₹); 0 = off. */
+  agentCashAlertAbove: number
   diagnosticsCommission: number
   verificationSlaHours: number
   verifyRegistration: boolean

@@ -149,7 +149,7 @@ export function PatientsScreen() {
             onClick={() =>
               confirmAction({
                 title: `Suspend ${count(rows.length)} patient${rows.length === 1 ? '' : 's'}?`,
-                description: 'Each account is signed out on every device and can’t book or order until reactivated. Each one is checked and recorded in the audit log on its own.',
+                description: 'Each account is signed out on every device and can’t book or order until reactivated. Their upcoming appointments, open lab bookings and medicine orders not yet out for delivery are cancelled with a full refund. Each one is checked and recorded in the audit log on its own.',
                 confirmLabel: 'Suspend',
                 destructive: true,
                 reason: { label: 'Reason', placeholder: 'Why are these accounts being suspended?' },

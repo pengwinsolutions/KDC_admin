@@ -57,7 +57,7 @@ function priceOf(l: CartLine) {
  * Counter billing (POS): bill walk-in customers from the store's own stock. Search or scan,
  * set quantities, take payment, print the GST invoice. Prescription medicines ask for the
  * doctor; Schedule H1/X also for the patient (the register). Today's bills, takings by
- * payment mode, and same-day voids are on the second tab.
+ * payment mode, and voids (this month’s bills) are on the second tab.
  */
 export function PosScreen() {
   const { kind } = useStoreScope()
@@ -566,7 +566,7 @@ function Bills({ pos, canVoid, tick, onChange }: { pos: typeof PORTAL_POS; canVo
   const voidBill = (code: string, number: string) =>
     confirmAction({
       title: `Void ${number}?`,
-      description: 'The medicines go back to stock and the invoice stays in your series as cancelled. Only today’s bills can be voided.',
+      description: 'The medicines go back to stock and the invoice stays in your series as cancelled. Only this month’s bills can be voided.',
       confirmLabel: 'Void bill',
       destructive: true,
       reason: { label: 'Reason', placeholder: 'e.g. Wrong medicine billed', validate: (v) => (v.trim().length < 3 ? 'At least 3 characters' : undefined) },
@@ -634,7 +634,7 @@ function Bills({ pos, canVoid, tick, onChange }: { pos: typeof PORTAL_POS; canVo
                           <Printer />
                           Print
                         </Button>
-                        {canVoid && isToday && b.status === 'completed' ? (
+                        {canVoid && day.slice(0, 7) === todayIso().slice(0, 7) && b.status === 'completed' ? (
                           <Button size="sm" variant="destructive-soft" onClick={() => voidBill(b.code, b.invoiceNumber)}>
                             Void
                           </Button>

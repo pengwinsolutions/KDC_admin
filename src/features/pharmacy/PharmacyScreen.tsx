@@ -14,8 +14,8 @@ import { opts, plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { LIVE } from '@/lib/api/config'
 import { CITIES } from '@/services/reference.service'
-import { adminRecordFailedDelivery, adminReturnToStore, advanceOrder, assignOrder, cancelOrder, getOrder, getPharmacy, getPharmacyStats, listOrders, listPharmacies, nextOrderStatus, opsOf, orderProofFile, rejectPrescription, resetDeliveryCode, updateOrderPrescriber, updatePharmacy, verifyPrescription } from '@/services/pharmacy.service'
-import { FAILURE_REASONS, declineLabel, type FailureReason } from '@/services/portal/delivery'
+import { adminMarkNotCollected, adminRecordFailedDelivery, adminReturnToStore, advanceOrder, assignOrder, cancelOrder, getOrder, getPharmacy, getPharmacyStats, listOrders, listPharmacies, nextOrderStatus, opsOf, orderProofFile, rejectPrescription, resetDeliveryCode, updateOrderPrescriber, updatePharmacy, verifyPrescription } from '@/services/pharmacy.service'
+import { FAILURE_REASONS, NOT_COLLECTED_REASONS, declineLabel, type FailureReason, type NotCollectedReason } from '@/services/portal/delivery'
 import { confirmAction, openForm, type FieldValue } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { Pharmacy, PharmacyOrder } from '@/types'
@@ -392,6 +392,19 @@ export function PharmacyScreen() {
       submitLabel: 'Record failed delivery',
       onSubmit: async (v) => updatedOrder(await act(() => adminRecordFailedDelivery(o.id, v.reason, v.note), 'Failed delivery recorded')),
     })
+  const isPickup = (o: PharmacyOrder) => (o as Partial<AdminPharmacyOrder>).fulfilment === 'pickup'
+  /** A pickup order the patient never collected: cancelled, stock back on the pharmacy's shelf, an online payment refunded. */
+  const notCollected = (o: PharmacyOrder) =>
+    openForm<{ reason: NotCollectedReason; note: string }>({
+      title: `${o.id} wasn’t collected?`,
+      description: `The order is cancelled and its medicines go back on ${o.pharmacyName}’s shelf. ${(o as Partial<AdminPharmacyOrder>).paymentStatus === 'paid' ? `${o.patientName}’s online payment of ${rupee(o.total)} is refunded in full.` : 'Nothing was paid, so there is nothing to refund.'} The patient is told. This can’t be undone.`,
+      fields: [
+        { name: 'reason', label: 'What happened?', type: 'select', required: true, full: true, options: NOT_COLLECTED_REASONS },
+        { name: 'note', label: 'Note (optional)', type: 'textarea', full: true, validate: noteRule(false) },
+      ],
+      submitLabel: 'Mark not collected',
+      onSubmit: async (v) => updatedOrder(await act(() => adminMarkNotCollected(o.id, v.reason, v.note), 'Marked not collected')),
+    })
   /** Closes a failed delivery: stock back on the pharmacy's shelf, the order returned, an online payment refunded. */
   const returnToStore = (o: PharmacyOrder) => {
     const cod = (o as Partial<AdminPharmacyOrder>).paymentMethod === 'cod'
@@ -526,7 +539,7 @@ export function PharmacyScreen() {
             {canFleet && canGiveToFleet(selected) ? <Button variant={selected.status === 'out_for_delivery' ? 'secondary' : 'primary'} onClick={() => setFleetFor(selected)}><Bike />{fleetActionLabel(selected)}</Button> : null}
             {LIVE && canReview(selected) ? <Button variant="destructive-soft" onClick={() => reject(selected)}><XCircle />Reject prescription</Button> : null}
             {canReview(selected) ? <Button variant="secondary" onClick={() => verify(selected)}><FileCheck2 />Verify prescription</Button> : null}
-            {LIVE && canApprove && selected.status === 'out_for_delivery' ? <Button variant="destructive-soft" onClick={() => recordFailed(selected)}><TriangleAlert />Delivery failed</Button> : null}
+            {LIVE && canApprove && selected.status === 'out_for_delivery' ? (isPickup(selected) ? <Button variant="destructive-soft" onClick={() => notCollected(selected)}><TriangleAlert />Not collected</Button> : <Button variant="destructive-soft" onClick={() => recordFailed(selected)}><TriangleAlert />Delivery failed</Button>) : null}
             {LIVE && canApprove && selected.status === 'delivery_failed' ? <Button variant="destructive-soft" onClick={() => returnToStore(selected)}><Warehouse />Return to store</Button> : null}
             {canEdit && next ? <Button onClick={() => advance(selected)}><ChevronRight />Move to {statusLabel(next).toLowerCase()}</Button> : null}
           </>}>

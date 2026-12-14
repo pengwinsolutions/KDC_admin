@@ -10,7 +10,7 @@ import { ApiError, errorText } from '@/lib/api/errors'
 import { count, date, rupee } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { downloadBlob } from '@/lib/xlsx'
-import { IMPORT_CHUNK, PORTAL_STOCK_IMPORTS, STORE_STOCK_IMPORTS, type CheckedRow, type ImportResult, type StockImportRow } from '@/services/portal/stock-imports'
+import { IMPORT_CHUNK, markRepeats, PORTAL_STOCK_IMPORTS, STORE_STOCK_IMPORTS, type CheckedRow, type ImportResult, type StockImportRow } from '@/services/portal/stock-imports'
 import { confirmAction } from '@/store/overlay.store'
 import { CountTabs } from '../../kdc-store/ui'
 import { askForMedicine } from '../MedicineRequestsScreen'
@@ -29,6 +29,8 @@ interface Loaded {
   rows: CheckedRow[]
   /** Medicines the file named that the catalogue lacked, added from it when it was read. */
   autoAdded?: AutoAddResult | null
+  /** Part of this file is already imported (its rows are gone from here): the rest goes in without the file check. */
+  resumed?: boolean
 }
 
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
@@ -110,7 +112,7 @@ export function StockImportScreen() {
     try {
       const [c] = await imports.check([row])
       const rows = loaded.read.rows.map((r) => (r.row === row.row ? row : r))
-      setLoaded({ ...loaded, read: { ...loaded.read, rows }, rows: loaded.rows.map((x) => (x.row === row.row ? merge(loaded.read, [c])[0] : x)) })
+      setLoaded({ ...loaded, read: { ...loaded.read, rows }, rows: markRepeats(loaded.rows.map((x) => (x.row === row.row ? merge(loaded.read, [c])[0] : x))) })
     } catch (e) {
       toast.error(errorText(e))
     }
@@ -168,10 +170,12 @@ export function StockImportScreen() {
     setProgress(0)
     const hash = await fileHash(loaded.file)
     const total: ImportResult = { code: '', lines: 0, newBatches: 0, packs: 0, value: 0, medicines: 0 }
+    let sent = 0
     try {
       for (let i = 0; i < lines.length; i += IMPORT_CHUNK) {
         // The file's fingerprint goes with the first part only (it guards against importing the same file twice).
-        const r = await imports.importLines({ fileName: loaded.file.name, fileHash: i === 0 ? hash : null, allowDuplicate, lines: lines.slice(i, i + IMPORT_CHUNK) })
+        const r = await imports.importLines({ fileName: loaded.file.name, fileHash: i === 0 && !loaded.resumed ? hash : null, allowDuplicate, lines: lines.slice(i, i + IMPORT_CHUNK) })
+        sent = Math.min(lines.length, i + IMPORT_CHUNK)
         total.code ||= r.code
         total.lines += r.lines
         total.newBatches += r.newBatches
@@ -185,10 +189,15 @@ export function StockImportScreen() {
       setTick((n) => n + 1)
       toast.success(`${count(total.lines)} row${total.lines === 1 ? '' : 's'} imported`)
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409 && !allowDuplicate && total.lines === 0) {
+      if (e instanceof ApiError && e.status === 409 && !allowDuplicate && total.lines === 0 && !loaded.resumed) {
         confirmAction({ title: 'This file was imported before', description: `${e.message} Import it again only if this is genuinely more stock.`, confirmLabel: 'Import again', destructive: true, onConfirm: () => run(true) })
-      } else toast.error(total.lines ? `Imported ${count(total.lines)} rows, then stopped: ${errorText(e)}` : errorText(e))
-      if (total.lines) setTick((n) => n + 1)
+      } else toast.error(total.lines ? `Imported ${count(total.lines)} rows, then stopped: ${errorText(e)} Import again to add only the remaining rows.` : errorText(e))
+      if (sent) {
+        // Drop the imported rows, so importing again adds only the rest (never the same stock twice).
+        const imported = new Set(lines.slice(0, sent).map((l) => l.row))
+        setLoaded({ ...loaded, read: { ...loaded.read, rows: loaded.read.rows.filter((r) => !imported.has(r.row)) }, rows: loaded.rows.filter((r) => !imported.has(r.row)), resumed: true })
+        setTick((n) => n + 1)
+      }
     } finally {
       setBusy(null)
     }

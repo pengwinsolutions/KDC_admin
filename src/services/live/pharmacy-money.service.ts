@@ -24,6 +24,8 @@ export const creditNotePdf = (code: string) => api.file(`${RET}/${enc(code)}/cre
 export const openReturn = (orderCode: string, input: AdminReturnInput) => api.post<PharmacyReturn>(`/admin/pharmacy/orders/${enc(orderCode)}/returns`, input)
 export const approveReturn = (code: string, note?: string) => api.post<PharmacyReturn>(`${RET}/${enc(code)}/approve`, note ? { note } : {})
 export const rejectReturn = (code: string, note: string) => api.post<PharmacyReturn>(`${RET}/${enc(code)}/reject`, { note })
+/** approved → cancelled {note}: the packs never came back (nothing restocked or refunded). */
+export const closeReturnNotReceived = (code: string, note: string) => api.post<PharmacyReturn>(`${RET}/${enc(code)}/not-received`, { note })
 export const receiveReturn = (code: string, lines: ReceiveLineInput[]) => api.post<PharmacyReturn>(`${RET}/${enc(code)}/receive`, { lines })
 /** Online: no body (queued to the original payment). Cash on delivery: the reference and who handed the cash back. */
 export const refundReturn = (code: string, cash?: { reference: string; paidBy: 'kdc' | 'pharmacy' }) => api.post<PharmacyReturn>(`${RET}/${enc(code)}/refund`, cash ?? {})

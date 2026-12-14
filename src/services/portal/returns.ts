@@ -122,6 +122,8 @@ export async function listReturns(params: ListParams): Promise<ReturnsPage> {
 export const getReturn = async (code: string) => toReturn(await api.get<CustomerReturn>(`${BASE}/returns/${enc(code)}`))
 export const approveReturn = async (code: string, note?: string) => toReturn(await api.post<CustomerReturn>(`${BASE}/returns/${enc(code)}/approve`, note ? { note } : {}))
 export const rejectReturn = async (code: string, note: string) => toReturn(await api.post<CustomerReturn>(`${BASE}/returns/${enc(code)}/reject`, { note }))
+/** approved → cancelled {note}: the packs never came back (nothing restocked or refunded). */
+export const closeReturnNotReceived = async (code: string, note: string) => toReturn(await api.post<CustomerReturn>(`${BASE}/returns/${enc(code)}/not-received`, { note }))
 export const receiveReturn = async (code: string, lines: { lineId: number; receivedQty: number; disposition: Disposition; note?: string }[]) => toReturn(await api.post<CustomerReturn>(`${BASE}/returns/${enc(code)}/receive`, { lines }))
 /** Online orders: no body (refunded through the gateway). Cash on delivery: the voucher reference (the pharmacy paid it). */
 export const refundReturn = async (code: string, reference?: string) => toReturn(await api.post<CustomerReturn>(`${BASE}/returns/${enc(code)}/refund`, reference ? { reference } : {}))

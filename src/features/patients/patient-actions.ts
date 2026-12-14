@@ -9,7 +9,7 @@ export const editHref = (p: Pick<Patient, 'id'>) => `/patients/${encodeURICompon
 export function suspendPatient(p: Patient, done: () => void): ConfirmOptions {
   return {
     title: `Suspend ${p.name}?`,
-    description: 'They are signed out on every device and can’t book consultations or place orders until reactivated. Recorded in the audit log.',
+    description: 'They are signed out on every device and can’t book consultations or place orders until reactivated. Their upcoming appointments, open lab bookings and medicine orders not yet out for delivery are cancelled with a full refund (reactivating doesn’t restore them). Recorded in the audit log.',
     confirmLabel: 'Suspend',
     destructive: true,
     reason: { label: 'Reason', placeholder: 'Why is this account being suspended?' },

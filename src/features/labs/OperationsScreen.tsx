@@ -94,7 +94,7 @@ export function OperationsScreen() {
           {[{ value: '', label: 'All', count: null as string | null }, ...QUEUES].map((q) => {
             const n = q.count && c ? c[q.count as keyof typeof c] : null
             const active = queue === q.value
-            const urgent = n && ['unassigned', 'overdue_reports', 'code_locked', 'rejected_samples'].includes(q.value)
+            const urgent = n && ['unassigned', 'overdue_reports', 'code_locked', 'rejected_samples', 'missed'].includes(q.value)
             return (
               <button key={q.value || 'all'} type="button" role="tab" aria-selected={active} onClick={() => url.set({ queue: q.value, page: null })} className={cn('inline-flex h-8 items-center gap-1.5 rounded-chip px-3 text-body-sm font-medium ring-1 ring-inset transition-colors', active ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-ink-600 ring-ink-100 hover:bg-ink-50')}>
                 {q.label}

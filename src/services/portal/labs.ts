@@ -40,6 +40,7 @@ export const QUEUES = [
   { value: 'overdue_reports', label: 'Overdue reports', count: 'overdueReports' },
   { value: 'code_locked', label: 'Code locked', count: 'codeLocked' },
   { value: 'rejected_samples', label: 'Rejected samples', count: 'rejectedSamples' },
+  { value: 'missed', label: 'Missed', count: 'missed' },
 ] as const
 export type Queue = (typeof QUEUES)[number]['value']
 export type QueueCounts = Record<(typeof QUEUES)[number]['count'], number>

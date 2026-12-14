@@ -69,12 +69,12 @@ export async function getTransaction(id: string): Promise<Transaction> {
 }
 
 /**
- * POST /admin/transactions/:code/refund: everything still refundable. The server
+ * POST /admin/transactions/:code/refund: `amount` (rupees), or everything still refundable. The server
  * refuses (409) while the purchase is still under way: cancelling it refunds it.
- * `reverseDoctorEarning` (consultations) also takes the fee back out of the doctor's earnings.
+ * `reverseDoctorEarning` (consultations) also takes the fee back out of the doctor's earnings, in proportion.
  */
-export async function refundTransaction(id: string, reason: string, opts: { reverseDoctorEarning?: boolean } = {}): Promise<Transaction> {
-  return toTx(await api.post<TxRow>(`/admin/transactions/${encodeURIComponent(id)}/refund`, { reason, ...(opts.reverseDoctorEarning ? { reverseDoctorEarning: true } : {}) }))
+export async function refundTransaction(id: string, reason: string, opts: { reverseDoctorEarning?: boolean; amount?: number } = {}): Promise<Transaction> {
+  return toTx(await api.post<TxRow>(`/admin/transactions/${encodeURIComponent(id)}/refund`, { reason, ...(opts.amount !== undefined ? { amount: opts.amount } : {}), ...(opts.reverseDoctorEarning ? { reverseDoctorEarning: true } : {}) }))
 }
 
 /** POST /admin/transactions/:code/reconcile: asks the payment provider and applies what it reports (cash: 409). */

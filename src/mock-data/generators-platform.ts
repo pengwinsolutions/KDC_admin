@@ -142,7 +142,7 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   lateCancelFeePercent: 50, bookingHorizonDays: 60, slotHoldMinutes: 10, paymentHoldMinutes: 15, noShowAfterMinutes: 10, waitingRoomOpensMinutes: 10, doctorLateRefundMinutes: 15,
   freeFollowUpDays: 7, recordAccessDays: 90, prescriptionValidityDays: 30, doctorFeeMin: 100, doctorFeeMax: 10000, membershipGst: 18, payoutWeekday: '3', payoutClearanceHours: 48,
   pharmacyDeliveryFee: 39, pharmacyFreeDeliveryAbove: 300, pharmacyAcceptMinutes: 15, pharmacyPackLeadMinutes: 60, pharmacyAutoRoute: true, pharmacyFulfilment: 'delivery', pharmacyCommission: 8,
-  homeCollectionFee: 0, labVisitDiscount: 50, diagnosticsCommission: 15,
+  homeCollectionFee: 0, labVisitDiscount: 50, agentCashAlertAbove: 10000, diagnosticsCommission: 15,
   verificationSlaHours: 48, verifyRegistration: true, verifyQualification: true, verifyPhoto: true, verifyGovernmentId: true,
   maxFileSizeMb: 10, uploadJpeg: true, uploadPng: true, uploadHeic: true, uploadWebp: false, uploadPdf: true,
 }

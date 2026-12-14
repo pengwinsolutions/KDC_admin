@@ -11,7 +11,7 @@ import { errorText } from '@/lib/api/errors'
 import { dateTime } from '@/lib/format'
 import { act } from '@/lib/task'
 import { cn } from '@/lib/utils'
-import { approveReturn, CUSTOMER_RETURN_LABEL, CUSTOMER_RETURN_TONE, downloadCreditNote, getReturn, openCreditNote, paise, rejectReturn, returnPhoto, type CustomerReturn } from '@/services/portal/returns'
+import { approveReturn, closeReturnNotReceived, CUSTOMER_RETURN_LABEL, CUSTOMER_RETURN_TONE, downloadCreditNote, getReturn, openCreditNote, paise, rejectReturn, returnPhoto, type CustomerReturn } from '@/services/portal/returns'
 import { openForm } from '@/store/overlay.store'
 import { ProofPhoto } from '../order-wave2'
 import { MoneyRow, NoAccess, useCan } from '../wave5-ui'
@@ -107,6 +107,14 @@ export function PharmacyReturnDetailScreen({ code }: { code: string }) {
       submitLabel: 'Approve return',
       onSubmit: async ({ note }) => setUpdated(await act(() => approveReturn(r.code, note || undefined), 'Return approved')),
     })
+  const notReceived = () =>
+    openForm<{ note: string }>({
+      title: `Close ${r.code} as not received?`,
+      description: 'For packs that never came back: nothing is restocked or refunded, and the patient is told.',
+      fields: [{ name: 'note', label: 'What happened (shown to the patient)', type: 'textarea', required: true, full: true, placeholder: 'e.g. The patient didn’t hand the packs back within 14 days', validate: (v) => { const t = String(v ?? '').trim(); return t.length < 3 || t.length > 255 ? '3 to 255 characters.' : undefined } }],
+      submitLabel: 'Close return',
+      onSubmit: async ({ note }) => setUpdated(await act(() => closeReturnNotReceived(r.code, note.trim()), 'Return closed')),
+    })
   const pdf = (fn: () => Promise<void>) => fn().catch((e) => toast.error(errorText(e)))
   const cn_ = r.creditNote
   const packs = r.lines.reduce((t, l) => t + l.qty, 0)
@@ -126,6 +134,7 @@ export function PharmacyReturnDetailScreen({ code }: { code: string }) {
             <StatusBadge label={CUSTOMER_RETURN_LABEL[r.status]} tone={CUSTOMER_RETURN_TONE[r.status]} />
             {r.status === 'requested' && can('returns.approve') ? <Button variant="destructive-soft" onClick={() => setDialog('reject')}><XCircle />Reject</Button> : null}
             {r.status === 'requested' && can('returns.approve') ? <Button onClick={approve}><CheckCircle2 />Approve</Button> : null}
+            {r.status === 'approved' && can('returns.approve') ? <Button variant="destructive-soft" onClick={notReceived}><XCircle />Not received</Button> : null}
             {r.status === 'approved' && can('returns.edit') ? <Button onClick={() => setDialog('receive')}><PackageCheck />Receive packs</Button> : null}
             {r.status === 'received' && can('returns.approve') && cn_ ? <Button variant="success" onClick={() => setDialog('refund')}><Banknote />Refund {paise(cn_.totalPaise)}</Button> : null}
             {cn_ && can('billing.view') ? <Button variant="secondary" onClick={() => void pdf(() => downloadCreditNote(r.code, cn_.number))}><Download />Credit note PDF</Button> : null}

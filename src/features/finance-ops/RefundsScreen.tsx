@@ -20,7 +20,7 @@ const STATUS: Record<RefundStatus, { label: string; tone: Tone }> = {
   processed: { label: 'Refunded', tone: 'success' },
   failed: { label: 'Failed', tone: 'danger' },
   manual_pending: { label: 'Cash to hand back', tone: 'pending' },
-  manual_done: { label: 'Handed back', tone: 'success' },
+  manual_done: { label: 'Refunded manually', tone: 'success' },
 }
 const filters: FilterDef[] = [{ key: 'status', label: 'Statuses', options: (Object.keys(STATUS) as RefundStatus[]).map((value) => ({ value, label: STATUS[value].label })) }]
 const badge = (r: Refund) => <StatusBadge label={STATUS[r.status].label} tone={STATUS[r.status].tone} />
@@ -28,7 +28,8 @@ const badge = (r: Refund) => <StatusBadge label={STATUS[r.status].label} tone={S
 /**
  * Every refund: provider refunds are retried automatically; one that failed for good
  * can be queued again (Retry), and a cash refund is closed with the receipt or UTR it
- * was handed back with (Mark done). Both need payments.approve.
+ * was handed back with (Mark done); a failed one paid some other way is closed with its
+ * reference (Mark refunded outside KDC+). All need payments.approve.
  */
 export function RefundsScreen() {
   const [selected, setSelected] = useState<Refund | null>(null)
@@ -51,6 +52,19 @@ export function RefundsScreen() {
         refresh()
       },
     })
+  // A failed provider refund the team paid some other way (bank transfer, the old provider's dashboard).
+  const outside = (r: Refund) =>
+    confirmAction({
+      title: `Mark ${r.code} refunded outside KDC+?`,
+      description: `Only once ${rupee(r.amount)} has reached ${r.patient.name ?? r.patient.code} another way. The refund closes and won’t be retried. Recorded in the audit log.`,
+      confirmLabel: 'Mark refunded',
+      destructive: true,
+      reason: { label: 'Reference or note', placeholder: 'e.g. NEFT UTR HDFCN52026111412345', validate: (v) => (v.trim().length < 3 || v.trim().length > 80 ? 'Enter 3–80 characters.' : undefined) },
+      onConfirm: async (reference) => {
+        await act(() => completeRefund(r.code, reference.trim()), 'Refund marked refunded outside KDC+')
+        refresh()
+      },
+    })
 
   const columns: Column<Refund>[] = [
     { key: 'code', header: 'Refund', cell: (r) => <div className="min-w-0"><p className="tnum font-medium whitespace-nowrap text-ink-700">{r.code}</p><p className="tnum text-caption text-ink-500">{r.transaction}</p></div>, csv: (r) => r.code },
@@ -64,7 +78,7 @@ export function RefundsScreen() {
 
   const actions = (r: Refund): RowAction[] => [
     { label: 'View refund', icon: Eye, onSelect: () => setSelected(r) },
-    ...(canApprove && r.status === 'failed' ? [{ label: 'Retry refund', icon: RotateCcw, onSelect: () => retry(r) }] : []),
+    ...(canApprove && r.status === 'failed' ? [{ label: 'Retry refund', icon: RotateCcw, onSelect: () => retry(r) }, { label: 'Mark refunded outside KDC+', icon: CheckCheck, onSelect: () => outside(r) }] : []),
     ...(canApprove && r.status === 'manual_pending' ? [{ label: 'Mark done', icon: CheckCheck, onSelect: () => done(r) }] : []),
   ]
 
@@ -80,7 +94,7 @@ export function RefundsScreen() {
             title={rupee(selected.amount)}
             description={`${selected.code} · ${selected.transaction}`}
             badge={badge(selected)}
-            footer={canApprove && selected.status === 'failed' ? <Button onClick={() => retry(selected)}><RotateCcw />Retry refund</Button> : canApprove && selected.status === 'manual_pending' ? <Button onClick={() => done(selected)}><CheckCheck />Mark done</Button> : undefined}
+            footer={canApprove && selected.status === 'failed' ? <><Button variant="secondary" onClick={() => outside(selected)}><CheckCheck />Refunded outside KDC+</Button><Button onClick={() => retry(selected)}><RotateCcw />Retry refund</Button></> : canApprove && selected.status === 'manual_pending' ? <Button onClick={() => done(selected)}><CheckCheck />Mark done</Button> : undefined}
           >
             <KV items={[['Patient', `${selected.patient.name ?? '—'} (${selected.patient.code})`], ['For', `${humanize(selected.purpose)}${selected.ref ? ` · ${selected.ref}` : ''}`], ['Reason', selected.reason ?? '—'], ['Started by', selected.initiatedBy ? humanize(selected.initiatedBy) : '—'], ['Attempts', String(selected.attempts)], ['Provider refund', selected.providerRefundId ?? '—'], ['Reference', selected.reference ?? '—'], ['Started', dateTime(selected.createdAt)], ['Completed', dateTime(selected.processedAt)]]} />
             {selected.lastError ? <p className="mt-3 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">Last error: {selected.lastError}</p> : null}

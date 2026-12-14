@@ -10,7 +10,7 @@ import { useResource } from '@/hooks/useResource'
 import { LIVE } from '@/lib/api/config'
 import { count, dateTime, humanize } from '@/lib/format'
 import { act } from '@/lib/task'
-import { approveReturn, creditNotePdf, getReturn, moneyHistory, refundReturn, rejectReturn, returnPhoto, type CreditNote, type MoneyEvent, type PharmacyReturn } from '@/services/pharmacy-money.service'
+import { approveReturn, closeReturnNotReceived, creditNotePdf, getReturn, moneyHistory, refundReturn, rejectReturn, returnPhoto, type CreditNote, type MoneyEvent, type PharmacyReturn } from '@/services/pharmacy-money.service'
 import { can } from '@/store/session.store'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { NeedsServer } from '../inventory/shared'
@@ -65,6 +65,7 @@ export function ReturnDetailScreen({ code }: { code: string }) {
       onSubmit: async (v) => done(await act(() => approveReturn(r.code, v.note || undefined), 'Return approved')),
     })
   const reject = () => confirmAction({ title: `Reject ${r.code}?`, description: 'The patient sees your reason.', destructive: true, confirmLabel: 'Reject return', reason: { label: 'Reason (shown to the patient)', placeholder: 'e.g. Seal intact and within shelf life; not a defect' }, onConfirm: async (note) => done(await act(() => rejectReturn(r.code, note.trim()), 'Return rejected')) })
+  const notReceived = () => confirmAction({ title: `Close ${r.code} as not received?`, description: 'For packs that never came back: nothing is restocked or refunded, and the patient is told.', destructive: true, confirmLabel: 'Close return', reason: { label: 'What happened (shown to the patient)', placeholder: 'e.g. The patient didn’t hand the packs back within 14 days' }, onConfirm: async (note) => done(await act(() => closeReturnNotReceived(r.code, note.trim()), 'Return closed')) })
   const refund = () =>
     cod
       ? openForm<{ reference: string; paidBy: string }>({
@@ -98,6 +99,7 @@ export function ReturnDetailScreen({ code }: { code: string }) {
             {r.creditNote ? <Button variant="secondary" onClick={() => void dl.run('cn', () => creditNotePdf(r.code), `${r.creditNote!.number.replace(/\//g, '-')}.pdf`)} disabled={dl.busy === 'cn'}><Download />{dl.busy === 'cn' ? 'Downloading…' : 'Credit note PDF'}</Button> : null}
             {r.status === 'requested' && approver ? <Button variant="destructive-soft" onClick={reject}><XCircle />Reject</Button> : null}
             {r.status === 'requested' && approver ? <Button onClick={approve}><CheckCircle2 />Approve</Button> : null}
+            {r.status === 'approved' && approver ? <Button variant="destructive-soft" onClick={notReceived}><XCircle />Not received</Button> : null}
             {r.status === 'approved' && editor ? <Button variant="success" onClick={() => setReceiving(true)}><PackageCheck />Receive</Button> : null}
             {r.status === 'received' && approver ? <Button onClick={refund}><Banknote />{cod ? 'Record cash refund' : 'Refund'}</Button> : null}
           </>

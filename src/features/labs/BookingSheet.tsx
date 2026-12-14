@@ -62,7 +62,8 @@ function Content({ code, onChanged }: { code: string; onChanged: () => void }) {
 
   const allowed = (a: string) => b.allowedActions.includes(a) && can(NEEDS[a] ?? 'labs.edit')
   const live = b.people.filter((p) => !p.dropped)
-  const publishable = live.filter((p) => p.report?.status === 'processing')
+  // While one person is collected again, only people whose samples are at the lab can be reported.
+  const publishable = live.filter((p) => p.report?.status === 'processing' && (b.status === 'processing' || p.samples.some((x) => x.status === 'collected')))
   const amendable = live.filter((p) => p.report?.status === 'ready')
   const city = b.address?.city || b.lab?.city || ''
   // Cancel, Reschedule and Reject sample all need a reason code from this list.

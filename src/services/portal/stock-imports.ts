@@ -74,6 +74,24 @@ export interface StockImport {
   createdAt: string
 }
 
+/**
+ * The server finds a repeated medicine + batch within one check request only: this marks the later
+ * rows of one across requests (or after a single row was checked again) as errors, as the server would.
+ */
+export function markRepeats(rows: CheckedRow[]): CheckedRow[] {
+  const seen = new Map<string, number>()
+  return rows.map((c) => {
+    if (!c.line) return c
+    const key = `${c.line.medicineCode}:${c.line.batchNo.toUpperCase()}`
+    const first = seen.get(key)
+    if (first === undefined) {
+      seen.set(key, c.row)
+      return c
+    }
+    return { ...c, status: 'error', line: null, errors: { ...c.errors, batchNo: `Same medicine and batch as row ${first}: combine them into one row` } }
+  })
+}
+
 /** Rows per check request, and lines per import (the server takes up to 2,000). */
 const CHECK_CHUNK = 1000
 export const IMPORT_CHUNK = 2000
@@ -89,7 +107,7 @@ export function stockImportsApi(base: StoreApiBase) {
         out.push(...r.rows)
         onProgress?.(Math.min(rows.length, i + CHECK_CHUNK))
       }
-      return out
+      return markRepeats(out)
     },
     importLines: (body: { fileName: string | null; fileHash: string | null; allowDuplicate?: boolean; lines: StockImportLine[] }) => api.post<ImportResult>(`${base}/stock-imports`, body),
     list: (page = 1, limit = 10) => api.get<Paged<StockImport>>(`${base}/stock-imports`, { page, limit }),
