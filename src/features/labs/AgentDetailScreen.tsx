@@ -6,6 +6,7 @@ import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveConta
 import { AlertTriangle, ArrowLeft, Banknote, Bike, CheckCircle2, ChevronRight, Copy, Eye, History, IdCard, Loader2, MapPin, PackageX, Pencil, Phone, Pin, PinOff, Power, Scale, ShieldAlert, StickyNote, Timer } from 'lucide-react'
 import { EmptyState, ErrorState, KV, Panel, SectionTitle, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
+import { AgentPasswordButton } from './AgentLogin'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -32,6 +33,7 @@ import {
   revealAgentContact,
   setAgentNotePinned,
   setAgentStatus,
+  changeAgentMobile,
   VEHICLE_LABEL,
   type AgentContact,
   type AgentDelivery,
@@ -98,6 +100,23 @@ export function recordDeposit(a: { code: string; name: string }, inHand: number,
     submitLabel: 'Record deposit',
     onSubmit: async (v) => {
       await act(() => depositAgentCash(a.code, { amount: Number(v.amount), reference: v.reference, ...(v.note ? { note: v.note } : {}) }), (r) => `Deposit recorded · ${rupee(r.summary.cashInHand)} still in hand`)
+      done()
+    },
+  })
+}
+
+/** A new sign-in number: the agent is signed out and signs in with it and the same password. */
+function changeMobile(a: { code: string; name: string }, done: () => void) {
+  openForm<{ mobile: string; reason: string }>({
+    title: `Change mobile number · ${a.name}`,
+    description: 'The new number becomes their sign-in username. They’re signed out of the agent app on every device and sign in again with the new number and the same password. Customers and dispatch see the new number.',
+    fields: [
+      { name: 'mobile', label: 'New mobile number', type: 'tel', required: true, placeholder: '98765 43210', validate: (v) => (/^[6-9]\d{9}$/.test(String(v).replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '')) ? undefined : 'A 10-digit Indian mobile number.') },
+      { name: 'reason', label: 'Reason', type: 'textarea', required: true, full: true, placeholder: 'e.g. Agent changed SIM; confirmed on a call with their supervisor', validate: (v) => (String(v).trim().length < 5 ? 'At least 5 characters.' : String(v).length > 300 ? 'At most 300 characters.' : undefined) },
+    ],
+    submitLabel: 'Change number',
+    onSubmit: async (v) => {
+      await act(() => changeAgentMobile(a.code, v.mobile, v.reason.trim()), 'Mobile number changed · agent signed out')
       done()
     },
   })
@@ -184,6 +203,15 @@ export function AgentDetailScreen({ code }: { code: string }) {
               <span className="text-caption text-ink-400">Last active <When iso={a.lastActiveAt} /></span>
             </div>
             {a.status === 'blocked' ? <p className="mt-2 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">The account is blocked under Admin users: the agent can’t sign in or be assigned.</p> : null}
+            {a.signIn && a.status !== 'blocked' ? (
+              <p className={cn('mt-2 rounded-chip px-3 py-2 text-caption', !a.signIn.hasPassword ? 'bg-caution-50 text-caution-700' : 'bg-ink-50 text-ink-600')}>
+                {!a.signIn.hasPassword
+                  ? 'No app password yet: set one so they can sign in to the Agent app with their mobile number.'
+                  : a.signIn.mustChangePassword
+                    ? 'Signs in with their mobile number and password. Still the temporary password: they set their own at first sign-in.'
+                    : 'Signs in to the Agent app with their mobile number and their own password.'}
+              </p>
+            ) : null}
           </div>
           <div className="flex w-full flex-wrap gap-2 sm:w-auto">
             {contact ? (
@@ -196,6 +224,8 @@ export function AgentDetailScreen({ code }: { code: string }) {
                 <Link href={editAgentHref(a.code)}><Pencil />Edit</Link>
               </Button>
             ) : null}
+            {canEdit && a.agentStatus === 'active' && a.status !== 'blocked' ? <AgentPasswordButton agent={a} onDone={res.reload} /> : null}
+            {canEdit && a.status !== 'blocked' ? <Button variant="secondary" size="sm" onClick={() => changeMobile(a, res.reload)}><Phone />Change mobile</Button> : null}
             {canEdit && a.cash.cashInHand > 0 ? <Button variant="secondary" size="sm" onClick={() => recordDeposit(a, a.cash.cashInHand, res.reload)}><Banknote />Record deposit</Button> : null}
             {canEdit && a.status !== 'blocked' ? (
               a.agentStatus === 'active' ? (

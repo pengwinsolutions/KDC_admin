@@ -62,6 +62,9 @@ export interface PatientStats {
 }
 
 export interface PatientMedical {
+  /** The family member's id (edits go to /admin/patients/:id/members/:memberId). */
+  memberId?: string
+  dob?: string
   name: string
   relation: string
   isSelf: boolean
@@ -86,6 +89,31 @@ export interface PatientAddress {
   pincode: string
   phone: string
   isDefault: boolean
+}
+
+/** Support's edits to a patient's family, medical details and addresses (the patient app's rules). */
+export interface PatientMemberInput {
+  relation?: string
+  name?: string
+  dob?: string
+  gender?: string
+}
+export interface PatientMedicalInput {
+  bloodGroup?: string | null
+  heightCm?: number | null
+  weightKg?: number | null
+  allergies?: string[]
+  conditions?: string[]
+  medications?: string[]
+  surgeries?: string[]
+}
+export interface PatientAddressInput {
+  label?: string
+  line?: string
+  area?: string
+  city?: string | null
+  pincode?: string
+  phone?: string
 }
 
 export interface PatientDetail extends Patient {
@@ -401,6 +429,24 @@ export interface DoctorBlock {
   startTime: string | null
   endTime: string | null
   note: string | null
+}
+
+/** PUT /admin/doctors/:id/schedule: the whole week (days left out, or with no sessions, are off). */
+export interface DoctorScheduleInput {
+  slotMinutes: number
+  breakFrom: string | null
+  breakTo: string | null
+  days: { weekday: number; sessions: { from: string; to: string }[]; modes: ConsultMode[] }[]
+}
+
+export interface DoctorTimeOffInput {
+  reason: 'personal' | 'meeting' | 'leave' | 'emergency' | 'other'
+  fromDate: string
+  toDate: string
+  allDay: boolean
+  startTime?: string
+  endTime?: string
+  note?: string
 }
 
 export interface DoctorScheduleSummary {

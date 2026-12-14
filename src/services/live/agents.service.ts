@@ -3,7 +3,7 @@ import { listQuery, mapPage, pagedList, type ListMapping } from '@/lib/api/list'
 import type { ListParams, Paged } from '@/types'
 import { servicesOf, type AgentDelivery, type DeliveryOutcome } from '../agents.types'
 import type { ServiceArea } from '../agents.types'
-import type { AgentBulkResult, AgentContact, AgentInput, AgentJob, AgentJobOutcome, AgentNote, AgentStats, AgentTimelineEntry, AgentWeek, CashEntry, CashSummary, FieldAgentDetail, FieldAgentRow } from '../agents.types'
+import type { AgentLogin, AgentBulkResult, AgentContact, AgentInput, AgentJob, AgentJobOutcome, AgentNote, AgentStats, AgentTimelineEntry, AgentWeek, CashEntry, CashSummary, FieldAgentDetail, FieldAgentRow } from '../agents.types'
 
 /**
  * Labs → Field agents against /admin/agents (diagnostics module) and POST /admin/agents
@@ -27,6 +27,10 @@ export const listAgents = (params: ListParams): Promise<Paged<FieldAgentRow>> =>
   pagedList(params, async (p) => mapPage(await api.get<Paged<Row>>('/admin/agents/roster', listQuery(p, MAPPING)), toRow))
 
 export const getAgentStats = () => api.get<AgentStats>('/admin/agents/roster/stats')
+
+/** POST /admin/agents/:code/login: a temporary agent-app password (empty: generated), shown once; signs them out everywhere. */
+export const changeAgentMobile = (code: string, mobile: string, reason: string): Promise<{ code: string; mobile: string }> => api.post(`/admin/agents/${enc(code)}/mobile`, { mobile, reason })
+export const setAgentPassword = (code: string, password?: string): Promise<AgentLogin> => api.post<AgentLogin>(`/admin/agents/${enc(code)}/login`, password ? { password } : {})
 
 export async function revealAgentContact(code: string): Promise<AgentContact> {
   const r = await api.post<{ mobile: string | null; email: string | null; emergencyPhone: string | null }>(`/admin/agents/${enc(code)}/reveal-contact`)
@@ -81,7 +85,7 @@ export async function registerFieldAgent(v: AgentInput): Promise<{ code: string 
   const body = profileBody(v)
   // On register an empty value is simply left out.
   for (const k of Object.keys(body)) if (body[k] === null) delete body[k]
-  const r = await api.post<{ agentCode: string }>('/admin/agents', { ...body, mobile: v.mobile, ...(v.email ? { email: v.email } : {}) })
+  const r = await api.post<{ agentCode: string }>('/admin/agents', { ...body, mobile: v.mobile, ...(v.email ? { email: v.email } : {}), ...(v.password ? { password: v.password } : {}) })
   return { code: r.agentCode }
 }
 

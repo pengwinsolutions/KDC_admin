@@ -8,6 +8,8 @@ export const {
   listAgents,
   getAgentStats,
   revealAgentContact,
+  setAgentPassword,
+  changeAgentMobile,
   exportAgents,
   bulkAgents,
   getFieldAgent,

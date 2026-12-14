@@ -10,6 +10,8 @@ import type {
   DoctorReviews,
   DoctorRow,
   DoctorScheduleSummary,
+  DoctorScheduleInput,
+  DoctorTimeOffInput,
   DoctorStats,
   DoctorStatus,
   DoctorVerificationRecord,
@@ -357,6 +359,11 @@ export const getDoctorFinance = (id: string) =>
       bank: d?.bank?.account ? { bankName: d.bank.name || 'HDFC Bank', holder: d.bank.holder, account: d.bank.account, ifsc: d.bank.ifsc || 'HDFC0000123', branch: 'Jubilee Hills, Hyderabad', type: 'Savings', status: 'verified', failureReason: null, pan: 'ABCPM••••K', verifiedAt: d.verifiedAt || null, submittedAt: d.joinedAt } : null,
     }
   })
+
+// Demo: the schedule above is generated, so saving is accepted but not shown.
+export const saveDoctorSchedule = (_id: string, _input: DoctorScheduleInput): Promise<void> => respond(() => undefined)
+export const addDoctorTimeOff = (_id: string, _input: DoctorTimeOffInput): Promise<{ cancelledAppointments: string[] }> => respond(() => ({ cancelledAppointments: [] }))
+export const removeDoctorTimeOff = (_id: string, _blockId: string): Promise<void> => respond(() => undefined)
 
 /** GET /admin/doctors/:id/schedule */
 export const getDoctorSchedule = (id: string) =>

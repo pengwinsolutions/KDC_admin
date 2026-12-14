@@ -2,7 +2,7 @@ import { api, saveBlob } from '@/lib/api/http'
 import { ApiError } from '@/lib/api/errors'
 import { can } from '@/store/session.store'
 import { listQuery, mapPage, pagedList, type ListMapping } from '@/lib/api/list'
-import type { FamilyMember, Gender, ListParams, Paged, Patient, PatientBulkResult, PatientDetail, PatientDocument, PatientMedical, PatientNote, PatientStats, PatientStatus, PatientTimelineEntry } from '@/types'
+import type { FamilyMember, Gender, ListParams, Paged, Patient, PatientBulkResult, PatientDetail, PatientDocument, PatientAddressInput, PatientMedical, PatientMedicalInput, PatientMemberInput, PatientNote, PatientStats, PatientStatus, PatientTimelineEntry } from '@/types'
 import type * as mock from '../mock/patients.service'
 import { listAppointments } from './appointments.service'
 import { listBookings } from './labs.service'
@@ -61,7 +61,7 @@ interface MedicalRow {
 }
 
 interface Detail extends Row {
-  members: { isSelf: boolean; name: string; relation: string; age: number; dob?: string; gender: string; bloodGroup: string | null; medical: MedicalRow }[]
+  members: { id: number; isSelf: boolean; name: string; relation: string; age: number; dob?: string; gender: string; bloodGroup: string | null; medical: MedicalRow }[]
   addresses: { id: number; label: string; line: string; area: string; city: string | null; pincode: string; phone: string; isDefault: boolean }[]
   documents: number
   notes: number
@@ -127,7 +127,7 @@ function toDetail(d: Detail): PatientDetail {
   const base = toPatient(d)
   const self = d.members.find((m) => m.isSelf)
   const family: FamilyMember[] = d.members.filter((m) => !m.isSelf).map((m) => ({ name: m.name, relation: title(m.relation), age: m.age, gender: gender(m.gender), blood: blood(m.bloodGroup) }))
-  const medical: PatientMedical[] = d.members.map((m) => ({ name: m.name, relation: title(m.relation), isSelf: m.isSelf, age: m.age, gender: title(m.gender), blood: blood(m.bloodGroup), ...m.medical }))
+  const medical: PatientMedical[] = d.members.map((m) => ({ memberId: String(m.id), dob: m.dob, name: m.name, relation: title(m.relation), isSelf: m.isSelf, age: m.age, gender: title(m.gender), blood: blood(m.bloodGroup), ...m.medical }))
   return {
     ...base,
     dob: self?.dob ?? null,
@@ -309,3 +309,14 @@ export async function notifyPatient(id: string, title: string, body = ''): Promi
   const r = await api.post<{ sent: boolean }>(`/admin/patients/${encodeURIComponent(id)}/notify`, { title: title.trim(), body: body.trim() })
   return r.sent
 }
+
+/* Family, medical details and addresses, edited by support (audited on the server). */
+const P = (id: string) => `/admin/patients/${encodeURIComponent(id)}`
+export const addPatientMember = async (id: string, input: PatientMemberInput): Promise<void> => void (await api.post(`${P(id)}/members`, input))
+export const updatePatientMember = async (id: string, memberId: string, input: PatientMemberInput): Promise<void> => void (await api.patch(`${P(id)}/members/${encodeURIComponent(memberId)}`, input))
+export const removePatientMember = async (id: string, memberId: string): Promise<void> => void (await api.del(`${P(id)}/members/${encodeURIComponent(memberId)}`))
+export const updatePatientMedical = async (id: string, memberId: string, input: PatientMedicalInput): Promise<void> => void (await api.put(`${P(id)}/members/${encodeURIComponent(memberId)}/medical`, input))
+export const addPatientAddress = async (id: string, input: PatientAddressInput): Promise<void> => void (await api.post(`${P(id)}/addresses`, input))
+export const updatePatientAddress = async (id: string, addressId: string, input: PatientAddressInput): Promise<void> => void (await api.patch(`${P(id)}/addresses/${encodeURIComponent(addressId)}`, input))
+export const setPatientDefaultAddress = async (id: string, addressId: string): Promise<void> => void (await api.post(`${P(id)}/addresses/${encodeURIComponent(addressId)}/default`))
+export const removePatientAddress = async (id: string, addressId: string): Promise<void> => void (await api.del(`${P(id)}/addresses/${encodeURIComponent(addressId)}`))

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Activity as ActivityIcon, AlertTriangle, ArrowLeft, Ban, Bell, ChevronRight, Copy, Crown, ExternalLink, FileText, FlaskConical, History, MapPin, Pencil, Pill, Pin, PinOff, RotateCcw, ShieldCheck, Smartphone, StickyNote, UserRound, Users, Video, Wallet } from 'lucide-react'
+import { Activity as ActivityIcon, AlertTriangle, ArrowLeft, Ban, Bell, ChevronRight, Copy, Crown, ExternalLink, FileText, FlaskConical, History, MapPin, Pencil, Pill, Pin, PinOff, RotateCcw, ShieldCheck, Smartphone, StickyNote, Trash2, UserRound, Users, Plus, Video, Wallet } from 'lucide-react'
 import { EmptyState, ErrorState, InfoCard, KV, Panel, SectionTitle, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -22,6 +22,7 @@ import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { PatientDetail, PatientDocument, PatientNote, PatientTimelineEntry, PharmacyOrder } from '@/types'
 import { OrderLines } from '../pharmacy/OrderLines'
+import { addAddress, addMember, editAddress, editMedical, editMember, makeDefaultAddress, removeAddress, removeMember } from './care-actions'
 import { changeMobileForm, editHref, reactivatePatient, sendPatientNotification, suspendPatient } from './patient-actions'
 import { PatientAvatar, When, relative, usePatientUrl } from './shared'
 
@@ -177,7 +178,7 @@ export function PatientDetailScreen({ id }: { id: string }) {
           </TabsList>
 
           <TabsContent value="overview">
-            <Overview p={p} />
+            <Overview p={p} canEdit={canEdit} onChanged={reload} />
           </TabsContent>
 
           <TabsContent value="appointments">
@@ -231,10 +232,20 @@ export function PatientDetailScreen({ id }: { id: string }) {
                     <p className="text-ink-700">{ad.line}</p>
                     <p className="text-ink-500">{[ad.area, ad.city, ad.pincode].filter(Boolean).join(', ')}</p>
                     <p className="tnum mt-1 text-caption text-ink-400">Phone {ad.phone}</p>
+                    {canEdit ? (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => editAddress(p, ad, reload)}><Pencil />Edit</Button>
+                        {!ad.isDefault ? <Button variant="ghost" size="sm" onClick={() => void makeDefaultAddress(p, ad, reload)}><MapPin />Make default</Button> : null}
+                        <Button variant="ghost" size="sm" onClick={() => removeAddress(p, ad, reload)}><Trash2 />Remove</Button>
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ul>
             ) : <EmptyState title="No saved addresses" body="Patients add delivery and collection addresses in the app." />}
+            {canEdit && p.medical.some((m) => m.isSelf) ? (
+              <Button variant="secondary" size="sm" className="mt-3" onClick={() => addAddress(p, reload)}><Plus />Add address</Button>
+            ) : null}
           </TabsContent>
 
           <TabsContent value="documents">
@@ -284,7 +295,7 @@ function BackLink() {
   )
 }
 
-function Overview({ p }: { p: PatientDetail }) {
+function Overview({ p, canEdit, onChanged }: { p: PatientDetail; canEdit: boolean; onChanged: () => void }) {
   const self = p.medical.find((m) => m.isSelf)
   const family = p.medical.filter((m) => !m.isSelf)
   const list = (items: string[], empty: string) => (items.length ? items.join(', ') : <span className="text-ink-400">{empty}</span>)
@@ -323,7 +334,7 @@ function Overview({ p }: { p: PatientDetail }) {
         </InfoCard>
       </div>
       <div className="space-y-4">
-        <InfoCard icon={ShieldCheck} title="Medical information" tint="from-cyan-500 to-cyan-600">
+        <InfoCard icon={ShieldCheck} title="Medical information" tint="from-cyan-500 to-cyan-600" actions={canEdit && self?.memberId ? <Button variant="ghost" size="sm" onClick={() => editMedical(p, self, onChanged)}><Pencil />Edit</Button> : null}>
           {self ? (
             <KV
               items={[
@@ -337,9 +348,9 @@ function Overview({ p }: { p: PatientDetail }) {
               ]}
             />
           ) : <p className="text-body-sm text-ink-500">The patient hasn’t finished their profile in the app.</p>}
-          <p className="mt-3 text-caption text-ink-400">Entered by the patient in the app; read-only here.</p>
+          <p className="mt-3 text-caption text-ink-400">Entered by the patient in the app{canEdit ? ', or by support (recorded in Activity)' : ''}.</p>
         </InfoCard>
-        <InfoCard icon={Users} title="Family" tint="from-fuchsia-500 to-fuchsia-600">
+        <InfoCard icon={Users} title="Family" tint="from-fuchsia-500 to-fuchsia-600" actions={canEdit && self ? <Button variant="ghost" size="sm" onClick={() => addMember(p, onChanged)}><Plus />Add member</Button> : null}>
           {family.length ? (
             <ul className="divide-y divide-ink-50">
               {family.map((f) => (
@@ -350,6 +361,13 @@ function Overview({ p }: { p: PatientDetail }) {
                   </div>
                   {f.allergies.length ? <p className="mt-0.5 text-caption font-medium text-critical-700">Allergies: {f.allergies.join(', ')}</p> : null}
                   {f.conditions.length ? <p className="mt-0.5 text-caption text-ink-500">Conditions: {f.conditions.join(', ')}</p> : null}
+                  {canEdit && f.memberId ? (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      <Button variant="ghost" size="sm" onClick={() => editMember(p, f, onChanged)}><Pencil />Edit</Button>
+                      <Button variant="ghost" size="sm" onClick={() => editMedical(p, f, onChanged)}><ShieldCheck />Medical</Button>
+                      <Button variant="ghost" size="sm" onClick={() => removeMember(p, f, onChanged)}><Trash2 />Remove</Button>
+                    </div>
+                  ) : null}
                 </li>
               ))}
             </ul>

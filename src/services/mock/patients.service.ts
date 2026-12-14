@@ -1,4 +1,4 @@
-import type { ListParams, Paged, Patient, PatientBulkResult, PatientDetail, PatientDocument, PatientNote, PatientStats, PatientStatus, PatientTimelineEntry } from '@/types'
+import type { ListParams, Paged, Patient, PatientBulkResult, PatientAddressInput, PatientDetail, PatientDocument, PatientMedicalInput, PatientMemberInput, PatientNote, PatientStats, PatientStatus, PatientTimelineEntry } from '@/types'
 import { DAY, nowIso, nowMs } from '@/lib/clock'
 import { downloadCsv } from '@/lib/csv'
 import { actorName, ApiError, audit, byId, commit, db, nextId, query, respond } from './core'
@@ -346,3 +346,14 @@ export const notifyPatient = (id: string, title: string, body = '') =>
     audit(`Sent message "${title}"${body ? ` (${body.length} characters)` : ''}`, id)
     return true
   })
+
+// Demo: family, medical and address edits are accepted but not kept (the demo patient is generated).
+const accepted = (): Promise<void> => respond(() => undefined)
+export const addPatientMember = (_id: string, _input: PatientMemberInput) => accepted()
+export const updatePatientMember = (_id: string, _memberId: string, _input: PatientMemberInput) => accepted()
+export const removePatientMember = (_id: string, _memberId: string) => accepted()
+export const updatePatientMedical = (_id: string, _memberId: string, _input: PatientMedicalInput) => accepted()
+export const addPatientAddress = (_id: string, _input: PatientAddressInput) => accepted()
+export const updatePatientAddress = (_id: string, _addressId: string, _input: PatientAddressInput) => accepted()
+export const setPatientDefaultAddress = (_id: string, _addressId: string) => accepted()
+export const removePatientAddress = (_id: string, _addressId: string) => accepted()

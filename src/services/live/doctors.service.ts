@@ -16,6 +16,8 @@ import type {
   DoctorReviews,
   DoctorRow,
   DoctorScheduleSummary,
+  DoctorScheduleInput,
+  DoctorTimeOffInput,
   DoctorStats,
   DoctorStatus,
   DoctorVerificationRecord,
@@ -259,6 +261,20 @@ export async function getDoctorSchedule(id: string): Promise<DoctorScheduleSumma
     `/admin/doctors/${encodeURIComponent(id)}/schedule`,
   )
   return { ...r.schedule, weeklyHours: r.weeklyHours, upcomingBlocks: r.upcomingBlocks.map((b) => ({ ...b, id: String(b.id) })), recentBlocks: r.recentBlocks.map((b) => ({ ...b, id: String(b.id) })), week: r.days, nextSlots: r.nextSlots }
+}
+
+/** PUT /admin/doctors/:id/schedule: the weekly consultation timings (audited; booked appointments stay). */
+export async function saveDoctorSchedule(id: string, input: DoctorScheduleInput): Promise<void> {
+  await api.put(`/admin/doctors/${encodeURIComponent(id)}/schedule`, input)
+}
+
+/** POST /admin/doctors/:id/time-off: appointments inside it are cancelled and refunded in full. */
+export function addDoctorTimeOff(id: string, input: DoctorTimeOffInput): Promise<{ cancelledAppointments: string[] }> {
+  return api.post<{ cancelledAppointments: string[] }>(`/admin/doctors/${encodeURIComponent(id)}/time-off`, input)
+}
+
+export async function removeDoctorTimeOff(id: string, blockId: string): Promise<void> {
+  await api.del(`/admin/doctors/${encodeURIComponent(id)}/time-off/${encodeURIComponent(blockId)}`)
 }
 
 export async function listDoctorReviews(id: string, page = 1, rating?: number): Promise<DoctorReviews> {

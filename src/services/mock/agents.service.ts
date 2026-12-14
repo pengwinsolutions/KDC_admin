@@ -1,7 +1,7 @@
 import { DAY, nowMs } from '@/lib/clock'
 import { ApiError } from '@/lib/api/errors'
 import type { ListParams, Paged } from '@/types'
-import type { AgentBulkResult, AgentContact, AgentDelivery, AgentInput, AgentJob, AgentJobOutcome, AgentLiveState, AgentNote, AgentStats, AgentTimelineEntry, AgentWeek, CashEntry, CashSummary, DeliveryOutcome, FieldAgentDetail, FieldAgentRow } from '../agents.types'
+import type { AgentLogin, AgentBulkResult, AgentContact, AgentDelivery, AgentInput, AgentJob, AgentJobOutcome, AgentLiveState, AgentNote, AgentStats, AgentTimelineEntry, AgentWeek, CashEntry, CashSummary, DeliveryOutcome, FieldAgentDetail, FieldAgentRow } from '../agents.types'
 import { respond } from './core'
 import type { ServiceArea } from '../agents.types'
 
@@ -357,6 +357,19 @@ export const getAgentStats = (): Promise<AgentStats> =>
       overloaded: rows.filter((r) => r.utilisationPct >= 90).length,
       lowOnTime: rows.filter((r) => r.onTimePct30d !== null && r.onTimePct30d < 80).length,
     }
+  })
+
+export const changeAgentMobile = (c: string, mobile: string, _reason: string): Promise<{ code: string; mobile: string }> =>
+  respond(() => {
+    const a = find(c)
+    a.mobile = mobile
+    return { code: c, mobile }
+  })
+
+export const setAgentPassword = (c: string, password?: string): Promise<AgentLogin> =>
+  respond(() => {
+    const a = find(c)
+    return { username: a.mobile, agentCode: c, password: password || 'Demo-Agent-2026', generated: !password }
   })
 
 export const revealAgentContact = (c: string): Promise<AgentContact> =>

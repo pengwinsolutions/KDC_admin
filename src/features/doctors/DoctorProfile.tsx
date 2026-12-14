@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { ArrowLeft, Award, Ban, CalendarClock, CalendarOff, Copy, ExternalLink, Eye, EyeOff, FileText, History, Info, IndianRupee, Lock, LockOpen, MapPin, Pencil, Pin, PinOff, RotateCcw, ShieldCheck, Star, StickyNote, Timer, TrendingUp, UserRound, UserX, Video, Wallet } from 'lucide-react'
+import { ArrowLeft, Award, Ban, CalendarClock, CalendarOff, Copy, ExternalLink, Eye, EyeOff, FileText, History, Info, IndianRupee, Lock, LockOpen, MapPin, Pencil, Pin, PinOff, RotateCcw, ShieldCheck, Star, StickyNote, Timer, Trash2, TrendingUp, UserRound, UserX, Video, Wallet } from 'lucide-react'
 import { DataTable, type Column } from '@/components/data/data-table'
 import { Avatar, EmptyState, ErrorState, InfoCard, KV, Panel, SectionTitle, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -22,6 +22,8 @@ import {
   getDoctorFinance,
   getDoctorPerformance,
   getDoctorSchedule,
+  addDoctorTimeOff,
+  removeDoctorTimeOff,
   getDoctorTimeline,
   getDoctorVerification,
   listDoctorAppointments,
@@ -31,10 +33,12 @@ import {
   setDoctorNotePinned,
   setDoctorReviewPublished,
 } from '@/services/doctors.service'
-import { confirmAction } from '@/store/overlay.store'
+import { confirmAction, openForm } from '@/store/overlay.store'
+import { Dialog } from '@/components/ui/dialog'
+import { ScheduleEditor } from './ScheduleEditor'
 import { ApolloToggle } from './ApolloToggle'
 import { can } from '@/store/session.store'
-import type { Appointment, ConsultMode, DoctorDetail, DoctorVerificationRecord, DoctorPerformanceWindow, ListParams, PatientNote, PatientTimelineEntry } from '@/types'
+import type { Appointment, ConsultMode, DoctorDetail, DoctorTimeOffInput, DoctorVerificationRecord, DoctorPerformanceWindow, ListParams, PatientNote, PatientTimelineEntry } from '@/types'
 import { TimelineItem } from '../patients/PatientDetailScreen'
 import { ConsultsByMonth, EarningsByMonth, RatingTrend } from './charts'
 import { changeDoctorStatus, editHref, markOnLeave, suspendDoctor } from './doctor-actions'
@@ -184,7 +188,7 @@ export function DoctorProfile({ id }: { id: string }) {
             <TabsTrigger value="activity">Activity</TabsTrigger>
           </TabsList>
           <TabsContent value="overview"><Overview d={d} /></TabsContent>
-          <TabsContent value="schedule">{tab === 'schedule' ? <Schedule id={d.id} /> : null}</TabsContent>
+          <TabsContent value="schedule">{tab === 'schedule' ? <Schedule d={d} canEdit={canEdit} /> : null}</TabsContent>
           {canAppointments ? <TabsContent value="appointments">{tab === 'appointments' ? <Appointments d={d} /> : null}</TabsContent> : null}
           {finance ? <TabsContent value="earnings">{tab === 'earnings' ? <Earnings id={d.id} /> : null}</TabsContent> : null}
           <TabsContent value="reviews">{tab === 'reviews' ? <Reviews id={d.id} /> : null}</TabsContent>
@@ -318,18 +322,61 @@ function PerformanceTable({ w30, w90 }: { w30: DoctorPerformanceWindow; w90: Doc
   )
 }
 
-function Schedule({ id }: { id: string }) {
+const TIME_OFF_REASONS = ['leave', 'personal', 'meeting', 'emergency', 'other'] as const
+
+function Schedule({ d, canEdit }: { d: DoctorDetail; canEdit: boolean }) {
+  const id = d.id
   const res = useResource(useCallback(() => getDoctorSchedule(id), [id]), id)
+  const [editing, setEditing] = useState(false)
   if (res.error) return <ErrorState message={res.error} onRetry={res.reload} />
   if (!res.data) return <Skeleton className="h-60" />
   const s = res.data
-  const block = (b: (typeof s.upcomingBlocks)[number]) => (
+  const today = new Date().toISOString().slice(0, 10)
+  const addTimeOff = () =>
+    openForm<{ reason: DoctorTimeOffInput['reason']; fromDate: string; toDate: string; allDay: boolean; startTime: string; endTime: string; note: string }>({
+      title: `Add time off · ${d.name}`,
+      description: 'Patients can’t book in this time. Appointments already booked in it are cancelled and the patients refunded in full.',
+      fields: [
+        { name: 'reason', label: 'Reason', type: 'select', required: true, options: TIME_OFF_REASONS.map((r) => ({ value: r, label: humanize(r) })) },
+        { name: 'allDay', label: 'All day', type: 'switch' },
+        { name: 'fromDate', label: 'From', type: 'date', required: true, validate: (v) => (String(v) < today ? 'Not in the past.' : undefined) },
+        { name: 'toDate', label: 'To', type: 'date', required: true, validate: (v, all) => (String(v) < String(all.fromDate) ? 'On or after the start date.' : undefined) },
+        { name: 'startTime', label: 'Start time', type: 'time', hint: 'When not all day.', validate: (v, all) => (!all.allDay && !v ? 'Set a start time, or choose all day.' : undefined) },
+        { name: 'endTime', label: 'End time', type: 'time', validate: (v, all) => (!all.allDay && (!v || String(v) <= String(all.startTime)) ? 'After the start time.' : undefined) },
+        { name: 'note', label: 'Note (optional)', type: 'textarea', full: true, placeholder: 'e.g. Called in sick' },
+      ],
+      initial: { reason: 'leave', allDay: true, fromDate: today, toDate: today },
+      submitLabel: 'Add time off',
+      onSubmit: async (v) => {
+        const r = await addDoctorTimeOff(id, { reason: v.reason, fromDate: v.fromDate, toDate: v.toDate, allDay: v.allDay, ...(v.allDay ? {} : { startTime: v.startTime, endTime: v.endTime }), ...(v.note ? { note: v.note } : {}) })
+        toast.success(r.cancelledAppointments.length ? `Time off added · ${r.cancelledAppointments.length} appointment${r.cancelledAppointments.length === 1 ? '' : 's'} cancelled and refunded` : 'Time off added')
+        res.reload()
+      },
+    })
+  const removeTimeOff = (b: (typeof s.upcomingBlocks)[number]) =>
+    confirmAction({
+      title: 'Remove this time off?',
+      description: 'Patients can book these hours again. Appointments it cancelled stay cancelled.',
+      confirmLabel: 'Remove',
+      onConfirm: async () => {
+        await act(() => removeDoctorTimeOff(id, b.id), 'Time off removed')
+        res.reload()
+      },
+    })
+  const block = (b: (typeof s.upcomingBlocks)[number], removable = false) => (
     <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-body-sm">
       <span>
         <span className="font-medium text-ink-800">{humanize(b.reason)}</span>
         <span className="tnum text-ink-500"> · {b.fromDate === b.toDate ? date(b.fromDate) : `${date(b.fromDate)} – ${date(b.toDate)}`}{b.allDay ? ' · all day' : ` · ${b.startTime}–${b.endTime}`}</span>
       </span>
-      {b.note ? <span className="text-caption text-ink-400">{b.note}</span> : null}
+      <span className="flex items-center gap-2">
+        {b.note ? <span className="text-caption text-ink-400">{b.note}</span> : null}
+        {removable ? (
+          <Button variant="ghost" size="sm" onClick={() => removeTimeOff(b)} aria-label={`Remove time off from ${b.fromDate}`}>
+            <Trash2 />
+          </Button>
+        ) : null}
+      </span>
     </li>
   )
   return (
@@ -348,7 +395,17 @@ function Schedule({ id }: { id: string }) {
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-caption text-ink-400">Set by the doctor in the app.</p>
+        {canEdit ? (
+          <Button variant="secondary" size="sm" className="mt-3" onClick={() => setEditing(true)}>
+            <Pencil />
+            Edit timings
+          </Button>
+        ) : (
+          <p className="mt-2 text-caption text-ink-400">Set by the doctor in the app, or by operations with doctor edit access.</p>
+        )}
+        <Dialog open={editing} onOpenChange={setEditing}>
+          {editing ? <ScheduleEditor doctorId={id} name={d.name} schedule={s} offered={d.modes} onCancel={() => setEditing(false)} onSaved={() => (setEditing(false), res.reload())} /> : null}
+        </Dialog>
       </div>
       <div className="min-w-0 space-y-5">
         <section>
@@ -369,13 +426,21 @@ function Schedule({ id }: { id: string }) {
           ) : <p className="mt-2 text-body-sm text-ink-500">No free slots in the next 7 days.</p>}
         </section>
         <section>
-          <SectionTitle>Upcoming time off</SectionTitle>
-          {s.upcomingBlocks.length ? <ul className="divide-y divide-ink-50">{s.upcomingBlocks.map(block)}</ul> : <p className="text-body-sm text-ink-500">None planned.</p>}
+          <div className="flex items-center justify-between gap-2">
+            <SectionTitle>Upcoming time off</SectionTitle>
+            {canEdit ? (
+              <Button variant="secondary" size="sm" onClick={addTimeOff}>
+                <CalendarOff />
+                Add time off
+              </Button>
+            ) : null}
+          </div>
+          {s.upcomingBlocks.length ? <ul className="divide-y divide-ink-50">{s.upcomingBlocks.map((b) => block(b, canEdit))}</ul> : <p className="text-body-sm text-ink-500">None planned.</p>}
         </section>
         {s.recentBlocks.length ? (
           <section>
             <SectionTitle>Recent time off (60 days)</SectionTitle>
-            <ul className="divide-y divide-ink-50">{s.recentBlocks.map(block)}</ul>
+            <ul className="divide-y divide-ink-50">{s.recentBlocks.map((b) => block(b))}</ul>
           </section>
         ) : null}
       </div>

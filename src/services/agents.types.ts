@@ -157,8 +157,19 @@ export interface CashSummary {
   heldSince: string | null
 }
 
+/** Agent-app sign-in details an admin set: shown once (only a hash is kept). */
+export interface AgentLogin {
+  /** The mobile number (the agent ID also works). */
+  username: string
+  agentCode: string
+  password: string
+  generated: boolean
+}
+
 export interface FieldAgentDetail extends FieldAgentRow {
   email: string | null
+  /** Agent-app password: none yet, or still the temporary one an admin set. */
+  signIn?: { hasPassword: boolean; mustChangePassword: boolean }
   profile: AgentProfile
   today: AgentJob[]
   upcoming: AgentJob[]
@@ -224,6 +235,8 @@ export interface AgentBulkResult {
 export interface AgentInput {
   name: string
   mobile?: string
+  /** Register only: the agent-app password (username: the mobile). */
+  password?: string
   email?: string
   city: string
   capacityPerDay: number

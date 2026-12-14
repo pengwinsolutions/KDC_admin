@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { ArrowLeft, Bike, FlaskConical, Info, Lock, Save } from 'lucide-react'
+import { ArrowLeft, Bike, FlaskConical, Info, Lock, Save, Sparkles } from 'lucide-react'
 import { ErrorState, PageHeader, Panel } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -13,13 +13,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useResource } from '@/hooks/useResource'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { cn } from '@/lib/utils'
-import { AGENT_SERVICES, getFieldAgent, ID_PROOF_LABEL, registerFieldAgent, SERVICE_LABEL, servicesOf, updateFieldAgent, VEHICLE_LABEL, type AgentIdProof, type AgentInput, type AgentService, type AgentVehicle, type FieldAgentDetail } from '@/services/agents.service'
+import { AGENT_SERVICES, getFieldAgent, ID_PROOF_LABEL, registerFieldAgent, SERVICE_LABEL, servicesOf, updateFieldAgent, VEHICLE_LABEL, type AgentIdProof, type AgentInput, type AgentLogin, type AgentService, type AgentVehicle, type FieldAgentDetail } from '@/services/agents.service'
 import { CITIES } from '@/services/reference.service'
 import { ServiceAreaPicker } from './ServiceAreaPicker'
+import { AgentLoginDialog } from './AgentLogin'
+import { Dialog } from '@/components/ui/dialog'
+import { passwordProblems } from '../auth/PasswordStrength'
+import { generatePassword } from '../pharmacy/StaffManager'
 import { can } from '@/store/session.store'
 import { isoDay } from '../patients/shared'
 
-const KEYS = ['name', 'mobile', 'email', 'city', 'services', 'capacityPerDay', 'vehicleType', 'vehicleNumber', 'idProofType', 'idProofLast4', 'emergencyName', 'emergencyRelation', 'emergencyPhone', 'removeEmergencyPhone', 'joinedOn', 'homePincode', 'servicePincodes'] as const
+const KEYS = ['name', 'mobile', 'password', 'email', 'city', 'services', 'capacityPerDay', 'vehicleType', 'vehicleNumber', 'idProofType', 'idProofLast4', 'emergencyName', 'emergencyRelation', 'emergencyPhone', 'removeEmergencyPhone', 'joinedOn', 'homePincode', 'servicePincodes'] as const
 type Key = (typeof KEYS)[number]
 type Values = Record<Key, string>
 
@@ -34,6 +38,7 @@ function fromAgent(a: FieldAgentDetail | null): Values {
   return {
     name: a?.name ?? '',
     mobile: '',
+    password: '',
     email: '',
     city: a?.city ?? '',
     services: skillList(servicesOf(a?.profile.services ?? a?.services).join(',')).join(','),
@@ -59,6 +64,11 @@ function validate(v: Values, editing: boolean): Partial<Record<Key, string>> {
   if (!v.city) e.city = 'Agents are assigned bookings in their city.'
   if (!skillList(v.services).length) e.services = 'Choose at least one: sample collection, medicine delivery or both.'
   if (!editing && !/^[6-9]\d{9}$/.test(digits(v.mobile))) e.mobile = 'A 10-digit Indian mobile number.'
+  if (!editing) {
+    const weak = passwordProblems(v.password, { mobile: digits(v.mobile), email: v.email.trim() || null })
+    if (!v.password) e.password = 'Set a password: generate one, or type your own.'
+    else if (weak.length) e.password = weak.join(' · ')
+  }
   if (!editing && v.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) e.email = 'Enter a valid email, or leave it empty.'
   const cap = Number(v.capacityPerDay)
   if (!Number.isInteger(cap) || cap < 1 || cap > 40) e.capacityPerDay = 'A whole number from 1 to 40.'
@@ -94,6 +104,8 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
   const [general, setGeneral] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [issued, setIssued] = useState<{ name: string; code: string; login: AgentLogin } | null>(null)
+  const [showPassword, setShowPassword] = useState(false)
   const dirty = !saved && KEYS.some((k) => v[k] !== initial[k])
   const back = agent ? `/labs/agents/${encodeURIComponent(agent.code)}?tab=profile` : '/labs/agents'
 
@@ -144,12 +156,18 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
         homePincode: v.homePincode.trim(),
         servicePincodes: pins(v.servicePincodes),
         services: skillList(v.services),
-        ...(editing ? {} : { mobile: digits(v.mobile), email: v.email.trim() || undefined }),
+        ...(editing ? {} : { mobile: digits(v.mobile), email: v.email.trim() || undefined, password: v.password }),
       }
       const code = agent ? (await updateFieldAgent(agent.code, input)).code : (await registerFieldAgent(input)).code
       setSaved(true)
-      toast.success(agent ? `${input.name} updated` : `${input.name} registered as ${code}. They sign in to the agent app with this mobile.`)
-      router.push(`/labs/agents/${encodeURIComponent(code)}${agent ? '?tab=profile' : ''}`)
+      if (agent) {
+        toast.success(`${input.name} updated`)
+        router.push(`/labs/agents/${encodeURIComponent(code)}?tab=profile`)
+      } else {
+        toast.success(`${input.name} registered as ${code}`)
+        // The sign-in details, once, to share with the agent; then their page.
+        setIssued({ name: input.name, code, login: { username: input.mobile!, agentCode: code, password: v.password, generated: false } })
+      }
     } catch (e) {
       const fields = serverErrors(e)
       setErrors(fields)
@@ -194,7 +212,7 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
         <ArrowLeft className="size-4" />
         {agent ? agent.name : 'Field & delivery agents'}
       </Link>
-      <PageHeader title={agent ? `Edit ${agent.name}` : 'Register field agent'} description={agent ? `${agent.code}. Changes are recorded in the agent’s activity log.` : 'They sign in to the KDC+ Agent app with this mobile number (a code by SMS) and are given home collections and/or medicine deliveries in their city.'} />
+      <PageHeader title={agent ? `Edit ${agent.name}` : 'Register field agent'} description={agent ? `${agent.code}. Changes are recorded in the agent’s activity log.` : 'They sign in to the KDC+ Agent app with this mobile number and the password you set, and are given home collections and/or medicine deliveries in their city.'} />
       {readOnly ? (
         <p className="mb-4 flex items-center gap-2 rounded-chip bg-ink-50 px-3 py-2 text-body-sm text-ink-600"><Lock className="size-4" />Editing needs the Field agents edit permission.</p>
       ) : null}
@@ -213,6 +231,39 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
                 </div>
               ) : (
                 field('mobile', 'Mobile', { required: true, type: 'tel', inputMode: 'tel', maxLength: 14, placeholder: '98765 43210', className: 'tnum', hint: 'They sign in with this number.' })
+              )}
+              {editing ? null : (
+                <div>
+                  <Label htmlFor="agent-password">
+                    App password{!readOnly ? <span className="text-critical-600"> *</span> : null}
+                  </Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="agent-password"
+                      type={showPassword ? 'text' : 'password'}
+                      value={v.password}
+                      onChange={(e) => set('password', e.target.value)}
+                      disabled={readOnly || busy}
+                      autoComplete="new-password"
+                      maxLength={128}
+                      className="font-mono"
+                      aria-invalid={Boolean(errors.password)}
+                      aria-describedby={errors.password ? 'agent-password-err' : 'agent-password-hint'}
+                    />
+                    <Button type="button" variant="secondary" onClick={() => setShowPassword((x) => !x)} disabled={readOnly || busy} aria-pressed={showPassword}>
+                      {showPassword ? 'Hide' : 'Show'}
+                    </Button>
+                    <Button type="button" variant="secondary" onClick={() => (set('password', generatePassword()), setShowPassword(true))} disabled={readOnly || busy}>
+                      <Sparkles />
+                      Generate
+                    </Button>
+                  </div>
+                  {errors.password ? (
+                    <p id="agent-password-err" className="mt-1 text-caption text-critical-700">{errors.password}</p>
+                  ) : (
+                    <p id="agent-password-hint" className="mt-1 text-caption text-ink-400">Their username is the mobile number. They set their own password at first sign-in.</p>
+                  )}
+                </div>
               )}
               {editing ? null : field('email', 'Email', { type: 'email', inputMode: 'email', maxLength: 191, placeholder: 'Optional', autoComplete: 'off' })}
               {select('city', 'City', cityOptions, { required: true, hint: 'Bookings are assigned by city.' })}
@@ -324,6 +375,9 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
           </div>
         </div>
       ) : null}
+      <Dialog open={issued !== null} onOpenChange={(o) => !o && issued && router.push(`/labs/agents/${encodeURIComponent(issued.code)}`)}>
+        {issued ? <AgentLoginDialog name={issued.name} login={issued.login} onDone={() => router.push(`/labs/agents/${encodeURIComponent(issued.code)}`)} /> : null}
+      </Dialog>
     </form>
   )
 }
