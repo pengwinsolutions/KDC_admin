@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useResource } from '@/hooks/useResource'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { cn } from '@/lib/utils'
-import { AGENT_SERVICES, getFieldAgent, ID_PROOF_LABEL, registerFieldAgent, SERVICE_LABEL, servicesOf, updateFieldAgent, VEHICLE_LABEL, type AgentIdProof, type AgentInput, type AgentLogin, type AgentService, type AgentVehicle, type FieldAgentDetail } from '@/services/agents.service'
+import { AGENT_SERVICES, changeAgentMobile, getFieldAgent, ID_PROOF_LABEL, registerFieldAgent, SERVICE_LABEL, servicesOf, updateFieldAgent, VEHICLE_LABEL, type AgentIdProof, type AgentInput, type AgentLogin, type AgentService, type AgentVehicle, type FieldAgentDetail } from '@/services/agents.service'
 import { CITIES } from '@/services/reference.service'
 import { ServiceAreaPicker } from './ServiceAreaPicker'
 import { AgentLoginDialog } from './AgentLogin'
@@ -23,7 +23,7 @@ import { generatePassword } from '../pharmacy/StaffManager'
 import { can } from '@/store/session.store'
 import { isoDay } from '../patients/shared'
 
-const KEYS = ['name', 'mobile', 'password', 'email', 'city', 'services', 'capacityPerDay', 'vehicleType', 'vehicleNumber', 'idProofType', 'idProofLast4', 'emergencyName', 'emergencyRelation', 'emergencyPhone', 'removeEmergencyPhone', 'joinedOn', 'homePincode', 'servicePincodes'] as const
+const KEYS = ['name', 'mobile', 'mobileReason', 'password', 'email', 'city', 'services', 'capacityPerDay', 'vehicleType', 'vehicleNumber', 'idProofType', 'idProofLast4', 'emergencyName', 'emergencyRelation', 'emergencyPhone', 'removeEmergencyPhone', 'joinedOn', 'homePincode', 'servicePincodes'] as const
 type Key = (typeof KEYS)[number]
 type Values = Record<Key, string>
 
@@ -38,6 +38,8 @@ function fromAgent(a: FieldAgentDetail | null): Values {
   return {
     name: a?.name ?? '',
     mobile: '',
+    /** Why the sign-in number is changing (editing only). */
+    mobileReason: '',
     password: '',
     email: '',
     city: a?.city ?? '',
@@ -63,7 +65,11 @@ function validate(v: Values, editing: boolean): Partial<Record<Key, string>> {
   if (v.name.trim().length < 2) e.name = 'At least 2 characters.'
   if (!v.city) e.city = 'Agents are assigned bookings in their city.'
   if (!skillList(v.services).length) e.services = 'Choose at least one: sample collection, medicine delivery or both.'
-  if (!editing && !/^[6-9]\d{9}$/.test(digits(v.mobile))) e.mobile = 'A 10-digit Indian mobile number.'
+  if ((!editing || v.mobile.trim()) && !/^[6-9]\d{9}$/.test(digits(v.mobile))) e.mobile = 'A 10-digit Indian mobile number.'
+  if (editing && v.mobile.trim()) {
+    if (v.mobileReason.trim().length < 5) e.mobileReason = 'Say why the number is changing (at least 5 characters).'
+    else if (v.mobileReason.length > 300) e.mobileReason = 'At most 300 characters.'
+  }
   if (!editing) {
     const weak = passwordProblems(v.password, { mobile: digits(v.mobile), email: v.email.trim() || null })
     if (!v.password) e.password = 'Set a password: generate one, or type your own.'
@@ -158,7 +164,15 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
         services: skillList(v.services),
         ...(editing ? {} : { mobile: digits(v.mobile), email: v.email.trim() || undefined, password: v.password }),
       }
-      const code = agent ? (await updateFieldAgent(agent.code, input)).code : (await registerFieldAgent(input)).code
+      // The number first (the likeliest to be refused); once changed it's cleared, so a retry doesn't repeat it.
+      const newMobile = agent && v.mobile.trim() ? digits(v.mobile) : null
+      if (agent && newMobile) {
+        await changeAgentMobile(agent.code, newMobile, v.mobileReason.trim())
+        setV((x) => ({ ...x, mobile: '', mobileReason: '' }))
+        toast.success('Mobile number changed · the agent is signed out and signs in with the new number')
+      }
+      const profileDirty = KEYS.some((k) => k !== 'mobile' && k !== 'mobileReason' && v[k] !== initial[k])
+      const code = !agent ? (await registerFieldAgent(input)).code : profileDirty || !newMobile ? (await updateFieldAgent(agent.code, input)).code : agent.code
       setSaved(true)
       if (agent) {
         toast.success(`${input.name} updated`)
@@ -224,11 +238,10 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {field('name', 'Full name', { required: true, maxLength: 120, autoComplete: 'off', placeholder: 'e.g. Ravi Kumar', span: true })}
               {editing ? (
-                <div>
-                  <Label htmlFor="agent-mobile">Mobile <Lock className="ml-1 inline size-3 text-ink-300" aria-label="Read-only" /></Label>
-                  <Input id="agent-mobile" value={agent!.mobile ?? ''} disabled readOnly aria-describedby="agent-mobile-hint" />
-                  <p id="agent-mobile-hint" className="mt-1 text-caption text-ink-400">The sign-in number; change it under Admin users.</p>
-                </div>
+                <>
+                  {field('mobile', 'Mobile', { type: 'tel', inputMode: 'tel', maxLength: 14, className: 'tnum', autoComplete: 'off', placeholder: `Unchanged (${agent!.mobile ?? 'none'})`, hint: 'Their sign-in number. Enter a new one to change it: they’re signed out everywhere and sign in with it and the same password.' })}
+                  {v.mobile.trim() ? field('mobileReason', 'Reason for the new number', { required: true, maxLength: 300, autoComplete: 'off', placeholder: 'e.g. Agent changed SIM; confirmed on a call', span: true }) : null}
+                </>
               ) : (
                 field('mobile', 'Mobile', { required: true, type: 'tel', inputMode: 'tel', maxLength: 14, placeholder: '98765 43210', className: 'tnum', hint: 'They sign in with this number.' })
               )}
@@ -348,6 +361,7 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
                 <>
                   <li>Deactivate or activate from the agent’s page; jobs already assigned stay with them.</li>
                   <li>Changing the city doesn’t move assigned jobs.</li>
+                  <li>A new mobile number is audited with the reason; the agent keeps their password.</li>
                 </>
               ) : (
                 <>
