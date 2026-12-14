@@ -207,6 +207,17 @@ export function AgentDetailScreen({ code }: { code: string }) {
               <span className="text-caption text-ink-400">Last active <When iso={a.lastActiveAt} /></span>
             </div>
             {a.status === 'blocked' ? <p className="mt-2 rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">The account is blocked under Admin users: the agent can’t sign in or be assigned.</p> : null}
+            {a.signIn?.passwordHelp && a.status !== 'blocked' ? (
+              <div role="status" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-800">
+                <ShieldAlert className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  Asked for a new password <When iso={a.signIn.passwordHelp.at} /> from the agent app.{' '}
+                  {canEdit && a.agentStatus === 'active' ? 'Reset it, then share it with them directly (call or in person): the support ticket closes on its own.' : 'Someone with Field agents edit access can reset it.'}{' '}
+                  <Link className="font-medium underline" href={`/support?open=${encodeURIComponent(a.signIn.passwordHelp.ticket)}`}>Ticket {a.signIn.passwordHelp.ticket}</Link>
+                </span>
+                {canEdit && a.agentStatus === 'active' ? <AgentPasswordButton agent={a} onDone={res.reload} /> : null}
+              </div>
+            ) : null}
             {a.signIn && a.status !== 'blocked' ? (
               <p className={cn('mt-2 rounded-chip px-3 py-2 text-caption', !a.signIn.hasPassword ? 'bg-caution-50 text-caution-700' : 'bg-ink-50 text-ink-600')}>
                 {!a.signIn.hasPassword

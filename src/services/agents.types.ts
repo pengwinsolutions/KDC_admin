@@ -169,7 +169,8 @@ export interface AgentLogin {
 export interface FieldAgentDetail extends FieldAgentRow {
   email: string | null
   /** Agent-app password: none yet, or still the temporary one an admin set. */
-  signIn?: { hasPassword: boolean; mustChangePassword: boolean }
+  /** passwordHelp: the agent asked from the app for a new password (open support ticket); resetting it resolves the ticket. */
+  signIn?: { hasPassword: boolean; mustChangePassword: boolean; passwordHelp?: { ticket: string; at: string } | null }
   profile: AgentProfile
   today: AgentJob[]
   upcoming: AgentJob[]

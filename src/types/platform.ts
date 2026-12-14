@@ -303,7 +303,7 @@ export interface IntegrationCheck {
 }
 export interface Integration {
   key: string
-  category: 'sms' | 'email' | 'push' | 'maps' | 'payments' | 'storage' | 'video'
+  category: 'sms' | 'email' | 'push' | 'maps' | 'payments' | 'storage' | 'video' | 'ai'
   label: string
   enabled: boolean
   status: IntegrationStatus

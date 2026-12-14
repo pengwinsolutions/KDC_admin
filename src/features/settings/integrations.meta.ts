@@ -1,4 +1,4 @@
-import { CreditCard, HardDrive, Mail, MapPin, MessageSquare, Smartphone, Video, type LucideIcon } from 'lucide-react'
+import { Bot, CreditCard, HardDrive, Mail, MapPin, MessageSquare, Smartphone, Video, type LucideIcon } from 'lucide-react'
 import type { Integration, Option } from '@/types'
 
 /**
@@ -48,9 +48,17 @@ export const CATEGORIES: { id: Integration['category']; title: string; descripti
   { id: 'email', title: 'Email', description: 'Receipts, invoices and account emails.', icon: Mail },
   { id: 'maps', title: 'Maps', description: 'Addresses, clinic locations and agent routes.', icon: MapPin },
   { id: 'storage', title: 'File storage', description: 'Prescriptions, lab reports, documents and photos.', icon: HardDrive },
+  { id: 'ai', title: 'AI assistant', description: 'The chat assistant in the patient app.', icon: Bot },
 ]
 
 export const PROVIDERS: Record<string, ProviderMeta> = {
+  'ai.anthropic': {
+    title: 'Anthropic Claude',
+    purpose: 'Answers patients’ questions in the patient app’s chat (app help, their own bookings and orders, general health information; it never diagnoses or prescribes). Patients’ chat messages are sent to Anthropic.',
+    docs: 'https://console.anthropic.com/settings/keys',
+    config: [],
+    secrets: [{ name: 'apiKey', label: 'API key', hint: 'console.anthropic.com → API keys: create a key (sk-ant-…). Usage is billed to that Anthropic account; set a spend limit there.' }],
+  },
   'payments.cashfree': {
     title: 'Cashfree Payments',
     purpose: 'UPI, cards, net banking and wallets through Cashfree Payments.',

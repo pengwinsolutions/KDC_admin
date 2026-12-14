@@ -1,6 +1,6 @@
 'use client'
 import { LIVE } from '@/lib/api/config'
-import { BadgeCheck, Bell, Building2, CalendarClock, KeyRound, Pill, ChevronRight, CreditCard, Database, FlaskConical, FlaskRound, HardDrive, Landmark, Mail, MapPin, MessageSquare, Pencil, RotateCcw, ScrollText, ShieldCheck, Smartphone, Stethoscope, ToggleRight, Video, Wallet, type LucideIcon } from 'lucide-react'
+import { BadgeCheck, Bell, Bot, Building2, CalendarClock, KeyRound, Pill, ChevronRight, CreditCard, Database, FlaskConical, FlaskRound, HardDrive, Landmark, Mail, MapPin, MessageSquare, Pencil, RotateCcw, ScrollText, ShieldCheck, Smartphone, Stethoscope, ToggleRight, Video, Wallet, type LucideIcon } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ErrorState, KV, PageHeader, Panel, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -233,6 +233,7 @@ const INTEGRATION_CARDS: (CardDef & { category: Integration['category'] })[] = [
   { id: 'email', category: 'email', title: 'Email', description: 'SMTP: receipts, invoices and account emails.', icon: Mail, tint: 'from-fuchsia-500 to-pink-600' },
   { id: 'maps', category: 'maps', title: 'Maps', description: 'Google Maps: addresses, clinic locations and agent routes.', icon: MapPin, tint: 'from-teal-500 to-emerald-600' },
   { id: 'storage', category: 'storage', title: 'File storage', description: 'Local disk or S3: prescriptions, lab reports and documents.', icon: HardDrive, tint: 'from-slate-500 to-slate-700' },
+  { id: 'ai', category: 'ai', title: 'AI assistant', description: 'Anthropic Claude: the chat assistant in the patient app.', icon: Bot, tint: 'from-orange-400 to-rose-500' },
 ]
 
 const CONFIG_TINTS: Record<string, string> = { general: 'from-blue-500 to-blue-600', booking: 'from-cyan-500 to-cyan-600', finance: 'from-indigo-500 to-indigo-600', security: 'from-violet-500 to-violet-600', notifications: 'from-fuchsia-500 to-fuchsia-600', uploads: 'from-slate-500 to-slate-700', consultations: 'from-teal-500 to-teal-600', 'pharmacy-labs': 'from-emerald-500 to-emerald-600', onboarding: 'from-amber-500 to-amber-600', 'sign-in': 'from-rose-500 to-rose-600', apps: 'from-sky-500 to-sky-600' }

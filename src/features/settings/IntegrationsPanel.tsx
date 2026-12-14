@@ -83,6 +83,7 @@ function offWarning(category: Integration['category']) {
     case 'push': return 'Phones stop receiving push notifications. The in-app inbox keeps working.'
     case 'sms': return 'Sign-in codes and text alerts stop being sent.'
     case 'email': return 'Emails (receipts, invoices, account emails) stop being sent.'
+    case 'ai': return 'The chat assistant disappears from the patient app until it’s switched back on.'
     default: return 'Features that depend on it stop working until it’s switched back on.'
   }
 }
