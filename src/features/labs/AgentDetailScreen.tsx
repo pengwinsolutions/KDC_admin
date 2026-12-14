@@ -166,6 +166,9 @@ export function AgentDetailScreen({ code }: { code: string }) {
     )
   const a = res.data
   const delivers = a.services.includes('medicine_delivery')
+  const canMobile = canEdit && a.status !== 'blocked'
+  // A revealed number would be stale after the change, so it's hidden again.
+  const editMobile = () => changeMobile(a, () => { setContact(null); res.reload() })
   const reveal = async () => {
     setRevealing(true)
     try {
@@ -199,6 +202,7 @@ export function AgentDetailScreen({ code }: { code: string }) {
                     {revealing ? <Loader2 className="size-3.5 animate-spin" /> : <Eye className="size-3.5" />}
                   </button>
                 )}
+                {canMobile ? <button type="button" onClick={editMobile} className="text-caption font-medium text-brand-700 underline">Change</button> : null}
               </span>
               <span className="text-caption text-ink-400">Last active <When iso={a.lastActiveAt} /></span>
             </div>
@@ -225,7 +229,7 @@ export function AgentDetailScreen({ code }: { code: string }) {
               </Button>
             ) : null}
             {canEdit && a.agentStatus === 'active' && a.status !== 'blocked' ? <AgentPasswordButton agent={a} onDone={res.reload} /> : null}
-            {canEdit && a.status !== 'blocked' ? <Button variant="secondary" size="sm" onClick={() => changeMobile(a, res.reload)}><Phone />Change mobile</Button> : null}
+            {canMobile ? <Button variant="secondary" size="sm" onClick={editMobile}><Phone />Change mobile</Button> : null}
             {canEdit && a.cash.cashInHand > 0 ? <Button variant="secondary" size="sm" onClick={() => recordDeposit(a, a.cash.cashInHand, res.reload)}><Banknote />Record deposit</Button> : null}
             {canEdit && a.status !== 'blocked' ? (
               a.agentStatus === 'active' ? (
@@ -273,7 +277,7 @@ export function AgentDetailScreen({ code }: { code: string }) {
           <TabsContent value="performance"><Performance code={a.code} /></TabsContent>
           <TabsContent value="cash"><Cash a={a} onChanged={res.reload} /></TabsContent>
           <TabsContent value="coverage"><Coverage a={a} /></TabsContent>
-          <TabsContent value="profile"><Profile a={a} contact={contact} onReveal={() => void reveal()} /></TabsContent>
+          <TabsContent value="profile"><Profile a={a} contact={contact} onReveal={() => void reveal()} onChangeMobile={canMobile ? editMobile : undefined} /></TabsContent>
           <TabsContent value="notes"><Notes code={a.code} canAdd={canEdit} onChanged={res.reload} /></TabsContent>
           <TabsContent value="activity"><Activity code={a.code} /></TabsContent>
         </Tabs>
@@ -679,7 +683,7 @@ function Coverage({ a }: { a: FieldAgentDetail }) {
   )
 }
 
-function Profile({ a, contact, onReveal }: { a: FieldAgentDetail; contact: AgentContact | null; onReveal: () => void }) {
+function Profile({ a, contact, onReveal, onChangeMobile }: { a: FieldAgentDetail; contact: AgentContact | null; onReveal: () => void; onChangeMobile?: () => void }) {
   const p = a.profile
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -688,7 +692,7 @@ function Profile({ a, contact, onReveal }: { a: FieldAgentDetail; contact: Agent
         <KV
           items={[
             ['Agent code', a.code],
-            ['Mobile', contact ? phoneIn(contact.mobile) : <span key="m" className="tnum">{a.mobile} <button type="button" className="ml-1 text-caption text-brand-700 underline" onClick={onReveal}>Reveal</button></span>],
+            ['Mobile', <span key="m" className="tnum">{contact ? phoneIn(contact.mobile) : <>{a.mobile} <button type="button" className="ml-1 text-caption text-brand-700 underline" onClick={onReveal}>Reveal</button></>}{onChangeMobile ? <button type="button" className="ml-2 text-caption text-brand-700 underline" onClick={onChangeMobile}>Change</button> : null}</span>],
             ['Email', contact ? (contact.email ?? '—') : (a.email ?? '—')],
             ['ID proof', p.idProofType ? `${ID_PROOF_LABEL[p.idProofType]} ····${p.idProofLast4 ?? ''}` : <span key="i" className="text-caution-700">Not recorded</span>],
             ['Joined', p.joinedOn ? date(p.joinedOn) : '—'],
