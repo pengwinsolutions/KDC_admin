@@ -10,7 +10,9 @@ import { cn } from '@/lib/utils'
 import { useOverlayStore, type ConfirmOptions, type FieldValue, type FormField, type FormOptions } from '@/store/overlay.store'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
-const PHONE = /^\+91[\s-]?\d{5}[\s-]?\d{5}$/
+/** 10 digits, optionally +91 / 91 / 0 first, spaces, dashes or brackets anywhere: what the backend's normaliseMobile accepts. */
+const PHONE = /^(?:\+?91|0)?\d{10}$/
+const phoneDigits = (s: string) => s.replace(/[\s()-]/g, '')
 
 function ConfirmBody({ options, onClose }: { options: ConfirmOptions; onClose: () => void }) {
   const [reason, setReason] = useState('')
@@ -66,7 +68,8 @@ function validateField(f: FormField, value: FieldValue, all: Record<string, Fiel
   if (f.required && (text === '' || text === undefined)) return `${f.label} is required.`
   if (text !== '' && text !== undefined) {
     if (f.type === 'email' && !EMAIL.test(String(text))) return 'Enter a valid email address.'
-    if (f.type === 'tel' && !PHONE.test(String(text))) return 'Use the format +91 98765 43210.'
+    // A field's own check (e.g. landlines) replaces the default mobile-number check.
+    if (f.type === 'tel' && !f.validate && !PHONE.test(phoneDigits(String(text)))) return 'Enter a 10-digit number, e.g. 98765 43210.'
     if (f.type === 'number') {
       const n = Number(text)
       if (Number.isNaN(n)) return 'Enter a number.'

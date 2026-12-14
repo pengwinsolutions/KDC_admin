@@ -274,7 +274,7 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
                   {errors.password ? (
                     <p id="agent-password-err" className="mt-1 text-caption text-critical-700">{errors.password}</p>
                   ) : (
-                    <p id="agent-password-hint" className="mt-1 text-caption text-ink-400">Their username is the mobile number. They set their own password at first sign-in.</p>
+                    <p id="agent-password-hint" className="mt-1 text-caption text-ink-400">Their username is the mobile number. Only admins can change the password: reset it from the agent’s page.</p>
                   )}
                 </div>
               )}

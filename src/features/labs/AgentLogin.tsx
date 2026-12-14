@@ -24,7 +24,7 @@ export function AgentLoginDialog({ name, login, onDone }: { name: string; login:
       toast.error('Couldn’t copy. Select the text and copy it.')
     }
   }
-  const all = `KDC+ Agent app sign-in\nMobile number: ${login.username}\nPassword: ${login.password}\nYou will be asked to set your own password when you first sign in.`
+  const all = `KDC+ Agent app sign-in\nMobile number: ${login.username}\nPassword: ${login.password}\nOnly KDC+ operations can change this password: call them if you forget it.`
   const row = (label: string, value: string, mono = false) => (
     <div>
       <Label htmlFor={`agent-login-${label}`}>{label}</Label>
@@ -43,7 +43,7 @@ export function AgentLoginDialog({ name, login, onDone }: { name: string; login:
         {row('Mobile number (username)', login.username)}
         {row('Password', login.password, true)}
         <p className="text-caption text-ink-500">
-          Share these only with {name}. They must set their own password at first sign-in. Lost or forgotten: reset it from this agent’s page. Their agent ID {login.agentCode} also works as the username.
+          Share these only with {name}. Agents can’t change it themselves: if it’s lost or leaks, reset it from this agent’s page. Their agent ID {login.agentCode} also works as the username.
         </p>
       </DialogBody>
       <DialogFooter>
@@ -57,7 +57,7 @@ export function AgentLoginDialog({ name, login, onDone }: { name: string; login:
   )
 }
 
-/** "Set / Reset app password": a generated or typed temporary password; the agent is signed out everywhere. */
+/** "Set / Reset app password": generated or typed; agents can’t change it themselves. Resetting signs them out everywhere. */
 export function AgentPasswordButton({ agent, onDone }: { agent: FieldAgentDetail; onDone: () => void }) {
   const [open, setOpen] = useState(false)
   const [own, setOwn] = useState('')
@@ -91,7 +91,7 @@ export function AgentPasswordButton({ agent, onDone }: { agent: FieldAgentDetail
       </Button>
       <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
         {open ? (
-          <DialogContent title={`${has ? 'Reset' : 'Set'} ${agent.name}’s app password`} description={`They sign in to the KDC+ Agent app with their mobile number and this password, and choose their own at first sign-in.${has ? ' They are signed out on every device now.' : ''}`} className="max-w-lg">
+          <DialogContent title={`${has ? 'Reset' : 'Set'} ${agent.name}’s app password`} description={`They sign in to the KDC+ Agent app with their mobile number and this password. Only admins can change it.${has ? ' They are signed out on every device now.' : ''}`} className="max-w-lg">
             <DialogBody className="space-y-3">
               <div>
                 <Label htmlFor="agent-own-password">Password</Label>

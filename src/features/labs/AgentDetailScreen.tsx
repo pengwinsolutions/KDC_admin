@@ -211,9 +211,7 @@ export function AgentDetailScreen({ code }: { code: string }) {
               <p className={cn('mt-2 rounded-chip px-3 py-2 text-caption', !a.signIn.hasPassword ? 'bg-caution-50 text-caution-700' : 'bg-ink-50 text-ink-600')}>
                 {!a.signIn.hasPassword
                   ? 'No app password yet: set one so they can sign in to the Agent app with their mobile number.'
-                  : a.signIn.mustChangePassword
-                    ? 'Signs in with their mobile number and password. Still the temporary password: they set their own at first sign-in.'
-                    : 'Signs in to the Agent app with their mobile number and their own password.'}
+                  : 'Signs in to the Agent app with their mobile number and the password you set. Only admins can change it: use Reset app password.'}
               </p>
             ) : null}
           </div>
