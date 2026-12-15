@@ -54,7 +54,7 @@ export const CATEGORIES: { id: Integration['category']; title: string; descripti
 export const PROVIDERS: Record<string, ProviderMeta> = {
   'ai.anthropic': {
     title: 'Anthropic Claude',
-    purpose: 'Answers patients’ questions in the patient app’s chat (app help, their own bookings and orders, general health information; it never diagnoses or prescribes). Patients’ chat messages are sent to Anthropic.',
+    purpose: 'Answers patients’ questions in the patient app’s chat (app help, their own bookings and orders, general health information; it never diagnoses or prescribes). Patients’ chat messages are sent to Anthropic, with their name and their recent appointments, lab bookings and medicine orders (including the family member’s name).',
     docs: 'https://console.anthropic.com/settings/keys',
     config: [],
     secrets: [{ name: 'apiKey', label: 'API key', hint: 'console.anthropic.com → API keys: create a key (sk-ant-…). Usage is billed to that Anthropic account; set a spend limit there.' }],
