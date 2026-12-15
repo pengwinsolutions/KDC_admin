@@ -7,6 +7,7 @@
 import { api } from '@/lib/api/http'
 import { API_URL } from '@/lib/api/config'
 import type { AppointmentView } from './patient'
+import type { DocumentKind, DocumentRow } from './patient-account'
 
 const enc = encodeURIComponent
 
@@ -122,6 +123,8 @@ export interface DoctorSearch {
   feeMax?: number
   availability?: AvailabilityFilter
   sort?: SortKey
+  /** The patient's city: its doctors come first. */
+  near?: string
 }
 
 /** A server photo path as a URL the browser can load (served by the API origin). */
@@ -149,6 +152,7 @@ export async function searchDoctors(s: DoctorSearch, tomorrowIso: string): Promi
     feeMax: s.feeMax,
     availability: s.availability === 'now' || s.availability === 'today' ? s.availability : undefined,
     sort: s.sort ?? 'relevance',
+    near: s.near?.trim() || undefined,
     limit: 50,
   })
   const rows = page?.rows ?? []
@@ -264,6 +268,8 @@ export interface ConsultAppointment extends Omit<AppointmentView, 'doctor'> {
   feedback: { rating: number; tags: string[]; note: string | null } | null
   canCancel: boolean
   canReschedule: boolean
+  /** The patient is waiting and the doctor hasn't joined: rescheduling is free. */
+  doctorLate?: boolean
   canGiveFeedback: boolean
   /** The call has ended and the doctor is still writing the notes: over for the patient (listed under Completed). */
   awaitingNotes?: boolean
@@ -336,8 +342,12 @@ export interface SessionView {
   state: 'waiting' | 'live' | 'dropped' | 'ended'
   appointmentStatus: string
   scheduledAt: string
+  /** Changes if KDC+ gives the visit to another doctor while the patient waits. */
+  doctorCode?: string
   patientInRoom: boolean
   doctorJoined: boolean
+  /** The doctor hasn't joined a few minutes past the start: the patient may reschedule for free. */
+  doctorLate?: boolean
   startedAt: string | null
   endedAt: string | null
   elapsedSeconds: number | null
@@ -366,3 +376,34 @@ export const joinSession = (code: string) => api.post<JoinResult>(`/patient/cons
 export const leaveSession = (code: string) => api.post(`/patient/consultations/${enc(code)}/leave`, {})
 /** Tells the server the call dropped or came back (shown to the doctor and on the admin monitor). */
 export const reportConnection = (code: string, event: 'dropped' | 'reconnected') => api.post(`/patient/consultations/${enc(code)}/connection`, { event })
+
+/* ---------------------------------------------------------------- reports shared for a visit */
+
+export interface VisitDocument {
+  id: number
+  kind: DocumentKind
+  title: string
+  file: DocumentRow['file']
+  sharedAt: string
+  /** When the doctor first opened it. */
+  viewedAt: string | null
+}
+export interface VisitDocuments {
+  documents: VisitDocument[]
+  /** Reports can be added or removed until the consultation ends. */
+  canEdit: boolean
+  max: number
+}
+/** A new file, or a document already in the health records. */
+export type ReportChoice = { title: string; kind: DocumentKind } & ({ file: File } | { documentId: number })
+
+const visitPath = (code: string) => `/patient/appointments/${enc(code)}/documents`
+export const listVisitDocuments = (code: string) => api.get<VisitDocuments>(visitPath(code))
+/** Shares it with the appointment's doctor; a new file is also kept in the health records. */
+export async function shareWithVisit(code: string, r: ReportChoice) {
+  if ('documentId' in r) return api.post<VisitDocuments>(visitPath(code), { documentId: r.documentId })
+  const f = await api.upload(r.file, 'patient_document')
+  return api.post<VisitDocuments>(visitPath(code), { fileId: f.id, title: r.title.trim(), kind: r.kind })
+}
+/** Takes it off the appointment; it stays in the health records. */
+export const unshareFromVisit = (code: string, documentId: number) => api.del<VisitDocuments>(`${visitPath(code)}/${documentId}`)

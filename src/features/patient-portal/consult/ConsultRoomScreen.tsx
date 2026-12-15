@@ -24,6 +24,7 @@ import {
   type RemoteTrack,
 } from 'livekit-client'
 import { AlertTriangle, Camera, Check, Loader2, Mic, MicOff, PhoneOff, Settings2, ShieldCheck, SignalHigh, Video, VideoOff, Volume2, Wifi, WifiOff } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { ErrorState } from '@/components/data/primitives'
@@ -139,7 +140,8 @@ export function ConsultRoomScreen({ code }: { code: string }) {
   return <Room_ a={a} />
 }
 
-function Room_({ a }: { a: ConsultAppointment }) {
+function Room_({ a: opened }: { a: ConsultAppointment }) {
+  const [a, setA] = useState(opened)
   const router = useRouter()
   const mode = modeOf(a.mode) as CallMode
   const detail = `/my/appointments/${encodeURIComponent(a.code)}`
@@ -183,6 +185,29 @@ function Room_({ a }: { a: ConsultAppointment }) {
   }, [a.code, detail, router])
 
   const isOver = ended(session)
+  // Cancelled (e.g. refunded because the doctor didn't join), missed, or moved by the doctor or KDC+ while
+  // waiting: the appointment page says what happened, the refund and the new time.
+  const joinedFor = join?.r?.session.scheduledAt
+  const closed = session?.appointmentStatus === 'cancelled' || session?.appointmentStatus === 'no_show'
+  const moved = session?.appointmentStatus === 'confirmed' && Boolean(joinedFor) && session.scheduledAt !== joinedFor
+  useEffect(() => {
+    if (!closed && !moved) return
+    if (moved) toast.info('Your consultation was rescheduled', { description: 'See the new time on this page.' })
+    router.replace(detail)
+  }, [closed, moved, detail, router])
+  // KDC+ gave it to another doctor while waiting: the patient stays in the room and sees who is coming.
+  const swapped = Boolean(session?.doctorCode && a.doctor && session.doctorCode !== a.doctor.code)
+  useEffect(() => {
+    if (!swapped) return
+    getConsultAppointment(a.code).then(
+      (next) => {
+        setA(next)
+        toast.info('Your doctor has changed', { description: `${next.doctor?.name ?? 'Another doctor'} will see you. You pay nothing extra.` })
+      },
+      () => undefined,
+    )
+  }, [swapped, a.code])
+  const rescheduleHref = session?.doctorLate ? `${detail}/reschedule` : null
   // The browser joins LiveKit and VideoSDK calls; any other provider counts as calls not set up.
   const offered = join?.r?.media ?? null
   const media = offered && (offered.provider === 'livekit' || offered.provider === 'videosdk') ? offered : null
@@ -197,6 +222,7 @@ function Room_({ a }: { a: ConsultAppointment }) {
         name={patientName}
         devices={devices}
         session={session}
+        rescheduleHref={rescheduleHref}
         onLeave={leave}
         onRejoin={() => {
           setInCall(false)
@@ -271,6 +297,12 @@ function Room_({ a }: { a: ConsultAppointment }) {
             </div>
             {a.lateMinutes && !isOver ? (
               <p className="mt-4 rounded-tile bg-caution-50 px-3 py-2.5 text-body-sm text-caution-800">{statusHeadline(a, rules)}. You’re next in line. If the doctor hasn’t started {rules.doctorLateRefundMinutes} minutes after the scheduled time while you wait here, it’s cancelled and refunded in full automatically.</p>
+            ) : null}
+            {rescheduleHref ? (
+              <div className="mt-4 rounded-tile bg-caution-50 px-3 py-2.5 text-body-sm text-caution-800">
+                <p><strong>{a.doctor?.name ?? 'The doctor'} hasn’t joined yet.</strong> Choose another time for free, or keep waiting: if the doctor doesn’t join within {rules.doctorLateRefundMinutes} minutes of the start, you’re refunded automatically.</p>
+                <Button asChild size="sm" className="mt-3 w-full"><Link href={rescheduleHref}>Reschedule for free</Link></Button>
+              </div>
             ) : null}
             <Button variant="secondary" className="mt-5 w-full" onClick={leave}>Leave waiting room</Button>
           </div>
@@ -783,7 +815,7 @@ function useVideoSdkCall({ enabled, code, mode, media, name, devices, refs }: En
   }
 }
 
-function LiveCall({ a, mode, media, name, devices, session, onLeave, onRejoin }: { a: ConsultAppointment; mode: CallMode; media: MediaCredentials; name: string; devices: Devices; session: SessionView | null; onLeave: () => void; onRejoin: () => void }) {
+function LiveCall({ a, mode, media, name, devices, session, rescheduleHref, onLeave, onRejoin }: { a: ConsultAppointment; mode: CallMode; media: MediaCredentials; name: string; devices: Devices; session: SessionView | null; rescheduleHref: string | null; onLeave: () => void; onRejoin: () => void }) {
   const remoteVideo = useRef<HTMLVideoElement>(null)
   const localVideo = useRef<HTMLVideoElement>(null)
   const audioBox = useRef<HTMLDivElement>(null)
@@ -891,6 +923,7 @@ function LiveCall({ a, mode, media, name, devices, session, onLeave, onRejoin }:
   const controls = (
     <div ref={controlsRef} className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-3 bg-gradient-to-t from-black/75 to-transparent p-5">
       {status && (doctorCam || mode === 'audio' || swapped) ? <span className="rounded-full bg-black/55 px-3 py-1.5 text-body-sm font-semibold" aria-live="polite">{status}</span> : null}
+      {rescheduleHref && !doctorHere ? <Button asChild variant="secondary"><Link href={rescheduleHref}>Doctor hasn’t joined? Reschedule for free</Link></Button> : null}
       {needsAudio ? <Button variant="secondary" onClick={startAudio}><Volume2 />Tap to hear the doctor</Button> : null}
       <div className="flex items-center gap-3 rounded-full bg-white/10 p-2.5 ring-1 ring-white/15 backdrop-blur">
         <button type="button" onClick={toggleMic} aria-pressed={!mic} aria-label={mic ? 'Mute' : 'Unmute'} className={cn(ctl, mic ? 'bg-white/15 hover:bg-white/25' : 'bg-white text-ink-900')}>{mic ? <Mic /> : <MicOff />}</button>

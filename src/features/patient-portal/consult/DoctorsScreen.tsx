@@ -9,6 +9,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Search, SearchX, SlidersHorizontal, Stethoscope, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useResource } from '@/hooks/useResource'
+import { getMe } from '@/services/portal/patient'
 import { Select } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import { ErrorState } from '@/components/data/primitives'
@@ -148,9 +150,13 @@ export function DoctorsScreen() {
     availability: avail as AvailabilityFilter,
     sort: (SORTS.some((s) => s.id === get('sort')) ? get('sort') : 'relevance') as SortKey,
   }
-  const key = JSON.stringify(query)
+  // The patient's city first, as in the app; the list waits for it rather than reordering under them.
+  const me = useResource(getMe)
+  const ready = Boolean(me.data || me.error)
+  if (me.data?.city) query.near = me.data.city
+  const key = JSON.stringify([query, ready])
   const today = todayIst()
-  const list = useLoad(() => searchDoctors(query, addDays(today, 1)), key)
+  const list = useLoad(() => (ready ? searchDoctors(query, addDays(today, 1)) : new Promise<never>(() => undefined)), key)
   const rows = list.data ?? (list.loading ? list.stale : null)
   const availableToday = rows?.filter((d) => d.availableToday).length ?? 0
   const filterCount = [specialty, mode, langs.length ? 'x' : '', gender, exp?.id, feeMin || feeMax ? 'x' : '', avail].filter(Boolean).length

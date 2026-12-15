@@ -128,7 +128,7 @@ export function DoctorProfile({ id }: { id: string }) {
             ) : null}
             {d.statusReason && d.status !== 'active' ? <p className={cn('mt-2 rounded-chip px-3 py-2 text-caption', d.status === 'suspended' ? 'bg-critical-50 text-critical-700' : 'bg-ink-50 text-ink-600')}>{humanize(d.status)}: {d.statusReason}</p> : null}
           </div>
-          <div className="flex w-full flex-wrap gap-2 pt-3 sm:w-auto">
+          <div className="flex w-full flex-wrap gap-2">
             {canEdit ? (
               <Button variant="secondary" size="sm" asChild>
                 <Link href={editHref(d)}><Pencil />Edit</Link>

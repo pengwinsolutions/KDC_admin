@@ -166,13 +166,27 @@ export interface AddressInput {
   city: string
   pincode: string
   phone: string
+  /** Where it is, when the patient used their current location: the nearest pharmacy is found from it. */
+  lat?: number
+  lng?: number
 }
-const addressBody = (a: AddressInput) => ({ label: a.label, line: a.line.trim(), area: a.area.trim(), city: a.city.trim() || null, pincode: a.pincode.trim(), phone: normalizeMobile(a.phone) })
+const addressBody = (a: AddressInput) => ({ ...(a.lat !== undefined && a.lng !== undefined ? { lat: a.lat, lng: a.lng } : {}), label: a.label, line: a.line.trim(), area: a.area.trim(), city: a.city.trim() || null, pincode: a.pincode.trim(), phone: normalizeMobile(a.phone) })
 
 export const addAddress = (a: AddressInput) => api.post<AddressView>('/patient/addresses', addressBody(a))
 export const updateAddress = (id: number, a: AddressInput) => api.patch<AddressView>(`/patient/addresses/${id}`, addressBody(a))
 export const makeDefaultAddress = (id: number) => api.post(`/patient/addresses/${id}/default`, {})
 export const removeAddress = (id: number) => api.del(`/patient/addresses/${id}`)
+
+export interface FoundAddress {
+  line: string
+  area: string
+  city: string
+  pincode: string
+  formatted: string
+  areas?: string[]
+}
+export const addressAt = (lat: number, lng: number) => api.get<FoundAddress>('/geo/reverse', { lat, lng })
+export const addressOfPincode = (pincode: string) => api.get<FoundAddress>(`/geo/pincode/${pincode}`)
 
 /* ---------------------------------------------------------------- preferences & account */
 
@@ -186,6 +200,8 @@ export const savePreferences = (p: { notifications?: Partial<Preferences['notifi
 
 /** Step 1 of deleting the account: a confirmation code by SMS. */
 export const requestDeletionCode = () => api.post<{ codeLength: number; resendAfterSeconds: number }>('/patient/me/delete/code', {})
+/** A copy of the patient's data (DPDP) as JSON. */
+export const exportMyData = () => api.get<Record<string, unknown>>('/patient/me/export')
 /** Step 2: erases the account and its records, and signs out everywhere. */
 export const deleteAccount = (code: string, reason?: string) => api.post('/patient/me/delete', { code, reason: reason?.trim() || undefined })
 
@@ -267,6 +283,7 @@ interface PublicConfig {
   app?: { supportPhone?: string | null; supportEmail?: string | null }
   uploads?: { maxFileSizeMb?: number; allowedTypes?: string[] }
   features?: Record<string, boolean>
+  addressAutofill?: boolean
 }
 /** Used until /config/public answers (the server's defaults). */
 export const DEFAULT_UPLOADS: UploadRules = { maxMb: 10, types: ['image/jpeg', 'image/png', 'image/heic', 'application/pdf'] }
@@ -290,6 +307,8 @@ export const getPatientFeatures = async (): Promise<(key: string) => boolean> =>
   const f = (await getPublicConfig().catch(() => ({}) as PublicConfig)).features ?? {}
   return (key) => key.split('.').every((_, i, parts) => f[parts.slice(0, i + 1).join('.')] !== false)
 }
+/** Address auto-fill (GET /geo/*) is offered only when the server has Google Maps set up. */
+export const getAddressAutofill = async () => (await getPublicConfig().catch(() => ({}) as PublicConfig)).addressAutofill === true
 export const getSupportContacts = async () => {
   const a = (await getPublicConfig()).app
   return { phone: a?.supportPhone || null, email: a?.supportEmail || null }
@@ -488,6 +507,25 @@ export interface Faq {
   topic: string
 }
 export const listFaqs = (q?: { topic?: string; q?: string }) => api.get<Faq[]>('/public/faqs', { app: 'patient', ...q })
+export interface ArticleSummary {
+  id: string
+  slug: string
+  title: string
+  summary: string | null
+  readMinutes: number
+}
+/** What an admin publishes under Content: Help articles and the home banners. */
+export const listArticles = async () => (await api.get<{ rows: ArticleSummary[] } | null>('/public/articles', { limit: 10 }))?.rows ?? []
+export const getArticle = (slug: string) => api.get<ArticleSummary & { body: string }>(`/public/articles/${enc(slug)}`)
+export interface Banner {
+  id: string
+  title: string
+  subtitle: string | null
+  link: string
+  imageUrl: string | null
+}
+export const listHomeBanners = async () => (await api.get<Banner[] | null>('/public/banners', { placement: 'home_hero' })) ?? []
+export const bannerClicked = (id: string) => api.post(`/public/banners/${enc(id)}/click`)
 export const listFaqTopics = () => api.get<{ title: string; articles: number }[]>('/public/faq-topics', { app: 'patient' })
 
 /* ---------------------------------------------------------------- legal pages */

@@ -8,19 +8,21 @@
  */
 import Link from 'next/link'
 import { useState } from 'react'
-import { Activity, ArrowUpRight, Bell, Building2, CalendarClock, ChevronRight, Clock, FileText, FileUp, FlaskConical, Home, MapPin, Package, Phone, Pill, ShieldCheck, Sparkles, Stethoscope, Truck, Upload, Video } from 'lucide-react'
+import { Activity, ArrowUpRight, Bell, BotMessageSquare, Building2, CalendarClock, ChevronRight, Clock, FileText, FileUp, FlaskConical, Home, MapPin, Package, Phone, Pill, Search, ShieldCheck, Sparkles, Stethoscope, Truck, Upload, Video } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useResource } from '@/hooks/useResource'
 import { date, dayMonth, time } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api/http'
 import { getMe, pharmacyName, type AppointmentView, type OrderView, type PrescriptionView } from '@/services/portal/patient'
-import { getMembership, getPatientFeatures, listActiveLabBookings, type TimelineRow } from '@/services/portal/patient-account'
+import { bannerClicked, getMembership, getPatientFeatures, listActiveLabBookings, listHomeBanners, type TimelineRow } from '@/services/portal/patient-account'
 import { deliveryWindow, isDelayed } from '@/services/portal/patient-pharmacy'
 import { useSessionStore } from '@/store/session.store'
 import { Badge, PageHero, Section, Tile, rupees } from './ui/premium'
 import { greeting, modeLabel, portalHref, relationLabel, useUnreadCount } from './common'
+import { photoSrc, searchDoctors } from '@/services/portal/patient-consult'
 import { callLive } from './consult/appointment-ui'
+import { DoctorTile, todayIst, usePlus } from './consult/shared'
 
 const MODES = [
   { id: 'video', label: 'Video', sub: 'Face to face', icon: Video, tag: 'Popular' },
@@ -56,6 +58,22 @@ const fetchRecent = async () => {
     .slice(0, 4)
 }
 
+/** The patient's city first, the highest rated first within it. */
+const fetchTopDoctors = async () => {
+  const near = (await getMe().catch(() => null))?.city ?? undefined
+  const list = (await searchDoctors({ sort: 'rating', near }, todayIst())).slice(0, 4)
+  return { list, near: near && list[0]?.city?.trim().toLowerCase() === near.trim().toLowerCase() ? near : null }
+}
+
+/** App screens a banner may open (the app's list), as pages here. Other links open only over https. */
+const BANNER_PAGE: Record<string, string> = { home: '/my', 'doctor-search': '/my/doctors', pharmacy: '/my/pharmacy', 'medicine-search': '/my/pharmacy/search', diagnostics: '/my/lab-tests', 'test-search': '/my/lab-tests/search', records: '/my/records', membership: '/my/subscription', 'orders-home': '/my/orders', appointments: '/my/appointments', family: '/my/profile?tab=family', help: '/my/help' }
+const bannerHref = (link: string | null) => {
+  const l = (link ?? '').trim()
+  if (/^https:\/\/\S+$/i.test(l)) return l
+  const screen = /^kdc(?:plus|patient):\/\/(?:s\/)?([\w-]+)\/?$/i.exec(l)?.[1]?.toLowerCase()
+  return (screen && BANNER_PAGE[screen]) || null
+}
+
 /** Joinable from 10 minutes before until it ends (the waiting room opens on the appointment page). */
 const joinable = (a: HomeAppointment, now: number) => a.mode !== 'clinic' && (['waiting', 'in_progress'].includes(a.status) || (Date.parse(a.startsAt) - now < 10 * 60_000 && Date.parse(a.endsAt) > now))
 
@@ -70,6 +88,8 @@ export function PatientOverviewScreen() {
   const unread = useUnreadCount()
   const recent = useResource(fetchRecent)
   const features = useResource(getPatientFeatures)
+  const doctors = useResource(fetchTopDoctors)
+  const plus = usePlus()
   // Until the switches load, everything shows (the server's default).
   const on = (key: string) => features.data?.(key) ?? true
   const labOn = on('diagnostics')
@@ -83,7 +103,7 @@ export function PatientOverviewScreen() {
   const atLab = (b: { status: string }) => Number(['sample_collected', 'processing'].includes(b.status))
   const nextLab = [...(labs.data ?? [])].sort((a, b) => atLab(a) - atLab(b) || Number(Boolean(a.missed)) - Number(Boolean(b.missed)) || (a.slot?.startsAt ?? '').localeCompare(b.slot?.startsAt ?? ''))[0] ?? null
   const nextOrder = orders.data?.[0] ?? null
-  // As on Medicine orders: an order past its delivery window says so.
+  // As on Orders: an order past its delivery window says so.
   const orderLate = nextOrder ? isDelayed(nextOrder, new Date(now)) : false
 
   return (
@@ -117,8 +137,12 @@ export function PatientOverviewScreen() {
           </Link>
         }
       >
+        <Link href="/my/doctors" className="mb-4 flex h-12 max-w-md items-center gap-3 rounded-full bg-white px-4 text-body-sm text-ink-400 shadow-tile hover:text-ink-600 focus-visible:outline-2 focus-visible:outline-white">
+          <Search className="size-5 shrink-0" aria-hidden />
+          Search doctors or specialties
+        </Link>
         <div className="grid max-w-md grid-cols-2 gap-2.5">
-          {MODES.map((m) => (
+          {MODES.filter((m) => on(`consultations.${m.id}`)).map((m) => (
             <Link key={m.id} href={`/my/doctors?mode=${m.id}`} className="relative rounded-tile bg-white p-3.5 text-ink-900 shadow-tile transition-all hover:-translate-y-0.5 hover:shadow-card focus-visible:outline-2 focus-visible:outline-white">
               {m.tag ? <span className="absolute -top-2 right-3 rounded-md bg-ink-900 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-white uppercase">{m.tag}</span> : null}
               <m.icon className="size-5 text-brand-600" />
@@ -153,6 +177,8 @@ export function PatientOverviewScreen() {
           ) : null}
         </section>
       ) : null}
+
+      <HomeBanners />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {quick.map((q) => (
@@ -287,14 +313,68 @@ export function PatientOverviewScreen() {
         </div>
 
         <aside className="space-y-5">
-          <PlusCard m={membership.data} loading={membership.loading && !membership.data} />
+          {on('membership') ? <PlusCard m={membership.data} loading={membership.loading && !membership.data} /> : null}
           <div className="flex items-center gap-3 rounded-card bg-white px-5 py-4 shadow-tile">
             <ShieldCheck className="size-6 shrink-0 text-brand-600" />
             <p className="text-body-sm text-ink-500">Verified doctors · Licensed pharmacy · <span className="font-semibold text-ink-800">NABL labs</span></p>
           </div>
         </aside>
       </div>
+
+      {doctors.data?.list.length ? (
+        <section aria-labelledby="home-doctors" className="pb-16">
+          <div className="mb-3 flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              <h2 id="home-doctors" className="font-display text-title-sm font-bold text-ink-900">{doctors.data.near ? 'Doctors near you' : 'Top doctors for you'}</h2>
+              <p className="text-body-sm text-ink-500">{doctors.data.near ? `In ${doctors.data.near} first` : 'Highest rated on KDC+'}</p>
+            </div>
+            <Link href="/my/doctors" className="shrink-0 text-body-sm font-semibold text-brand-700 hover:underline">See all</Link>
+          </div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-4 [&>*]:min-w-0">
+            {doctors.data.list.map((d) => <DoctorTile key={d.code} d={d} rate={plus?.rate ?? 0} />)}
+          </div>
+        </section>
+      ) : null}
+
+      <Link href="/my/assistant" aria-label="Ask KDC+ Assistant" className="fixed right-5 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 grid size-14 place-items-center rounded-full bg-brand-600 text-white shadow-lift transition-colors hover:bg-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 lg:bottom-6 print:hidden">
+        <BotMessageSquare className="size-7" aria-hidden />
+      </Link>
     </div>
+  )
+}
+
+/** Banners an admin publishes (Content); none, or a failed load, shows nothing. */
+function HomeBanners() {
+  const banners = useResource(listHomeBanners).data ?? []
+  if (!banners.length) return null
+  return (
+    <section aria-label="Offers and updates" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {banners.slice(0, 3).map((b) => {
+        const href = bannerHref(b.link)
+        const src = photoSrc(b.imageUrl)
+        const body = (
+          <>
+            <span className="relative grid size-12 shrink-0 place-items-center overflow-hidden rounded-tile bg-brand-50 text-brand-600">
+              <Sparkles className="size-5" aria-hidden />
+              {/* eslint-disable-next-line @next/next/no-img-element -- an admin's picture; the icon stays if it can't load */}
+              {src ? <img src={src} alt="" className="absolute inset-0 size-full object-cover" onError={(e) => e.currentTarget.remove()} /> : null}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-body-sm font-bold text-ink-900">{b.title}</span>
+              {b.subtitle ? <span className="block text-caption text-ink-500">{b.subtitle}</span> : null}
+            </span>
+          </>
+        )
+        const cls = 'flex items-center gap-3 rounded-card bg-white p-3.5 shadow-tile'
+        if (!href) return <div key={b.id} className={cls}>{body}</div>
+        return (
+          <Link key={b.id} href={href} {...(href.startsWith('/') ? {} : { target: '_blank', rel: 'noreferrer' })} onClick={() => void bannerClicked(b.id).catch(() => undefined)} className={cn(cls, 'transition-all hover:-translate-y-0.5 hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600')}>
+            {body}
+            <ChevronRight className="size-4 shrink-0 text-ink-300" aria-hidden />
+          </Link>
+        )
+      })}
+    </section>
   )
 }
 

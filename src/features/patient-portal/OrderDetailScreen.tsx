@@ -66,7 +66,7 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
   if (res.error && !o)
     return (
       <>
-        <PageHeader title="Track order" subtitle={code} back={{ href: '/my/orders', label: 'Medicine orders' }} />
+        <PageHeader title="Track order" subtitle={code} back={{ href: '/my/orders', label: 'Orders' }} />
         {res.errorStatus === 404 ? (
           <EmptyState
             icon={<PackageX />}
@@ -74,7 +74,7 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
             body={`There’s no order ${code} on your account. Check the link, or find it in your medicine orders.`}
             action={
               <Button asChild size="lg" className="shadow-cta">
-                <Link href="/my/orders">Medicine orders</Link>
+                <Link href="/my/orders">Orders</Link>
               </Button>
             }
           />
@@ -187,7 +187,7 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
 
   return (
     <>
-      <PageHeader title="Track order" subtitle={`${o.code} · ${o.placedAt ? 'placed' : 'ordered'} ${dateTime(at)}`} back={{ href: '/my/orders', label: 'Medicine orders' }} badge={orderBadge(o)} />
+      <PageHeader title="Track order" subtitle={`${o.code} · ${o.placedAt ? 'placed' : 'ordered'} ${dateTime(at)}`} back={{ href: '/my/orders', label: 'Orders' }} badge={orderBadge(o)} />
       <RefreshNote error={res.refreshError} loading={res.loading} onRetry={res.reload} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">

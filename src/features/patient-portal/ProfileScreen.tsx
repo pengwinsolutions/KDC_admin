@@ -9,7 +9,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BadgeCheck, Bell, ChevronRight, FileText, HeartPulse, Home, Laptop, Loader2, LogOut, MapPin, Pencil, Plus, ShieldCheck, Star, Trash2, UserRound, Users } from 'lucide-react'
+import { BadgeCheck, Bell, ChevronRight, Download, FileText, HeartPulse, Home, Laptop, Loader2, LogOut, MapPin, Pencil, Plus, ShieldCheck, Star, Trash2, UserRound, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
@@ -19,6 +19,7 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useResource } from '@/hooks/useResource'
 import { errorText } from '@/lib/api/errors'
+import { saveBlob } from '@/lib/api/http'
 import { signOutLive } from '@/lib/api/session'
 import { LIVE } from '@/lib/api/config'
 import { date } from '@/lib/format'
@@ -31,6 +32,7 @@ import {
   RECORDS_PRIVACY,
   deleteAccount,
   displayBlood,
+  exportMyData,
   formatMobile,
   getPreferences,
   makeDefaultAddress,
@@ -480,6 +482,17 @@ function SettingsTab({ mobile }: { mobile?: string }) {
   const [deleting, setDeleting] = useState(false)
   const [devices, setDevices] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const exportData = async () => {
+    setExporting(true)
+    try {
+      saveBlob(new Blob([JSON.stringify(await exportMyData(), null, 2)], { type: 'application/json' }), 'my-kdc-data.json')
+    } catch (e) {
+      toast.error(errorText(e))
+    } finally {
+      setExporting(false)
+    }
+  }
   const router = useRouter()
   const signOut = useSessionStore((s) => s.signOut)
 
@@ -566,6 +579,13 @@ function SettingsTab({ mobile }: { mobile?: string }) {
               <p className="text-caption text-ink-500">Where your account is signed in now</p>
             </div>
             {LIVE ? <Button variant="secondary" onClick={() => setDevices(true)}><Laptop />Manage</Button> : null}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-50 py-4">
+            <div className="min-w-0">
+              <p className="text-body-sm font-semibold text-ink-800">Download my data</p>
+              <p className="text-caption text-ink-500">Profile, family, addresses, bookings and orders</p>
+            </div>
+            <Button variant="secondary" onClick={() => void exportData()} disabled={exporting}>{exporting ? <Loader2 className="animate-spin" /> : <Download />}{exporting ? 'Preparing…' : 'Download'}</Button>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-50 py-4">
             <div className="min-w-0">

@@ -38,6 +38,8 @@ export interface PortalConfig {
   /** Shown next to the logo. */
   label: string
   nav: { group: string; items: PortalNavItem[] }[]
+  /** On phones and tablets: the app's bottom tabs. */
+  tabs?: PortalNavItem[]
   /** A line under the account name in the menu (the store, the mobile number). */
   subtitle?: (s: Session) => string | undefined
   /** Pharmacy portal: the signed-in person's permissions for `permission` items; null while they load. */
@@ -89,6 +91,21 @@ function PortalNav({ config, onNavigate, dark }: { config: PortalConfig; onNavig
             })}
           </ul>
         </div>
+      ))}
+    </nav>
+  )
+}
+
+function PortalTabs({ tabs, kind }: { tabs: PortalNavItem[]; kind: PortalConfig['kind'] }) {
+  const pathname = usePathname()
+  const active = activeItem({ kind, label: '', nav: [{ group: '', items: tabs }] }, pathname)?.href
+  return (
+    <nav aria-label="Tabs" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-ink-50 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden print:hidden">
+      {tabs.map((t) => (
+        <Link key={t.href} href={t.href} aria-current={t.href === active ? 'page' : undefined} className={cn('flex h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600', t.href === active ? 'text-brand-600' : 'text-ink-400')}>
+          <t.icon className="size-5" />
+          <span className="max-w-full truncate">{t.label}</span>
+        </Link>
       ))}
     </nav>
   )
@@ -255,6 +272,8 @@ export function PortalShell({ config, children }: { config: PortalConfig; childr
   }
 
   const page = activeItem(config, pathname)
+  // A call fills the screen, as in the app.
+  const tabs = pathname.endsWith('/call') ? undefined : config.tabs
   // An employee's permissions are still loading (first time only): wait rather than flash "no access".
   const waiting = config.permissions === null && session.pharmacyRole !== 'owner'
   const blocked = !waiting && page && !allowed(page, session, config.permissions)
@@ -285,7 +304,7 @@ export function PortalShell({ config, children }: { config: PortalConfig; childr
       <div className="flex min-w-0 flex-1 flex-col">
         <PortalTopbar config={config} />
         {/* The Partner portal is a work tool and uses the full width, like the Admin console; the patient portal keeps a reading width. */}
-        <main className={cn('w-full min-w-0 flex-1 p-3 sm:p-4 lg:p-6 print:p-0', config.kind === 'patient' && 'mx-auto max-w-[1400px]')}>
+        <main className={cn('w-full min-w-0 flex-1 p-3 sm:p-4 lg:p-6 print:p-0', config.kind === 'patient' && 'mx-auto max-w-[1400px]', tabs?.length && 'pb-24 sm:pb-24')}>
           {waiting ? (
             <div className="space-y-3" aria-busy>
               <Skeleton className="h-8 w-48" />
@@ -298,6 +317,7 @@ export function PortalShell({ config, children }: { config: PortalConfig; childr
           )}
         </main>
       </div>
+      {tabs?.length ? <PortalTabs tabs={tabs} kind={config.kind} /> : null}
       <GlobalOverlays />
     </div>
   )

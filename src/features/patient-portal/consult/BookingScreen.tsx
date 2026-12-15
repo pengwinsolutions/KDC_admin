@@ -40,6 +40,8 @@ import {
 } from '@/services/portal/patient-consult'
 import { BOOKABLE_MODES, DateSkeleton, DateStrip, MODE, SlotGrid, SlotSkeleton, addDays, clock, consultMinutes, doctorSpecialty, freeCancelUntil, isMode, longDate, shortDate, slotLabel, todayIst, useCareRules, useLoad, usePlus } from './shared'
 import { NotFound, OpenHolds } from './appointment-ui'
+import { pendingKey } from './pending-reports'
+import { PendingReportsCard } from './visit-reports'
 
 const STEPS = ['Type', 'Date', 'Slot', 'Pay']
 type Step = 'type' | 'date' | 'slot' | 'pay'
@@ -560,6 +562,7 @@ export function BookingScreen({ code }: { code: string }) {
             <Section title="Reason for visit" description="Optional. Helps the doctor prepare.">
               <Textarea value={reason} maxLength={500} rows={3} disabled={!!held} onChange={(e) => setReason(e.target.value)} placeholder="Symptoms, how long you’ve had them, anything the doctor should know" aria-label="Reason for visit" />
             </Section>
+            {memberIds[0] ? <PendingReportsCard bookingFor={pendingKey(d.code, memberIds[0])} memberId={memberIds[0]} doctorName={d.name} /> : null}
             {followUp || (held && free) ? (
               <p className="flex items-center gap-3 rounded-tile bg-vital-50 px-4 py-3 text-body-sm font-semibold text-vital-700">
                 <Sparkles className="size-4 shrink-0" aria-hidden />

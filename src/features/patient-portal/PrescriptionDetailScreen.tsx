@@ -1,14 +1,14 @@
 'use client'
 import { useCallback } from 'react'
 import Link from 'next/link'
-import { ArrowUpRight, Printer } from 'lucide-react'
+import { ArrowUpRight, Download, Printer } from 'lucide-react'
 import { ErrorState, SectionTitle } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { useResource } from '@/hooks/useResource'
 import { date, humanize } from '@/lib/format'
-import { getPrescription, type PrescriptionView } from '@/services/portal/patient'
+import { prescriptionPdf, getPrescription, type PrescriptionView } from '@/services/portal/patient'
 import { Logo } from '@/components/layout/sidebar'
-import { DetailSkeleton, NotFoundView } from './common'
+import { DetailSkeleton, NotFoundView, download } from './common'
 import { Badge, PageHeader } from './ui/premium'
 
 const vital = (v: PrescriptionView['vitals'], ...keys: string[]) => {
@@ -56,7 +56,8 @@ export function PatientPrescriptionDetailScreen({ code }: { code: string }) {
           subtitle={`${d.name} · Issued ${date(p.issuedAt)}${p.validUntil ? ` · Valid until ${date(p.validUntil)}` : ''}`}
           actions={
             <>
-              <Button variant="secondary" onClick={() => window.print()}><Printer />Print or save PDF</Button>
+              <Button variant="secondary" onClick={() => void download(() => prescriptionPdf(p.code), `Prescription-${p.code}.pdf`)}><Download />Download PDF</Button>
+              <Button variant="secondary" onClick={() => window.print()}><Printer />Print</Button>
               {p.active && p.items.length ? (
                 <Button asChild className="shadow-cta"><Link href={`/my/pharmacy?rx=${encodeURIComponent(p.code)}`}><ArrowUpRight />Order these medicines</Link></Button>
               ) : null}

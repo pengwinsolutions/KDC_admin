@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { NoAccess } from '@/components/layout/no-access'
 import { useResource } from '@/hooks/useResource'
-import { accessDiff } from '@/lib/access'
+import { accessDiff, isHospitalLogin } from '@/lib/access'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { canCustomiseAccess, getPermissionCatalog, inviteAdminUser, listRoles } from '@/services/adminUsers.service'
 import { can } from '@/store/session.store'
@@ -43,7 +43,7 @@ function InviteAdminForm() {
   return <InviteForm roles={roles} superAdmin={superAdmin} mayCustomise={superAdmin && catalog.length > 0} catalog={catalog} />
 }
 
-type Errors = Partial<Record<'name' | 'email' | 'mobile' | 'roleId' | 'permissions', string>>
+type Errors = Partial<Record<'name' | 'email' | 'mobile' | 'roleId' | 'hospital' | 'permissions', string>>
 
 function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[]; superAdmin: boolean; mayCustomise: boolean; catalog: PermissionModuleDef[] }) {
   const router = useRouter()
@@ -51,6 +51,7 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
   const [email, setEmail] = useState('')
   const [mobile, setMobile] = useState('')
   const [roleId, setRoleId] = useState('')
+  const [hospital, setHospital] = useState('')
   const [twoFactor, setTwoFactor] = useState(true)
   const [customise, setCustomise] = useState(false)
   const [picked, setPicked] = useState<Set<string> | null>(null)
@@ -64,6 +65,8 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
   // Until they change something, the matrix follows the chosen role.
   const access = picked ?? roleDefaults
   const diff = accessDiff(roleDefaults, access)
+  const custom = mayCustomise && customise && !superAdminRole
+  const forHospital = isHospitalLogin(custom ? access : roleDefaults)
   const dirty = !done && Boolean(name || email || mobile || roleId || picked)
 
   useEffect(() => {
@@ -89,12 +92,12 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) problems.email = 'Enter a valid work email.'
     if (mobile.trim() && !/^[6-9]\d{9}$/.test(mobile.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, ''))) problems.mobile = 'A 10-digit Indian mobile number, or leave it empty.'
     if (!roleId) problems.roleId = 'Choose a role.'
+    if (forHospital && hospital.trim().length < 2) problems.hospital = 'Enter the hospital’s name.'
     setErrors(problems)
     if (Object.keys(problems).length) return
-    const custom = mayCustomise && customise && !superAdminRole
     setBusy(true)
     try {
-      const created = await inviteAdminUser({ name: name.trim(), email: email.trim().toLowerCase(), mobile: mobile.trim(), roleId, twoFactor: twoFactor || !superAdmin, ...(custom ? { permissions: [...access].sort() } : {}) })
+      const created = await inviteAdminUser({ name: name.trim(), email: email.trim().toLowerCase(), mobile: mobile.trim(), roleId, twoFactor: twoFactor || !superAdmin, ...(forHospital ? { hospital: hospital.trim() } : {}), ...(custom ? { permissions: [...access].sort() } : {}) })
       setDone(true)
       showInvitation(created.invitation, created.email, `Admin invited${custom ? ' with custom access' : ''}. `)
       router.push(`/admin-users/${encodeURIComponent(created.id)}${custom ? '?tab=access' : ''}`)
@@ -143,6 +146,13 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
                 <Select id="invite-role" value={roleId} onValueChange={setRoleId} options={roles.map((r) => ({ value: r.id, label: r.name }))} placeholder="Choose a role" ariaLabel="Role" invalid={Boolean(errors.roleId)} disabled={busy} />
                 {errors.roleId ? err('roleId') : role ? <p className="mt-1 text-caption text-ink-400">{role.description}</p> : null}
               </div>
+              {forHospital ? (
+                <div className="sm:col-span-2">
+                  <Label htmlFor="invite-hospital">Hospital name <span className="text-critical-600">*</span></Label>
+                  <Input id="invite-hospital" value={hospital} maxLength={160} autoComplete="off" placeholder="CareWell Hospital" onChange={(e) => setHospital(e.target.value)} aria-invalid={Boolean(errors.hospital)} disabled={busy} />
+                  {errors.hospital ? err('hospital') : <p className="mt-1 text-caption text-ink-400">Doctors this login adds are listed under this hospital. It sees only those doctors.</p>}
+                </div>
+              ) : null}
               <label className="flex items-center justify-between gap-3 rounded-chip bg-ink-50/60 px-3 py-2 sm:col-span-2">
                 <span>
                   <span className="block text-body-sm font-medium text-ink-800">Two-step sign-in (email code)</span>

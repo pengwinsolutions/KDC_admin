@@ -17,7 +17,7 @@ import { can, useSessionStore } from '@/store/session.store'
 import { LIVE } from '@/lib/api/config'
 import { signOutLive } from '@/lib/api/session'
 import { forgetReference } from '@/services/live/reference.service'
-import { ALL_NAV, activeHref } from './nav'
+import { ALL_NAV, activeHref, mayOpen } from './nav'
 import { Logo, SidebarNav } from './sidebar'
 
 export function Topbar() {
@@ -132,7 +132,7 @@ export function Topbar() {
 function JumpDialog({ onDone }: { onDone: () => void }) {
   const router = useRouter()
   const [q, setQ] = useState('')
-  const results = ALL_NAV.filter((n) => (!n.perm || can(n.perm)) && `${n.group} ${n.label}`.toLowerCase().includes(q.toLowerCase()))
+  const results = ALL_NAV.filter((n) => mayOpen(n) && `${n.group} ${n.label}`.toLowerCase().includes(q.toLowerCase()))
   const go = (href: string) => {
     router.push(href)
     onDone()

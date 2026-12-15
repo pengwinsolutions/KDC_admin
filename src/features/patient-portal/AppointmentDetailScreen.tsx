@@ -21,6 +21,7 @@ import { newIdempotencyKey, payFor } from './checkout'
 import { Avatar, Badge, CardSkeleton, PageHeader, Section, rupees } from './ui/premium'
 import { MAX_PATIENT_RESCHEDULES, NO_SHOW_AFTER_MINUTES, cancelAppointment, cancellationQuote, getConsultAppointment, patientReschedules, photoSrc, type CancelQuote, type ConsultAppointment } from '@/services/portal/patient-consult'
 import { MODE, consultMinutes, freeCancelUntil, longDate, clock, modeOf, useCareRules, useLoad } from './consult/shared'
+import { VisitReports } from './consult/visit-reports'
 import { ApptBadge, BookedTicket, NotFound, apptStatus, callLive, canEnterRoom, downloadIcs, forLabel, holdOpen, isUpcoming, phaseNote, phaseOf, statusHeadline } from './consult/appointment-ui'
 
 const PAYMENT: Record<string, { label: string; tone: 'vital' | 'caution' | 'ink' }> = {
@@ -282,6 +283,8 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
             </dl>
           </Section>
 
+          {a.member && !unpaidHold ? <VisitReports code={a.code} memberId={a.member.id} doctorName={a.doctor?.name ?? 'the doctor'} /> : null}
+
           {missed ? (
             <Section title="Missed consultation">
               <p className="text-body-sm text-ink-600">
@@ -332,6 +335,7 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
             {a.paidVia ? <p className="mt-1 text-caption text-ink-400">{a.paidVia}</p> : null}
             <div className="mt-5 space-y-2">
               {primary}
+              {a.doctorLate ? <p className="rounded-tile bg-caution-50 px-3 py-2.5 text-body-sm text-caution-800"><strong>{a.doctor?.name ?? 'The doctor'} hasn’t joined yet.</strong> You can reschedule for free, or keep waiting: if the doctor doesn’t join within {rules.doctorLateRefundMinutes} minutes of the start, you’re refunded automatically.</p> : null}
               {a.canReschedule ? (
                 <Button asChild variant="secondary" className="w-full"><Link href={`/my/appointments/${encodeURIComponent(a.code)}/reschedule`}><CalendarClock />Reschedule</Link></Button>
               ) : null}

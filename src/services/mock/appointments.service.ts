@@ -93,3 +93,33 @@ export const getDoctorSlots = (_doctorCode: string, date: string, _mode: Appoint
       }
     return { slots, onLeave: false }
   })
+
+/** Another doctor who could take a visit over. */
+export interface ReplacementDoctor {
+  code: string
+  name: string
+  specialty: string | null
+  fee: number
+  freeAtCurrentTime: boolean
+  nextSlot: string | null
+}
+
+/** Demo: every other active doctor of the specialty, free at the visit's time. */
+export const listReplacementDoctors = (id: string, q: string) =>
+  respond((): ReplacementDoctor[] => {
+    const a = byId(db().appointments, id)
+    return db()
+      .doctors.filter((d) => d.id !== a.doctorId && d.status === 'active' && d.specialty === a.specialty && d.name.toLowerCase().includes(q.toLowerCase()))
+      .map((d) => ({ code: d.id, name: d.name, specialty: d.specialty, fee: d.fees[a.mode], freeAtCurrentTime: true, nextSlot: null }))
+  })
+
+/** POST /v1/appointments/:id/change-doctor */
+export const changeAppointmentDoctor = (id: string, doctorCode: string, at?: { date: string; time: string }) =>
+  respond(() => {
+    const row = byId(db().appointments, id)
+    const d = byId(db().doctors, doctorCode)
+    Object.assign(row, { doctorId: d.id, doctorName: d.name, specialty: d.specialty, ...(at ? { scheduledAt: new Date(`${at.date}T${at.time}:00+05:30`).toISOString(), status: 'upcoming' } : {}) })
+    commit('appointments')
+    audit(`Changed the doctor to ${d.name}`, id)
+    return row
+  })

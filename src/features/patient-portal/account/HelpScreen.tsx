@@ -6,7 +6,7 @@
  */
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CalendarDays, ChevronDown, LifeBuoy, Loader2, MessageSquare, Paperclip, Phone, Search, X } from 'lucide-react'
+import { BotMessageSquare, CalendarDays, ChevronDown, ChevronRight, LifeBuoy, Loader2, MessageSquare, Paperclip, Phone, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
@@ -17,7 +17,7 @@ import { errorText } from '@/lib/api/errors'
 import { date } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { listAppointments } from '@/services/portal/patient'
-import { BOOKING_REF, DEFAULT_UPLOADS, acceptFor, createTicket, getSupportContacts, getUploadRules, listFaqTopics, listFaqs, listTickets, ticketCategories, uploadError, type Faq, type TicketRow } from '@/services/portal/patient-account'
+import { BOOKING_REF, DEFAULT_UPLOADS, acceptFor, createTicket, getArticle, getSupportContacts, getUploadRules, listArticles, listFaqTopics, listFaqs, listTickets, ticketCategories, uploadError, type Faq, type TicketRow } from '@/services/portal/patient-account'
 import { Badge, EmptyState, PageHeader, Section, type Tone } from '../ui/premium'
 import { ChoiceChips, Field, apptWhen, discardOk } from '../common'
 import { serverErrors } from './forms'
@@ -57,6 +57,15 @@ export function HelpScreen() {
             <Input aria-label="Describe your issue" value={text} onChange={(e) => setText(e.target.value)} placeholder="Describe your issue" className="h-12 rounded-card pl-12 text-body shadow-tile ring-0" />
           </div>
 
+          <Link href="/my/assistant" className="flex items-center gap-3.5 rounded-card bg-white p-4 shadow-tile transition-all hover:-translate-y-0.5 hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600">
+            <span className="grid size-10 shrink-0 place-items-center rounded-tile bg-brand-50 text-brand-600"><BotMessageSquare className="size-5" aria-hidden /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-body font-semibold text-ink-900">Ask KDC+ Assistant</span>
+              <span className="block text-caption text-ink-500">Instant answers about bookings, orders and payments, 24 × 7</span>
+            </span>
+            <ChevronRight className="size-4 shrink-0 text-ink-300" aria-hidden />
+          </Link>
+
           {recent ? (
             <Section title="Need help with something recent?">
               <div className="flex items-center gap-3 rounded-tile bg-brand-50/70 p-4">
@@ -86,6 +95,8 @@ export function HelpScreen() {
               </div>
             )}
           </Section>
+
+          {query ? null : <Articles />}
 
           <Section title={query ? `Results for “${query}”` : 'Popular questions'} padded={false}>
             {faqs.error ? (
@@ -134,6 +145,39 @@ export function HelpScreen() {
       />
     </>
   )
+}
+
+/** What an admin publishes under Content; none, or a failed load, shows nothing. */
+function Articles() {
+  const list = useResource(listArticles).data ?? []
+  const [slug, setSlug] = useState<string | null>(null)
+  if (!list.length) return null
+  return (
+    <Section title="Articles" padded={false}>
+      <ul className="divide-y divide-ink-50 border-t border-ink-50">
+        {list.map((a) => (
+          <li key={a.id}>
+            <button type="button" onClick={() => setSlug(a.slug)} className="flex w-full items-center gap-3 px-5 py-3.5 text-left hover:bg-ink-50/60 sm:px-6">
+              <span className="min-w-0 flex-1">
+                <span className="block text-body-sm font-semibold text-ink-900">{a.title}</span>
+                <span className="block text-caption text-ink-500">{a.summary ?? `${a.readMinutes} min read`}</span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-ink-300" aria-hidden />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <Dialog open={slug !== null} onOpenChange={(o) => !o && setSlug(null)}>
+        <DialogContent title={list.find((a) => a.slug === slug)?.title ?? 'Article'}>{slug ? <ArticleBody slug={slug} /> : null}</DialogContent>
+      </Dialog>
+    </Section>
+  )
+}
+
+function ArticleBody({ slug }: { slug: string }) {
+  const fetchOne = useCallback(() => getArticle(slug), [slug])
+  const a = useResource(fetchOne, slug)
+  return <DialogBody className="pb-5 text-body-sm whitespace-pre-line text-ink-600">{a.data?.body ?? a.error ?? 'Loading…'}</DialogBody>
 }
 
 function FaqItem({ q }: { q: Faq }) {
@@ -232,7 +276,7 @@ export function useAttachments() {
 
 /* ================================================================ new ticket */
 
-function TicketDialog({ open, draft, bookingRef, onClose, onSent }: { open: boolean; draft: string; bookingRef?: string; onClose: () => void; onSent: () => void }) {
+export function TicketDialog({ open, draft, bookingRef, onClose, onSent }: { open: boolean; draft: string; bookingRef?: string; onClose: () => void; onSent: (id: string) => void }) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       {open ? <TicketBody draft={draft} bookingRef={bookingRef} onClose={onClose} onSent={onSent} /> : null}
@@ -242,7 +286,7 @@ function TicketDialog({ open, draft, bookingRef, onClose, onSent }: { open: bool
 
 const fetchCategories = () => ticketCategories()
 
-function TicketBody({ draft, bookingRef, onClose, onSent }: { draft: string; bookingRef?: string; onClose: () => void; onSent: () => void }) {
+function TicketBody({ draft, bookingRef, onClose, onSent }: { draft: string; bookingRef?: string; onClose: () => void; onSent: (id: string) => void }) {
   const categories = useResource(fetchCategories)
   const [category, setCategory] = useState(bookingRef?.startsWith('KDC-AP') ? 'Appointments' : 'Other')
   const [message, setMessage] = useState(draft)
@@ -263,7 +307,7 @@ function TicketBody({ draft, bookingRef, onClose, onSent }: { draft: string; boo
       const subject = description.length > 80 ? `${description.slice(0, 77).trimEnd()}…` : description
       const t = await createTicket({ subject: subject.length < 4 ? `${category}: ${subject}` : subject, category, description, bookingRef: r || undefined, attachments: att.ids.length ? att.ids : undefined })
       toast.success('Message sent to KDC+ support', { description: `Ticket ${t.id}` })
-      onSent()
+      onSent(t.id)
     } catch (e) {
       setError(serverErrors(e).bookingRef ?? errorText(e))
     } finally {

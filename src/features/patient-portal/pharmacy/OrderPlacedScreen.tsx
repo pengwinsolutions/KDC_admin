@@ -17,8 +17,8 @@ export function OrderPlacedScreen({ code }: { code: string }) {
   if (res.error)
     return res.errorStatus === 404 ? (
       <>
-        <PageHeader title="Order not found" back={{ href: '/my/orders', label: 'Medicine orders' }} />
-        <EmptyState icon={<PackageX />} title="We couldn’t find this order" body={`There’s no order ${code} on your account. Check the link, or find it in your medicine orders.`} action={<Button asChild size="lg" className="shadow-cta"><Link href="/my/orders">Medicine orders</Link></Button>} />
+        <PageHeader title="Order not found" back={{ href: '/my/orders', label: 'Orders' }} />
+        <EmptyState icon={<PackageX />} title="We couldn’t find this order" body={`There’s no order ${code} on your account. Check the link, or find it in your medicine orders.`} action={<Button asChild size="lg" className="shadow-cta"><Link href="/my/orders">Orders</Link></Button>} />
       </>
     ) : (
       <EmptyState title="We couldn’t load this order" body={res.error} action={<Button variant="secondary" onClick={res.reload}>Try again</Button>} />

@@ -1,9 +1,9 @@
 'use client'
-/** Medicine orders (the app's Orders hub, medicines): in progress first, then completed; each opens its tracking. Then the patient's returns. */
+/** The app's Orders hub: medicine orders and lab bookings together (or one kind, `?show=`), in progress first, then completed; each opens its tracking. Then the patient's returns. */
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useState } from 'react'
-import { Check, ChevronRight, Clock, Loader2, Package, Pill, RefreshCw, RotateCcw, WifiOff } from 'lucide-react'
+import { Check, ChevronRight, Clock, FlaskConical, Loader2, Package, Pill, RefreshCw, RotateCcw, WifiOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useResource } from '@/hooks/useResource'
@@ -11,6 +11,9 @@ import { errorText } from '@/lib/api/errors'
 import { date, time } from '@/lib/format'
 import { deliveryWindow, isDelayed, listOrderPage, orderedAt, orderStatusLabel, type PlacedOrder } from '@/services/portal/patient-pharmacy'
 import { num, type OrderView } from '@/services/portal/patient'
+import { listLabBookings } from '@/services/portal/patient-labs'
+import { cn } from '@/lib/utils'
+import { BookingRow } from './labs/LabBookingsScreen'
 import { Badge, CardSkeleton, EmptyState, PageHeader, rupees } from './ui/premium'
 import { useVisibleInterval } from './pharmacy/parts'
 import { orderAgain } from './pharmacy/reorder'
@@ -57,6 +60,12 @@ export function RefreshNote({ error, loading, onRetry }: { error: string | null;
 }
 
 const loadFirst = () => listOrderPage(1)
+const loadLabs = () => listLabBookings('all')
+const SHOW = [
+  { id: 'all', label: 'All' },
+  { id: 'meds', label: 'Medicines' },
+  { id: 'tests', label: 'Lab tests' },
+]
 
 export function PatientOrdersScreen() {
   const list = useResource(loadFirst, '', { keepOnError: true })
@@ -64,7 +73,19 @@ export function PatientOrdersScreen() {
   const [older, setOlder] = useState<{ page: number; rows: PlacedOrder[] }>({ page: 1, rows: [] })
   const [loadingMore, setLoadingMore] = useState(false)
   // Reloaded every 30 seconds while the tab is showing, like the app's Orders tab.
-  useVisibleInterval(list.reload, 30_000)
+  const labs = useResource(loadLabs, '', { keepOnError: true })
+  useVisibleInterval(() => {
+    list.reload()
+    labs.reload()
+  }, 30_000)
+  const router = useRouter()
+  const path = usePathname()
+  const param = useSearchParams().get('show')
+  const show = param === 'meds' || param === 'tests' ? param : 'all'
+  // Unpaid holds that lapsed aren't bookings.
+  const tests = (labs.data ?? []).filter((b) => b.status !== 'pending_payment' || b.paymentRequired)
+  const testsIn = (f: (status: string) => boolean) => (show === 'meds' ? [] : tests.filter((b) => f(b.status)).map((b) => <BookingRow key={b.code} b={b} />))
+  const medsIn = (orders: PlacedOrder[]) => (show === 'tests' ? [] : orders.map((o) => <OrderCard key={o.code} o={o} />))
 
   const first = list.data?.rows ?? []
   const rows = [...first, ...older.rows.filter((o) => !first.some((f) => f.code === o.code))]
@@ -74,6 +95,18 @@ export function PatientOrdersScreen() {
   // Delivered orders are completed; cancelled, returned (and lapsed unpaid) ones are listed apart so they don't read as done.
   const past = rows.filter((o) => !isLive(o) && o.status === 'delivered')
   const closed = rows.filter((o) => !isLive(o) && o.status !== 'delivered')
+
+  const inProgress = [...medsIn(active), ...testsIn((s) => s !== 'report_ready' && s !== 'cancelled')]
+  const completed = [...testsIn((s) => s === 'report_ready'), ...medsIn(past)]
+  const cancelled = [...medsIn(closed), ...testsIn((s) => s === 'cancelled')]
+  // One kind failing to load doesn't hide the other.
+  const error = (show !== 'tests' && !list.data && list.error) || (show !== 'meds' && !labs.data && labs.error) || null
+  const loading = (show !== 'tests' && !list.data && !list.error) || (show !== 'meds' && !labs.data && !labs.error)
+  const nothing = !inProgress.length && !completed.length && !cancelled.length
+  const reload = () => {
+    list.reload()
+    labs.reload()
+  }
 
   const loadMore = async () => {
     if (loadingMore) return
@@ -91,36 +124,43 @@ export function PatientOrdersScreen() {
   return (
     <>
       <PageHeader
-        title="Medicine orders"
-        subtitle="Medicines ordered through KDC+ and where they are."
+        title="Orders"
+        subtitle="Your medicines and lab tests, and where they are."
         actions={<NewOrderButton />}
       />
-      {list.error && !list.data ? (
-        <EmptyState icon={<Package />} title="We couldn’t load your orders" body={list.error} action={<Button variant="secondary" onClick={list.reload}>Try again</Button>} />
-      ) : !list.data ? (
+      <div className="mb-4 inline-flex rounded-full bg-white p-1 shadow-tile" role="group" aria-label="Show">
+        {SHOW.map((s) => (
+          <button key={s.id} type="button" aria-pressed={show === s.id} onClick={() => router.replace(s.id === 'all' ? path : `${path}?show=${s.id}`, { scroll: false })} className={cn('h-8 rounded-full px-4 text-body-sm font-semibold transition-colors', show === s.id ? 'bg-brand-600 text-white' : 'text-ink-500 hover:text-ink-800')}>
+            {s.label}
+          </button>
+        ))}
+      </div>
+      {error && nothing ? (
+        <EmptyState icon={<Package />} title="We couldn’t load your orders" body={error} action={<Button variant="secondary" onClick={reload}>Try again</Button>} />
+      ) : loading ? (
         <div className="space-y-3">
           {[0, 1, 2].map((i) => (
             <CardSkeleton key={i} rows={2} />
           ))}
         </div>
-      ) : !rows.length ? (
+      ) : nothing ? (
         <EmptyState
-          icon={<Pill />}
-          title="No orders yet"
-          body="When you order medicines, you can follow them here from the pharmacy to your door. Use New order to start one."
+          icon={show === 'tests' ? <FlaskConical /> : <Pill />}
+          title={show === 'tests' ? 'No lab tests yet' : show === 'meds' ? 'No medicine orders yet' : 'No orders yet'}
+          body={show === 'tests' ? 'Book a test and track the collection here.' : 'Order medicines or book a lab test, and track them here. Use New order to start one.'}
         />
       ) : (
         <div className="min-w-0 space-y-6">
-          <RefreshNote error={list.refreshError} loading={list.loading} onRetry={list.reload} />
-          {active.length ? <Group title="In progress" orders={active} /> : null}
-          {past.length ? <Group title="Completed" orders={past} /> : null}
-          {closed.length ? <Group title={closed.some((o) => o.status === 'returned') ? 'Cancelled or returned' : 'Cancelled'} orders={closed} /> : null}
-          <MyReturns />
-          {more ? (
+          <RefreshNote error={error || list.refreshError || labs.refreshError} loading={list.loading || labs.loading} onRetry={reload} />
+          {inProgress.length ? <Group title="In progress" cards={inProgress} /> : null}
+          {completed.length ? <Group title="Completed" cards={completed} /> : null}
+          {cancelled.length ? <Group title={show !== 'tests' && closed.some((o) => o.status === 'returned') ? 'Cancelled or returned' : 'Cancelled'} cards={cancelled} /> : null}
+          {show === 'tests' ? null : <MyReturns />}
+          {more && show !== 'tests' ? (
             <div className="flex flex-col items-center gap-2">
               <Button variant="secondary" onClick={() => void loadMore()} disabled={loadingMore}>
                 {loadingMore ? <Loader2 className="animate-spin" /> : null}
-                Show older orders
+                Show older medicine orders
               </Button>
               <p className="text-caption text-ink-400">
                 Showing {rows.length} of {total}
@@ -133,14 +173,14 @@ export function PatientOrdersScreen() {
   )
 }
 
-function Group({ title, orders }: { title: string; orders: PlacedOrder[] }) {
+function Group({ title, cards }: { title: string; cards: React.ReactElement[] }) {
   return (
     <section aria-label={title} className="min-w-0">
       <h2 className="mb-3 text-caption font-bold tracking-[0.08em] text-ink-400 uppercase">{title}</h2>
       <ul className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-        {orders.map((o) => (
-          <li key={o.code} className="min-w-0">
-            <OrderCard o={o} />
+        {cards.map((c) => (
+          <li key={c.key} className="min-w-0">
+            {c}
           </li>
         ))}
       </ul>

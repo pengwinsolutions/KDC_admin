@@ -232,4 +232,5 @@ export async function listPaymentsPage(page: number, type?: PaymentType): Promis
 
 export const getSpendSummary = () => api.get<SpendSummary>('/patient/payments/summary')
 export const listInvoices = async () => rows(await api.get<InvoiceView[]>('/patient/invoices'))
+export const prescriptionPdf = (code: string) => api.file(`/patient/prescriptions/${enc(code)}/pdf`)
 export const invoicePdf = (number: string) => api.file(`/patient/invoices/${enc(number)}/pdf`)

@@ -256,6 +256,7 @@ export interface DoctorApplication {
   city: string
   locality: string
   hospital: string
+  clinicAddress?: string
   regNo: string
   council: string
   languages: string[]

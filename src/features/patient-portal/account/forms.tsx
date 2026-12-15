@@ -4,9 +4,9 @@
  * edit), a family member, and a saved address. Field errors show after the first
  * attempt to save; the server's own field errors are shown the same way.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { phoneInput } from '@/lib/phone'
-import { Loader2 } from 'lucide-react'
+import { Loader2, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
@@ -20,6 +20,9 @@ import {
   GENDERS,
   RELATIONS,
   addAddress,
+  addressAt,
+  addressOfPincode,
+  getAddressAutofill,
   addMember,
   displayBlood,
   dobError,
@@ -288,6 +291,43 @@ function AddressDialogBody({ address, defaultPhone, onClose, onSaved }: { addres
       return rest
     })
   }
+  // As in the app: a PIN code fills an empty city (and the area, when the PIN has just one).
+  useEffect(() => {
+    if (!/^[1-9]\d{5}$/.test(v.pincode) || v.city.trim()) return
+    let live = true
+    void (async () => {
+      if (!(await getAddressAutofill())) return
+      const a = await addressOfPincode(v.pincode)
+      if (live) setV((x) => ({ ...x, city: x.city.trim() ? x.city : a.city, area: x.area.trim() || a.areas?.length !== 1 ? x.area : a.areas[0] }))
+    })().catch(() => undefined) // the patient types the city in
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [v.pincode])
+  const [locating, setLocating] = useState(false)
+  const [located, setLocated] = useState<string | null>(null)
+  const locate = async () => {
+    setLocating(true)
+    setLocated(null)
+    try {
+      const { coords } = await new Promise<GeolocationPosition>((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 15_000 }))
+      const [lat, lng] = [coords.latitude, coords.longitude].map((n) => Math.round(n * 1e6) / 1e6)
+      setV((x) => ({ ...x, lat, lng }))
+      if (!(await getAddressAutofill())) return setLocated('Location pinned.')
+      try {
+        const a = await addressAt(lat, lng)
+        setV((x) => ({ ...x, line: x.line.trim() ? x.line : a.line, area: a.area || x.area, city: a.city || x.city, pincode: a.pincode || x.pincode }))
+        setLocated(`Filled from your location: ${a.formatted}. Check the flat number.`)
+      } catch (e) {
+        setLocated(`Location pinned. ${errorText(e)}`)
+      }
+    } catch (e) {
+      setLocated((e as GeolocationPositionError).code === 1 ? 'Location access was blocked. Allow it for this site, or type the address.' : 'Couldn’t find your location. Type the address instead.')
+    } finally {
+      setLocating(false)
+    }
+  }
   const save = async () => {
     setTried(true)
     if (Object.values(local).some(Boolean)) return
@@ -322,6 +362,13 @@ function AddressDialogBody({ address, defaultPhone, onClose, onSaved }: { addres
           <Field id="ad-label" label="Save as">
             <ChoiceChips label="Save as" options={LABEL_OPTIONS} value={v.label} onChange={(l) => set('label', l || 'home')} />
           </Field>
+          <button type="button" onClick={() => void locate()} disabled={locating} aria-busy={locating} className="flex w-full items-center gap-3 rounded-tile bg-brand-50 p-3.5 text-left hover:bg-brand-100/60 focus-visible:outline-2 focus-visible:outline-brand-600">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-brand-600">{locating ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <MapPin className="size-4" aria-hidden />}</span>
+            <span className="min-w-0">
+              <span className="block text-body-sm font-bold text-brand-700">{locating ? 'Finding your location…' : 'Use my current location'}</span>
+              <span className="block text-caption text-ink-500" aria-live="polite">{located ?? 'Only when you’re at this address: your medicines come from the pharmacy nearest you.'}</span>
+            </span>
+          </button>
           <Field id="ad-line" label="Flat, building and street" required error={errors.line}>
             <Input id="ad-line" className="h-10" value={v.line} onChange={(e) => set('line', e.target.value)} placeholder="Flat 302, Lakeview Residency, Road No. 12" autoComplete="street-address" aria-invalid={Boolean(errors.line)} autoFocus maxLength={200} />
           </Field>

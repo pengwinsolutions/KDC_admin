@@ -146,3 +146,22 @@ export async function getDoctorSlots(doctorCode: string, date: string, mode: App
   const res = await api.get<{ slots: DoctorSlot[]; onLeave: boolean }>(`/public/doctors/${encodeURIComponent(doctorCode)}/slots?date=${date}&mode=${mode}`)
   return { slots: res.slots ?? [], onLeave: Boolean(res.onLeave) }
 }
+
+/** Another doctor who could take a visit over. */
+export interface ReplacementDoctor {
+  code: string
+  name: string
+  specialty: string | null
+  fee: number
+  freeAtCurrentTime: boolean
+  nextSlot: string | null
+}
+
+/** GET /admin/appointments/:code/replacement-doctors: same specialty only, who is free at its time first. */
+export const listReplacementDoctors = (id: string, q: string): Promise<ReplacementDoctor[]> =>
+  api.get<ReplacementDoctor[]>(`/admin/appointments/${encodeURIComponent(id)}/replacement-doctors${q ? `?q=${encodeURIComponent(q)}` : ''}`)
+
+/** POST /admin/appointments/:code/change-doctor {doctorCode, date?, time?}: without a time it keeps the current one. */
+export async function changeAppointmentDoctor(id: string, doctorCode: string, at?: { date: string; time: string }): Promise<Appointment> {
+  return toRow(await api.post<ApiAppointment>(`/admin/appointments/${encodeURIComponent(id)}/change-doctor`, { doctorCode, ...at }))
+}

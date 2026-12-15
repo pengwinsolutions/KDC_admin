@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useState } from 'react'
-import { Ban, CalendarClock, CalendarDays, CheckCircle2, Clock4, Eye, Hourglass, UserX } from 'lucide-react'
+import { Ban, CalendarClock, CalendarDays, CheckCircle2, Clock4, Eye, Hourglass, UserRoundCog, UserX } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { KV, PageHeader, PersonCell, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,7 @@ import { act } from '@/lib/task'
 import { SPECIALTIES } from '@/services/reference.service'
 import { cancelAppointment, getAppointment, getAppointmentSummary, listAppointments, setAppointmentStatus } from '@/services/appointments.service'
 import { PrescriptionSheet } from '@/features/consultations/PrescriptionSheet'
+import { ChangeDoctorDialog } from './ChangeDoctorDialog'
 import { RescheduleDialog } from './RescheduleDialog'
 import { confirmAction } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
@@ -68,6 +69,7 @@ export function AppointmentsScreen() {
 
   const [moving, setMoving] = useState<Appointment | null>(null)
   const reschedule = (a: Appointment) => setMoving(a)
+  const [swapping, setSwapping] = useState<Appointment | null>(null)
 
   const cancel = (a: Appointment) =>
     confirmAction({
@@ -105,7 +107,7 @@ export function AppointmentsScreen() {
     const ok = allowed(a)
     return [
       { label: 'View details', icon: Eye, onSelect: () => setSelected(a) },
-      ...(ok.reschedule ? [{ label: 'Reschedule', icon: CalendarClock, onSelect: () => reschedule(a) }] : []),
+      ...(ok.reschedule ? [{ label: 'Reschedule', icon: CalendarClock, onSelect: () => reschedule(a) }, { label: 'Change doctor', icon: UserRoundCog, onSelect: () => setSwapping(a) }] : []),
       ...(ok.complete ? [{ label: 'Mark completed', icon: CheckCircle2, onSelect: () => markCompleted(a) }] : []),
       ...(ok.noShow ? [{ label: 'Mark no-show', icon: UserX, onSelect: () => markNoShow(a) }] : []),
       ...(ok.cancel ? [{ label: paid(a) ? 'Cancel and refund' : 'Cancel booking', icon: Ban, destructive: true, onSelect: () => cancel(a) }] : []),
@@ -129,16 +131,17 @@ export function AppointmentsScreen() {
       </StatRow>
       <DataTable fetcher={listAppointments} columns={columns} rowKey={(a) => a.id} filters={filters()} searchPlaceholder="Search booking, patient, doctor" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'scheduledAt', dir: 'desc' }} exportName="kdc-appointments" emptyTitle="No appointments" />
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
-        {selected ? <AppointmentSheet row={selected} signal={signal} onCancel={cancel} onReschedule={reschedule} onPrescription={(code) => { setSelected(null); setRxCode(code) }} /> : null}
+        {selected ? <AppointmentSheet row={selected} signal={signal} onCancel={cancel} onReschedule={reschedule} onChangeDoctor={setSwapping} onPrescription={(code) => { setSelected(null); setRxCode(code) }} /> : null}
       </Sheet>
       <PrescriptionSheet code={rxCode} onClose={() => setRxCode(null)} />
       {moving ? <RescheduleDialog appointment={moving} onClose={() => setMoving(null)} onDone={() => refresh(moving)} /> : null}
+      {swapping ? <ChangeDoctorDialog appointment={swapping} onClose={() => setSwapping(null)} onDone={() => refresh(swapping)} /> : null}
     </>
   )
 }
 
 /** The list row, then the full record (status history, cancellation and refund) once it loads. */
-function AppointmentSheet({ row, signal, onCancel, onReschedule, onPrescription }: { row: Appointment; signal: number | string; onCancel: (a: Appointment) => void; onReschedule: (a: Appointment) => void; onPrescription: (code: string) => void }) {
+function AppointmentSheet({ row, signal, onCancel, onReschedule, onChangeDoctor, onPrescription }: { row: Appointment; signal: number | string; onCancel: (a: Appointment) => void; onReschedule: (a: Appointment) => void; onChangeDoctor: (a: Appointment) => void; onPrescription: (code: string) => void }) {
   // A stable fetcher: an inline one is new on every render and would reload the sheet in a loop.
   const fetchDetail = useCallback(() => getAppointment(row.id), [row.id])
   const detail = useResource(fetchDetail, `${row.id}#${signal}`)
@@ -149,6 +152,7 @@ function AppointmentSheet({ row, signal, onCancel, onReschedule, onPrescription 
     <SheetContent title={a.id} description={dateTime(a.scheduledAt)} badge={<span className="inline-flex items-center gap-1.5"><StatusBadge status={a.status} />{a.awaitingNotes ? <StatusBadge tone="pending" label="Awaiting doctor notes" /> : null}</span>} footer={ok.cancel || ok.reschedule ? (
       <>
         {ok.cancel ? <Button variant="destructive-soft" onClick={() => onCancel(a)}><Ban />{paid(a) ? 'Cancel and refund' : 'Cancel booking'}</Button> : null}
+        {ok.reschedule ? <Button variant="secondary" onClick={() => onChangeDoctor(a)}><UserRoundCog />Change doctor</Button> : null}
         {ok.reschedule ? <Button onClick={() => onReschedule(a)}><CalendarClock />Reschedule</Button> : null}
       </>
     ) : undefined}>

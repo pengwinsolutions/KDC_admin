@@ -10,7 +10,7 @@ import { dateTime, fromDateTimeInputs, toDateInput, toTimeInput } from '@/lib/fo
 import { nowIso } from '@/lib/clock'
 import { act } from '@/lib/task'
 import { cn } from '@/lib/utils'
-import { getDoctorSlots, rescheduleAppointment, type DoctorSlot } from '@/services/appointments.service'
+import { changeAppointmentDoctor, getDoctorSlots, rescheduleAppointment, type DoctorSlot } from '@/services/appointments.service'
 import type { Appointment } from '@/types'
 
 const PERIODS: { key: string; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -40,8 +40,9 @@ function nextDays(): { value: string; day: string; date: string }[] {
 /**
  * Pick a new day, then one of the doctor's open slots on it (loaded each time the date changes).
  * "Another time" lets an admin place it off the grid; the server still refuses blocked or busy times.
+ * With `newDoctor`, the visit goes to that doctor at one of their open slots.
  */
-export function RescheduleDialog({ appointment: a, onClose, onDone }: { appointment: Appointment; onClose: () => void; onDone: () => void }) {
+export function RescheduleDialog({ appointment: a, newDoctor, onClose, onDone }: { appointment: Appointment; newDoctor?: { code: string; name: string }; onClose: () => void; onDone: () => void }) {
   const today = toDateInput(nowIso())
   const current = toDateInput(a.scheduledAt)
   const [date, setDateValue] = useState(current < today ? today : current)
@@ -53,6 +54,7 @@ export function RescheduleDialog({ appointment: a, onClose, onDone }: { appointm
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const days = nextDays()
+  const doctorCode = newDoctor?.code ?? a.doctorId
 
   const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= today
   const setDate = (d: string) => {
@@ -65,14 +67,14 @@ export function RescheduleDialog({ appointment: a, onClose, onDone }: { appointm
   useEffect(() => {
     if (!validDate) return
     let alive = true
-    getDoctorSlots(a.doctorId, date, a.mode).then(
+    getDoctorSlots(doctorCode, date, a.mode).then(
       (r) => alive && setLoaded({ date, slots: r.slots, onLeave: r.onLeave, error: null }),
       (e) => alive && setLoaded({ date, slots: [], onLeave: false, error: errorText(e) }),
     )
     return () => {
       alive = false
     }
-  }, [a.doctorId, a.mode, date, validDate])
+  }, [doctorCode, a.mode, date, validDate])
 
   const ready = !validDate || loaded?.date === date
   const slots = !validDate ? [] : ready ? loaded!.slots : null
@@ -80,17 +82,19 @@ export function RescheduleDialog({ appointment: a, onClose, onDone }: { appointm
   const loadError = ready && validDate ? loaded!.error : null
 
   const chosen = custom ? customTime : time
-  const sameAsNow = date === current && chosen === toTimeInput(a.scheduledAt)
+  const sameAsNow = !newDoctor && date === current && chosen === toTimeInput(a.scheduledAt)
 
   async function submit() {
     if (!date) return setError('Choose a date.')
     if (date < today) return setError('Choose today or a later date.')
-    if (!chosen) return setError(custom ? 'Enter a time.' : 'Choose one of the open times, or enter another time.')
+    if (!chosen) return setError(custom ? 'Enter a time.' : 'Choose one of the open times.')
     if (sameAsNow) return setError('That is the appointment’s current time. Choose a different one.')
     setBusy(true)
     setError(null)
     try {
-      await act(() => rescheduleAppointment(a.id, fromDateTimeInputs(date, chosen)), 'Appointment rescheduled')
+      await (newDoctor
+        ? act(() => changeAppointmentDoctor(a.id, newDoctor.code, { date, time: chosen }), `${newDoctor.name} now has this appointment`)
+        : act(() => rescheduleAppointment(a.id, fromDateTimeInputs(date, chosen)), 'Appointment rescheduled'))
       onDone()
       onClose()
     } catch (e) {
@@ -103,7 +107,7 @@ export function RescheduleDialog({ appointment: a, onClose, onDone }: { appointm
   const free = slots?.filter((s) => s.available).length ?? 0
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent title={`Reschedule ${a.id}`} description={`${a.patientName} with ${a.doctorName}`} className="max-w-xl">
+      <DialogContent title={newDoctor ? `Choose a time with ${newDoctor.name}` : `Reschedule ${a.id}`} description={newDoctor ? `${a.patientName}, instead of ${a.doctorName}` : `${a.patientName} with ${a.doctorName}`} className="max-w-xl">
         <DialogBody>
           <div className="mb-4 flex items-center gap-3 rounded-[14px] bg-ink-50 px-3 py-2.5">
             <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-linear-to-br from-brand-500 to-violet-500 text-white"><CalendarClock className="size-4" /></span>
@@ -131,9 +135,11 @@ export function RescheduleDialog({ appointment: a, onClose, onDone }: { appointm
 
           <div className="mb-2 flex items-center justify-between gap-2">
             <Label className="mb-0">Open times{slots && !loadError && slots.length ? <span className="font-normal text-ink-400"> · {free} free</span> : null}</Label>
-            <button type="button" className="text-caption font-medium text-brand-700 hover:underline" onClick={() => setCustom((c) => !c)}>
-              {custom ? 'Pick from open times' : 'Another time'}
-            </button>
+            {newDoctor ? null : (
+              <button type="button" className="text-caption font-medium text-brand-700 hover:underline" onClick={() => setCustom((c) => !c)}>
+                {custom ? 'Pick from open times' : 'Another time'}
+              </button>
+            )}
           </div>
 
           {custom ? (
@@ -146,9 +152,9 @@ export function RescheduleDialog({ appointment: a, onClose, onDone }: { appointm
           ) : loadError ? (
             <p className="rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">Couldn’t load the doctor’s times: {loadError}</p>
           ) : onLeave ? (
-            <p className="rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">The doctor is on leave. Choose another date, or use “Another time”.</p>
+            <p className="rounded-chip bg-caution-50 px-3 py-2 text-caption text-caution-700">The doctor is on leave. Choose another date{newDoctor ? '' : ', or use “Another time”'}.</p>
           ) : !slots.length ? (
-            <p className="rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-500">No open times on this day. Choose another date, or use “Another time”.</p>
+            <p className="rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-500">No open times on this day. Choose another date{newDoctor ? '' : ', or use “Another time”'}.</p>
           ) : (
             <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
               {[...PERIODS, { key: '', label: 'Other', icon: Clock3 }].map((p) => {

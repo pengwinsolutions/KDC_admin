@@ -10,6 +10,8 @@ import { cn } from '@/lib/utils'
 import { newIdempotencyKey, payFor } from '../checkout'
 import { Avatar, Badge, EmptyState, rupees, type Tone } from '../ui/premium'
 import { NO_SHOW_AFTER_MINUTES, cancelAppointment, listOpenHolds, photoSrc, type CareRules, type ConsultAppointment } from '@/services/portal/patient-consult'
+import { pendingKey } from './pending-reports'
+import { VisitReports } from './visit-reports'
 import { MODE, clock, consultMinutes, modeOf, shortDate, slotLabel, todayIst, useLoad } from './shared'
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {
@@ -201,6 +203,11 @@ export function BookedTicket({ a, rules, onDone }: { a: ConsultAppointment; rule
           <p className="tnum mt-0.5 font-display font-bold break-all text-ink-900">{a.code}</p>
         </div>
       </div>
+      {a.member ? (
+        <div className="mt-5">
+          <VisitReports code={a.code} memberId={a.member.id} bookingFor={pendingKey(a.doctor?.code, a.member.id)} doctorName={a.doctor?.name ?? 'the doctor'} />
+        </div>
+      ) : null}
       <div className="mt-5 rounded-card bg-brand-50 p-5">
         <p className="text-body-sm font-bold text-brand-800">What happens next</p>
         <ul className="mt-2 space-y-1.5 text-body-sm text-brand-800/90">

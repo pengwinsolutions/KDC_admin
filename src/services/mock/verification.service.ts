@@ -1,4 +1,4 @@
-import type { ApplicationStatus, CouncilCheck, Doctor, DoctorApplication, DocumentState, ListParams } from '@/types'
+import type { ApplicationStatus, CouncilCheck, Doctor, DoctorApplication, DocumentState, ListParams, Paged } from '@/types'
 import { nowIso } from '@/lib/clock'
 import { CITIES } from '@/mock-data'
 import { ApiError, actorName, audit, byId, commit, db, nextId, query, respond } from './core'
@@ -110,21 +110,80 @@ export const requestDocuments = (id: string, message: string) =>
 /** The councils the invite form offers (live: GET /public/councils). */
 export const listCouncilOptions = () => respond<string[]>(() => [...new Set(CITIES.map((c) => c.council as string))])
 
-/** POST /v1/doctor-invitations */
-export const inviteDoctor = (input: { name: string; email: string; mobile: string; specialty: string; city: string; regNo: string; council: string }) =>
+export type DoctorDocumentType = 'registration' | 'qualification' | 'photo' | 'government_id' | 'other'
+
+/** Everything the doctor would enter to register; only name and mobile are required. */
+export interface DoctorRegistration {
+  name: string
+  mobile: string
+  email?: string
+  gender?: string
+  title?: string
+  regNo?: string
+  council: string
+  specialty: string
+  additionalSpecialties: string[]
+  subSpecialty?: string
+  qualification?: string
+  experienceYears?: number
+  languages?: string[]
+  about?: string
+  hospital?: string
+  clinicName?: string
+  clinicAddress?: string
+  clinicPhone?: string
+  city?: string
+  locality?: string
+  pincode?: string
+  modes: { video: boolean; clinic: boolean }
+  fees: { video?: number; clinic?: number }
+  freeFollowUp: boolean
+  qualifications: { degree: string; institution: string; yearFrom: number; yearTo: number | null }[]
+  documents: { type: DoctorDocumentType; file: File }[]
+}
+
+/** `submitted`: complete, so it's in the verification queue; otherwise what the doctor still has to add. */
+export interface RegisteredDoctor {
+  id: string
+  code: string
+  submitted: boolean
+  missing: string[]
+}
+
+/** One doctor in a hospital login's list. `message`: the documents KDC+ asked for, or why it was rejected. */
+export interface HospitalDoctor {
+  code: string
+  name: string
+  specialty: string | null
+  status: string
+  verificationStatus: string
+  message: string | null
+  missing: string[]
+  addedAt: string
+}
+
+/** GET /admin/hospital/doctors. The demo has no hospital logins. */
+export const listHospitalDoctors = (params: ListParams): Promise<Paged<HospitalDoctor> & { hospital: string }> =>
+  respond(() => ({ rows: [], total: 0, page: params.page, pageSize: params.pageSize, hospital: '' }))
+
+/** POST /admin/doctors */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the demo has no hospital logins
+export const registerDoctor = (input: DoctorRegistration, forHospital = false): Promise<RegisteredDoctor> =>
   respond(() => {
     const d = db()
     const now = new Date(nowIso())
+    const fileOf = (type: DoctorDocumentType) => input.documents.find((x) => x.type === type)?.file.name ?? ''
     const row: DoctorApplication = {
-      ...input, id: nextId('KDC-VR-', d.applications), name: input.name.startsWith('Dr.') ? input.name : `Dr. ${input.name}`, gender: 'Male', qualification: 'Awaiting upload', experience: 0, locality: input.city,
-      hospital: 'Awaiting upload', languages: ['English'], fees: { video: 500, audio: 350, clinic: 700 }, submittedAt: now.toISOString(), slaDueAt: new Date(now.getTime() + 172_800_000).toISOString(), status: 'submitted',
-      documents: [['doc1', 'Medical registration'], ['doc2', 'Qualification certificate'], ['doc3', 'Profile photograph'], ['doc4', 'Government photo ID']].map(([id, label]) => ({ id, label, file: '', size: '', state: 'missing' as const, required: true })),
-      qualifications: [{ id: 'q1', degree: 'MBBS', org: 'Awaiting upload', years: '—', state: 'pending' }], councilCheck: 'not_run',
+      id: nextId('KDC-VR-', d.applications), name: input.name.startsWith('Dr.') ? input.name : `Dr. ${input.name}`, mobile: input.mobile, email: input.email ?? '', specialty: input.specialty, city: input.city ?? '', regNo: input.regNo ?? '', council: input.council,
+      gender: input.gender === 'female' ? 'Female' : 'Male', qualification: input.qualification || 'Awaiting upload', experience: input.experienceYears ?? 0, locality: input.locality || input.city || '',
+      hospital: input.hospital || 'Awaiting upload', languages: input.languages ?? ['English'], fees: { video: input.fees.video ?? 500, audio: 350, clinic: input.fees.clinic ?? 700 }, submittedAt: now.toISOString(), slaDueAt: new Date(now.getTime() + 172_800_000).toISOString(), status: 'submitted',
+      documents: ([['registration', 'Medical registration'], ['qualification', 'Qualification certificate'], ['photo', 'Profile photograph'], ['government_id', 'Government photo ID']] as const).map(([type, label], i) => ({ id: `doc${i + 1}`, label, file: fileOf(type), size: '', state: fileOf(type) ? ('pending' as const) : ('missing' as const), required: true })),
+      qualifications: input.qualifications.map((q, i) => ({ id: `q${i + 1}`, degree: q.degree, org: q.institution, years: `${q.yearFrom}–${q.yearTo ?? 'Present'}`, state: 'pending' as const })), councilCheck: 'not_run',
     }
     d.applications.unshift(row)
     commit('applications')
-    audit('Invited doctor', row.id)
-    return row
+    audit('Added doctor', row.id)
+    return { id: row.id, code: row.id, submitted: true, missing: [] }
   })
 
 export interface DecisionInput {

@@ -19,6 +19,7 @@ const GROUP_OF: Record<string, string> = {
   pharmacy: 'Commerce',
   labs: 'Commerce',
   agents: 'Commerce',
+  hospital: 'Care',
   membership: 'Commerce',
   payments: 'Finance',
   commissions: 'Finance',
@@ -35,6 +36,12 @@ export const groupOf = (moduleKey: string) => GROUP_OF[moduleKey] ?? 'Other'
 
 /** Permissions that let the holder manage admins, roles or settings approvals: flagged in the matrix. */
 export const PRIVILEGED = new Set(['admin_users.view', 'admin_users.edit', 'admin_users.approve', 'settings.approve'])
+
+/** An account that works for one hospital, so it needs the hospital's name (the server's rule: permissions.catalog.ts). */
+export const isHospitalLogin = (slugs: Iterable<string>) => {
+  const held = new Set(slugs)
+  return held.has('hospital.edit') && !held.has('doctors.view')
+}
 
 /** Panel module name ("Admin users") ↔ permission module slug ("admin_users"). */
 export const moduleSlug = (name: string) => name.trim().toLowerCase().replace(/\s+/g, '_')

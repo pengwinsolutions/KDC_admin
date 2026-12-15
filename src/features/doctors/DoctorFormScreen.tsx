@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { ArrowLeft, Info, Lock, Plus, Save, Send, Smartphone, Trash2 } from 'lucide-react'
+import { ArrowLeft, Info, Lock, Plus, Save, Smartphone, Trash2 } from 'lucide-react'
 import { ErrorState, PageHeader, Panel } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Input, Label, Textarea } from '@/components/ui/input'
@@ -18,7 +18,7 @@ import { date } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { getDoctor, listSpecialtyOptions, replaceDoctorQualifications, updateDoctor, type DoctorUpdate, type QualificationInput } from '@/services/doctors.service'
 import { CITIES, SPECIALTIES } from '@/services/reference.service'
-import { inviteDoctor, listCouncilOptions } from '@/services/verification.service'
+import { listCouncilOptions, registerDoctor, type DoctorDocumentType } from '@/services/verification.service'
 import { can } from '@/store/session.store'
 import type { ConsultMode, DoctorDetail } from '@/types'
 import { MODE_LABEL } from './shared'
@@ -78,7 +78,7 @@ function SaveBar({ dirty, busy, label, onCancel, disabled }: { dirty: boolean; b
         <span className="mr-auto text-caption text-ink-400">{dirty ? 'Unsaved changes' : ''}</span>
         <Button variant="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>
         <Button type="submit" disabled={busy || disabled}>
-          {label.startsWith('Send') ? <Send /> : <Save />}
+          <Save />
           {busy ? 'Saving…' : label}
         </Button>
       </div>
@@ -421,6 +421,54 @@ function EditForm({ d, otherDirty = false }: { d: DoctorDetail; otherDirty?: boo
 type QualRow = { degree: string; institution: string; yearFrom: string; yearTo: string }
 const toRows = (d: DoctorDetail): QualRow[] => d.qualifications.map((q) => ({ degree: q.degree, institution: q.institution, yearFrom: String(q.yearFrom), yearTo: q.yearTo === null ? '' : String(q.yearTo) }))
 
+const EMPTY_QUAL: QualRow = { degree: '', institution: '', yearFrom: '', yearTo: '' }
+const toQualInput = (q: QualRow): QualificationInput => ({ degree: q.degree.trim(), institution: q.institution.trim(), yearFrom: Number(q.yearFrom), yearTo: q.yearTo ? Number(q.yearTo) : null })
+
+/** Problems by "row.column". */
+function checkQualRows(rows: QualRow[]): Errors {
+  const e: Errors = {}
+  const year = new Date().getFullYear()
+  rows.forEach((q, i) => {
+    if (q.degree.trim().length < 2) e[`${i}.degree`] = 'Required'
+    if (q.institution.trim().length < 2) e[`${i}.institution`] = 'Required'
+    const from = Number(q.yearFrom)
+    if (!/^\d{4}$/.test(q.yearFrom) || from < 1950 || from > year) e[`${i}.yearFrom`] = `1950–${year}`
+    if (q.yearTo && (!/^\d{4}$/.test(q.yearTo) || Number(q.yearTo) < from || Number(q.yearTo) > 2100)) e[`${i}.yearTo`] = 'After the start year, or empty'
+  })
+  return e
+}
+
+function QualificationRows({ rows, errors, disabled, onEdit, onRemove }: { rows: QualRow[]; errors: Errors; disabled: boolean; onEdit: (i: number, k: keyof QualRow, value: string) => void; onRemove: (i: number) => void }) {
+  const cell = (i: number, k: keyof QualRow, label: string, o: React.ComponentProps<'input'> = {}) => (
+    <div>
+      <Label htmlFor={`q-${i}-${k}`} className="sr-only">{label}</Label>
+      <Input id={`q-${i}-${k}`} placeholder={label} value={rows[i]![k]} onChange={(e) => onEdit(i, k, e.target.value)} disabled={disabled} aria-invalid={Boolean(errors[`${i}.${k}`])} {...o} />
+      {errors[`${i}.${k}`] ? <p className="mt-1 text-caption text-critical-700">{errors[`${i}.${k}`]}</p> : null}
+    </div>
+  )
+
+  return (
+    <div className="space-y-2">
+      {rows.length ? (
+        <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_90px_90px_36px] gap-2 px-0.5 text-caption text-ink-400 sm:grid">
+          <span>Degree</span><span>Institution</span><span>From</span><span>To</span><span />
+        </div>
+      ) : null}
+      {rows.map((_, i) => (
+        <div key={i} className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_90px_90px_36px]">
+          {cell(i, 'degree', 'Degree', { maxLength: 80 })}
+          {cell(i, 'institution', 'Institution', { maxLength: 160 })}
+          {cell(i, 'yearFrom', 'From', { inputMode: 'numeric', maxLength: 4, className: 'tnum' })}
+          {cell(i, 'yearTo', 'To (empty: studying)', { inputMode: 'numeric', maxLength: 4, className: 'tnum' })}
+          <Button type="button" variant="ghost" size="icon" aria-label={`Remove qualification ${i + 1}`} disabled={disabled} onClick={() => onRemove(i)}>
+            <Trash2 />
+          </Button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** The itemised degrees. Saved on their own (PUT …/qualifications); works after approval too. */
 function QualificationsPanel({ d, onDirtyChange }: { d: DoctorDetail; onDirtyChange?: (dirty: boolean) => void }) {
   const readOnly = !can('doctors.edit') || !can('verification.approve')
@@ -430,25 +478,16 @@ function QualificationsPanel({ d, onDirtyChange }: { d: DoctorDetail; onDirtyCha
   const [busy, setBusy] = useState(false)
   const dirty = JSON.stringify(rows) !== JSON.stringify(saved)
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange])
-  const year = new Date().getFullYear()
   const edit = (i: number, k: keyof QualRow, value: string) => {
     setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: value } : x)))
     setErrors((e) => ({ ...e, [`${i}.${k}`]: undefined, list: undefined }))
   }
 
   async function save() {
-    const e: Errors = {}
-    if (!rows.length) e.list = 'Add at least one qualification.'
-    rows.forEach((q, i) => {
-      if (q.degree.trim().length < 2) e[`${i}.degree`] = 'Required'
-      if (q.institution.trim().length < 2) e[`${i}.institution`] = 'Required'
-      const from = Number(q.yearFrom)
-      if (!/^\d{4}$/.test(q.yearFrom) || from < 1950 || from > year) e[`${i}.yearFrom`] = `1950–${year}`
-      if (q.yearTo && (!/^\d{4}$/.test(q.yearTo) || Number(q.yearTo) < from || Number(q.yearTo) > 2100)) e[`${i}.yearTo`] = 'After the start year, or empty'
-    })
+    const e: Errors = rows.length ? checkQualRows(rows) : { list: 'Add at least one qualification.' }
     setErrors(e)
     if (Object.keys(e).length) return
-    const items: QualificationInput[] = rows.map((q) => ({ degree: q.degree.trim(), institution: q.institution.trim(), yearFrom: Number(q.yearFrom), yearTo: q.yearTo ? Number(q.yearTo) : null }))
+    const items = rows.map(toQualInput)
     setBusy(true)
     try {
       const next = toRows(await replaceDoctorQualifications(d.id, items))
@@ -465,37 +504,14 @@ function QualificationsPanel({ d, onDirtyChange }: { d: DoctorDetail; onDirtyCha
     }
   }
 
-  const cell = (i: number, k: keyof QualRow, label: string, o: React.ComponentProps<'input'> = {}) => (
-    <div>
-      <Label htmlFor={`q-${i}-${k}`} className="sr-only">{label}</Label>
-      <Input id={`q-${i}-${k}`} placeholder={label} value={rows[i]![k]} onChange={(e) => edit(i, k, e.target.value)} disabled={readOnly || busy} aria-invalid={Boolean(errors[`${i}.${k}`])} {...o} />
-      {errors[`${i}.${k}`] ? <p className="mt-1 text-caption text-critical-700">{errors[`${i}.${k}`]}</p> : null}
-    </div>
-  )
-
   return (
     <Panel title="Qualifications" description={readOnly ? 'The itemised degrees patients see. Changing them needs the Doctors edit and Verification approve permissions.' : 'The itemised degrees patients see. Saved separately from the form above; changes are audited.'}>
       <div className="space-y-2">
-        {rows.length ? (
-          <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_90px_90px_36px] gap-2 px-0.5 text-caption text-ink-400 sm:grid">
-            <span>Degree</span><span>Institution</span><span>From</span><span>To</span><span />
-          </div>
-        ) : null}
-        {rows.map((_, i) => (
-          <div key={i} className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_90px_90px_36px]">
-            {cell(i, 'degree', 'Degree', { maxLength: 80 })}
-            {cell(i, 'institution', 'Institution', { maxLength: 160 })}
-            {cell(i, 'yearFrom', 'From', { inputMode: 'numeric', maxLength: 4, className: 'tnum' })}
-            {cell(i, 'yearTo', 'To (empty: studying)', { inputMode: 'numeric', maxLength: 4, className: 'tnum' })}
-            <Button type="button" variant="ghost" size="icon" aria-label={`Remove qualification ${i + 1}`} disabled={readOnly || busy} onClick={() => setRows((r) => r.filter((__, j) => j !== i))}>
-              <Trash2 />
-            </Button>
-          </div>
-        ))}
+        <QualificationRows rows={rows} errors={errors} disabled={readOnly || busy} onEdit={edit} onRemove={(i) => setRows((r) => r.filter((_, j) => j !== i))} />
         {errors.list ? <p role="alert" className="text-caption text-critical-700">{errors.list}</p> : null}
         {!readOnly ? (
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button type="button" variant="secondary" disabled={busy || rows.length >= 10} onClick={() => setRows((r) => [...r, { degree: '', institution: '', yearFrom: '', yearTo: '' }])}>
+            <Button type="button" variant="secondary" disabled={busy || rows.length >= 10} onClick={() => setRows((r) => [...r, EMPTY_QUAL])}>
               <Plus />
               Add qualification
             </Button>
@@ -534,108 +550,263 @@ export function EditDoctorScreen({ id }: { id: string }) {
   )
 }
 
-// ---------------------------------------------------------------- invite
+// ---------------------------------------------------------------- add
 
-const EMPTY_INVITE = { name: '', mobile: '', email: '', specialty: '', city: '', council: '', regNo: '' }
-type InviteValues = typeof EMPTY_INVITE
+const DOCUMENTS: { type: DoctorDocumentType; label: string }[] = [
+  { type: 'registration', label: 'Medical registration' },
+  { type: 'qualification', label: 'Qualification certificate' },
+  { type: 'photo', label: 'Profile photograph' },
+  { type: 'government_id', label: 'Government photo ID' },
+]
+const EMPTY_DOCTOR = {
+  name: '', mobile: '', email: '', gender: '', regNo: '', council: '', qualification: '', experience: '',
+  specialty: '', subSpecialty: '', title: '', hospital: '', languages: '', about: '', clinicName: '', clinicPhone: '', clinicAddress: '', city: '', locality: '', pincode: '',
+  modeVideo: '', modeClinic: '', freeFollowUp: '', video: '', clinic: '',
+}
+type NewValues = typeof EMPTY_DOCTOR
 
-export function NewDoctorScreen() {
+/** Every registration detail the doctor app asks for. Only name and mobile are required; the doctor adds the rest in the app. */
+export function NewDoctorScreen({ forHospital = false }: { forHospital?: boolean }) {
   const router = useRouter()
-  const readOnly = !can('doctors.edit')
+  const readOnly = !can(forHospital ? 'hospital.edit' : 'doctors.edit')
+  const home = forHospital ? '/hospital' : '/doctors'
   const councils = useResource(listCouncilOptions, 'councils')
-  const [v, setV] = useState<InviteValues>(EMPTY_INVITE)
+  const specialties = useResource(listSpecialtyOptions, 'specialties')
+  const [v, setV] = useState<NewValues>(EMPTY_DOCTOR)
+  const [more, setMore] = useState<string[]>([])
+  const [quals, setQuals] = useState<QualRow[]>([])
+  const [docs, setDocs] = useState<Partial<Record<DoctorDocumentType, File>>>({})
   const [errors, setErrors] = useState<Errors>({})
   const [general, setGeneral] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
-  const dirty = !saved && Object.values(v).some(Boolean)
+  const dirty = !saved && (Object.values(v).some(Boolean) || more.length > 0 || quals.length > 0 || Object.keys(docs).length > 0)
   const leave = useLeaveGuard(dirty)
-  const set = (k: keyof InviteValues, value: string) => {
-    setV((x) => ({ ...x, [k]: value }))
+  const off = readOnly || busy
+  const clear = (k: string) => {
     setErrors((e) => ({ ...e, [k]: undefined }))
     setGeneral(null)
+  }
+  const set = (k: keyof NewValues, value: string) => {
+    setV((x) => ({ ...x, [k]: value }))
+    clear(k)
+  }
+  const langs = v.languages ? v.languages.split('|') : []
+
+  function validate(): Errors {
+    const e: Errors = {}
+    const t = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.trim()])) as NewValues
+    if (t.name.length < 3) e.name = '3 to 120 characters.'
+    if (!/^[6-9]\d{9}$/.test(digits(v.mobile))) e.mobile = 'A 10-digit Indian mobile number.'
+    if (t.email && !EMAIL.test(t.email)) e.email = 'Enter a valid email, or leave it empty.'
+    if (t.regNo && !REG_NO.test(t.regNo)) e.regNo = 'As printed on the certificate, e.g. TSMC/FMR/12345.'
+    if (t.regNo && !t.council) e.council = 'Choose the council that issued the registration number.'
+    if (t.experience && !(/^\d{1,2}$/.test(t.experience) && Number(t.experience) <= 70)) e.experience = 'Whole years, 0 to 70.'
+    for (const k of ['qualification', 'title', 'subSpecialty', 'hospital', 'clinicName', 'locality'] as const) if (t[k].length === 1) e[k] = 'At least 2 characters, or leave empty.'
+    if (t.clinicAddress && t.clinicAddress.length < 5) e.clinicAddress = 'At least 5 characters, or leave empty.'
+    if (t.modeClinic && (!t.clinicAddress || !t.city)) e.clinicAddress = 'Clinic visits need the clinic address and city.'
+    if (t.pincode && !/^[1-9]\d{5}$/.test(t.pincode)) e.pincode = 'A 6-digit PIN code.'
+    if (t.clinicPhone && digits(t.clinicPhone).length !== 10) e.clinicPhone = 'A 10-digit number (landline with STD code).'
+    if (t.about.length > 600) e.about = 'At most 600 characters.'
+    for (const [m, offered] of [['video', t.modeVideo], ['clinic', t.modeClinic]] as const) if (offered && !(/^\d+(\.\d{1,2})?$/.test(t[m]) && Number(t[m]) > 0)) e[m] = 'Enter the fee in rupees.'
+    return { ...e, ...checkQualRows(quals) }
   }
 
   async function submit(ev: React.FormEvent) {
     ev.preventDefault()
-    if (busy || readOnly) return
-    const e: Errors = {}
-    if (v.name.trim().length < 2) e.name = 'At least 2 characters.'
-    if (!/^[6-9]\d{9}$/.test(digits(v.mobile))) e.mobile = 'A 10-digit Indian mobile number.'
-    if (v.email.trim() && !EMAIL.test(v.email.trim())) e.email = 'Enter a valid email, or leave it empty.'
-    if (v.regNo.trim() && !REG_NO.test(v.regNo.trim())) e.regNo = 'As printed on the certificate, e.g. TSMC/FMR/12345.'
+    if (off) return
+    const e = validate()
     setErrors(e)
-    if (Object.keys(e).length) {
+    const first = Object.keys(e)[0]
+    if (first) {
       setGeneral('Fix the highlighted fields.')
-      document.getElementById(`invite-${Object.keys(e)[0]}`)?.focus()
+      // A qualification cell's error key is "row.column", its input id q-row-column.
+      document.getElementById(/^\d/.test(first) ? `q-${first.replace('.', '-')}` : `new-${first}`)?.focus()
       return
     }
+    const opt = (k: keyof NewValues) => v[k].trim() || undefined
     setBusy(true)
     try {
-      await inviteDoctor({ ...v, name: v.name.trim(), mobile: digits(v.mobile), email: v.email.trim(), regNo: v.regNo.trim() })
+      const r = await registerDoctor({
+        name: v.name.trim(),
+        mobile: digits(v.mobile),
+        email: opt('email'),
+        gender: opt('gender'),
+        regNo: opt('regNo'),
+        council: v.council,
+        qualification: opt('qualification'),
+        experienceYears: v.experience.trim() ? Number(v.experience) : undefined,
+        specialty: v.specialty,
+        additionalSpecialties: more.filter((s) => s !== v.specialty),
+        subSpecialty: opt('subSpecialty'),
+        title: opt('title'),
+        hospital: opt('hospital'),
+        languages: langs.length ? langs : undefined,
+        about: opt('about'),
+        clinicName: opt('clinicName'),
+        clinicPhone: digits(v.clinicPhone) || undefined,
+        clinicAddress: opt('clinicAddress'),
+        city: opt('city'),
+        locality: opt('locality'),
+        pincode: opt('pincode'),
+        modes: { video: v.modeVideo === '1', clinic: v.modeClinic === '1' },
+        fees: { video: v.modeVideo ? Number(v.video) : undefined, clinic: v.modeClinic ? Number(v.clinic) : undefined },
+        freeFollowUp: v.freeFollowUp === '1',
+        qualifications: quals.map(toQualInput),
+        documents: DOCUMENTS.flatMap((d) => (docs[d.type] ? [{ type: d.type, file: docs[d.type]! }] : [])),
+      }, forHospital)
       setSaved(true)
-      toast.success(LIVE ? 'Doctor invited. They set a password with “Forgot password”, then submit their documents for verification.' : 'Invite sent. Application added to the verification queue.')
-      router.push(`/doctors?verificationStatus=draft&q=${encodeURIComponent(digits(v.mobile))}`)
+      if (r.submitted) toast.success(`${v.name.trim()} added and sent to ${forHospital ? 'KDC+ for verification' : 'the verification queue'}`, { description: 'They set their password with “Forgot password” in the doctor app.' })
+      else toast.success(`${v.name.trim()} added as a draft`, { description: `Still needed before verification: ${r.missing.join('; ')}. The doctor can add these in the app.`, duration: 12_000 })
+      router.push(forHospital ? home : LIVE ? `/doctors/${encodeURIComponent(r.id)}` : '/doctors/verification')
     } catch (err) {
-      const fields = serverErrors(err, { specialtyId: 'specialty', councilId: 'council' })
+      const fields = serverErrors(err, { primarySpecialtyId: 'specialty', additionalSpecialtyIds: 'more', councilId: 'council', experienceYears: 'experience', photoFileId: 'documents' })
+      for (const [k, m] of Object.entries(fields)) {
+        if (k.startsWith('qualifications.')) fields[k.slice('qualifications.'.length)] = m
+        if (k.startsWith('documents.')) fields[k.split('.')[1]!] = m
+      }
+      // A duplicate: the message names the field.
+      if (err instanceof ApiError && err.status === 409) {
+        delete fields.mobile
+        delete fields.email
+        fields[/registration/i.test(err.message) ? 'regNo' : /email/i.test(err.message) ? 'email' : 'mobile'] = err.message
+      }
+      const shown = Object.keys(fields).length > 0
       setErrors(fields)
-      setGeneral(Object.keys(fields).length ? 'The server found problems: see the highlighted fields.' : errorText(err))
+      setGeneral(shown ? `The server found problems: ${[...new Set(Object.values(fields))].join(' ')}` : errorText(err))
       toast.error(errorText(err))
     } finally {
       setBusy(false)
     }
   }
 
-  const text = (k: keyof InviteValues, label: string, o: { hint?: string; required?: boolean; span?: boolean } & React.ComponentProps<'input'> = {}) => {
+  const text = (k: keyof NewValues, label: string, o: { hint?: string; required?: boolean; span?: boolean } & React.ComponentProps<'input'> = {}) => {
     const { hint, required, span, ...rest } = o
-    const id = `invite-${k}`
+    const id = `new-${k}`
     return (
       <Field id={id} label={label} error={errors[k]} hint={hint} required={required} span={span}>
-        <Input id={id} value={v[k]} onChange={(e) => set(k, e.target.value)} disabled={readOnly || busy} aria-invalid={Boolean(errors[k])} {...rest} />
+        <Input id={id} value={v[k]} onChange={(e) => set(k, e.target.value)} disabled={off} aria-invalid={Boolean(errors[k])} aria-describedby={errors[k] ? `${id}-err` : hint ? `${id}-hint` : undefined} {...rest} />
       </Field>
     )
   }
-  const select = (k: keyof InviteValues, label: string, options: string[], hint?: string) => (
-    <Field id={`invite-${k}`} label={label} error={errors[k]} hint={hint}>
-      <Select id={`invite-${k}`} value={v[k]} onValueChange={(x) => set(k, x)} options={[{ value: '', label: 'Not set' }, ...options.map((o) => ({ value: o, label: o }))]} placeholder="Not set" ariaLabel={label} disabled={readOnly || busy} invalid={Boolean(errors[k])} />
+  const select = (k: keyof NewValues, label: string, options: { value: string; label: string }[], hint?: string) => (
+    <Field id={`new-${k}`} label={label} error={errors[k]} hint={hint}>
+      <Select id={`new-${k}`} value={v[k]} onValueChange={(x) => set(k, x)} options={[{ value: '', label: 'Not set' }, ...options]} placeholder="Not set" ariaLabel={label} disabled={off} invalid={Boolean(errors[k])} />
     </Field>
   )
+  const same = (xs: string[]) => xs.map((x) => ({ value: x, label: x }))
+  const checks = (label: string, options: string[], chosen: string[], onChange: (next: string[]) => void, max = options.length) => (
+    <div className="mt-1 flex flex-wrap gap-x-4 gap-y-2" role="group" aria-label={label}>
+      {options.map((l) => (
+        <label key={l} className="inline-flex items-center gap-2 text-body-sm text-ink-700">
+          <Checkbox checked={chosen.includes(l)} onCheckedChange={(x) => onChange(options.filter((y) => (y === l ? Boolean(x) : chosen.includes(y))))} disabled={off || (!chosen.includes(l) && chosen.length >= max)} />
+          {l}
+        </label>
+      ))}
+    </div>
+  )
+  const toggle = (k: 'modeVideo' | 'modeClinic' | 'freeFollowUp', label: string, hint: string) => (
+    <label className="flex items-start justify-between gap-3 rounded-chip border border-ink-100 px-3 py-2.5">
+      <span>
+        <span className="block text-body-sm font-medium text-ink-800">{label}</span>
+        <span className="block text-caption text-ink-400">{hint}</span>
+      </span>
+      <Switch checked={v[k] === '1'} onCheckedChange={(x) => set(k, on(x))} disabled={off} aria-label={label} />
+    </label>
+  )
+  const specialtyNames = specialties.data?.map((s) => s.name) ?? SPECIALTIES.map((s) => s.name)
 
   return (
     <form onSubmit={submit} noValidate>
-      <Link href="/doctors" onClick={leave} className="mb-2 inline-flex items-center gap-1 text-body-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="size-4" />All doctors</Link>
-      <PageHeader title="Invite a doctor" description="Creates their account. They set a password, fill in their profile and submit documents, which then appear in the verification queue." />
-      {readOnly ? <p className="mb-4 flex items-center gap-2 rounded-chip bg-ink-50 px-3 py-2 text-body-sm text-ink-600"><Lock className="size-4" />Inviting doctors needs the Doctors edit permission.</p> : null}
+      <Link href={home} onClick={leave} className="mb-2 inline-flex items-center gap-1 text-body-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="size-4" />{forHospital ? 'My doctors' : 'All doctors'}</Link>
+      <PageHeader title="Add a doctor" description="Creates their account with all their registration details. Name and mobile are enough to start; the doctor can add the rest in the app." />
+      {readOnly ? <p className="mb-4 flex items-center gap-2 rounded-chip bg-ink-50 px-3 py-2 text-body-sm text-ink-600"><Lock className="size-4" />{forHospital ? 'Adding doctors needs the Hospital permission.' : 'Adding doctors needs the Doctors edit permission.'}</p> : null}
       {general ? <p role="alert" className="mb-4 rounded-chip bg-critical-50 px-3 py-2 text-body-sm text-critical-700">{general}</p> : null}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
           <Panel title="Doctor">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {text('name', 'Full name', { required: true, maxLength: 120, placeholder: 'Dr. Ananya Rao', span: true })}
+              {text('name', 'Full name', { required: true, maxLength: 120, placeholder: 'Dr. Ananya Rao' })}
+              {select('gender', 'Gender', GENDERS)}
               {text('mobile', 'Mobile', { required: true, type: 'tel', inputMode: 'tel', maxLength: 14, className: 'tnum', hint: 'They sign in with this number.' })}
               {text('email', 'Email', { type: 'email', maxLength: 191, placeholder: 'Optional' })}
             </div>
           </Panel>
-          <Panel title="Prefill (optional)" description="The doctor confirms these in their declaration; the reviewer checks them against the council register.">
+          <Panel title="Medical registration" description="The reviewer checks these against the documents and the council register.">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {select('specialty', 'Specialty', SPECIALTIES.map((s) => s.name))}
-              {select('city', 'City', CITIES.map((c) => c.city))}
-              {select('council', 'State medical council', councils.data ?? [], councils.error ? `Couldn’t load the councils: ${councils.error}` : undefined)}
-              {text('regNo', 'Registration number', { placeholder: 'TSMC/FMR/12345', className: 'tnum' })}
+              {text('regNo', 'Registration number', { maxLength: 30, placeholder: 'TSMC/FMR/12345', className: 'uppercase' })}
+              {select('council', 'State medical council', same(councils.data ?? []), councils.error ? `Couldn’t load the councils: ${councils.error}` : undefined)}
+              {select('specialty', 'Primary specialty', same(specialtyNames))}
+              {text('subSpecialty', 'Sub-specialty', { maxLength: 80, placeholder: 'Optional' })}
+              {text('qualification', 'Qualification summary', { maxLength: 160, placeholder: 'MBBS, MD (General Medicine)' })}
+              {text('experience', 'Experience (years)', { inputMode: 'numeric', maxLength: 2, className: 'tnum' })}
+              {v.specialty ? (
+                <Field id="new-more" label="Other specialties" error={errors.more} hint="Up to 4. Patients find the doctor under each." span>
+                  {checks('Other specialties', specialtyNames.filter((s) => s !== v.specialty), more.filter((s) => s !== v.specialty), (x) => { setMore(x); clear('more') }, 4)}
+                </Field>
+              ) : null}
+            </div>
+          </Panel>
+          <Panel title="Qualifications" description="At least one is needed for verification.">
+            <QualificationRows rows={quals} errors={errors} disabled={off} onEdit={(i, k, value) => { setQuals((r) => r.map((x, j) => (j === i ? { ...x, [k]: value } : x))); clear(`${i}.${k}`) }} onRemove={(i) => { setQuals((r) => r.filter((_, j) => j !== i)); setErrors({}) }} />
+            {!readOnly ? <Button type="button" variant="secondary" className="mt-3" disabled={busy || quals.length >= 10} onClick={() => setQuals((r) => [...r, EMPTY_QUAL])}><Plus />Add qualification</Button> : null}
+          </Panel>
+          <Panel title="Documents" description="PDF or photo. All four are normally needed for verification; the photograph is also what patients see.">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {DOCUMENTS.map((d) => (
+                <Field key={d.type} id={`new-${d.type}`} label={d.label} error={errors[d.type]}>
+                  <Input
+                    id={`new-${d.type}`}
+                    type="file"
+                    className="py-1.5"
+                    accept={d.type === 'photo' ? 'image/jpeg,image/png' : 'application/pdf,image/jpeg,image/png'}
+                    onChange={(e) => { const file = e.target.files?.[0]; setDocs((x) => ({ ...x, [d.type]: file })); clear(d.type) }}
+                    disabled={off}
+                    aria-invalid={Boolean(errors[d.type])}
+                  />
+                </Field>
+              ))}
+            </div>
+          </Panel>
+          <Panel title="Practice and clinic" description="Shown to patients once the doctor is approved.">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {text('title', 'Title', { maxLength: 80, placeholder: 'e.g. Senior Consultant' })}
+              {forHospital ? null : text('hospital', 'Hospital', { maxLength: 160 })}
+              {text('clinicName', 'Clinic name', { maxLength: 160 })}
+              {text('clinicPhone', 'Clinic phone', { type: 'tel', inputMode: 'tel', maxLength: 16, className: 'tnum' })}
+              {text('clinicAddress', 'Clinic address', { maxLength: 255, span: true })}
+              {text('locality', 'Locality', { maxLength: 120 })}
+              {select('city', 'City', same(CITIES.map((c) => c.city)))}
+              {text('pincode', 'PIN code', { inputMode: 'numeric', maxLength: 6, className: 'tnum' })}
+              <Field id="new-languages" label="Languages spoken" error={errors.languages} span>
+                {checks('Languages spoken', LANGUAGES, langs, (x) => set('languages', x.join('|')))}
+              </Field>
+              <Field id="new-about" label="About" error={errors.about} hint={`${600 - v.about.length} characters left`} span>
+                <Textarea id="new-about" value={v.about} onChange={(e) => set('about', e.target.value)} rows={4} maxLength={600} disabled={off} aria-invalid={Boolean(errors.about)} />
+              </Field>
+            </div>
+          </Panel>
+          <Panel title="Consultation types and fees" description="At least one is needed for verification.">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {toggle('modeVideo', 'Video consultations', 'Online, from the app')}
+              {toggle('modeClinic', 'Clinic visits', 'In person at the clinic address')}
+              {v.modeVideo ? text('video', 'Video fee (₹)', { required: true, inputMode: 'decimal', className: 'tnum' }) : null}
+              {v.modeClinic ? text('clinic', 'Clinic fee (₹)', { required: true, inputMode: 'decimal', className: 'tnum' }) : null}
+              <div className="sm:col-span-2">{toggle('freeFollowUp', 'Free follow-up', 'Patients get one free follow-up after a consultation')}</div>
             </div>
           </Panel>
         </div>
         <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
           <Panel title="What happens next">
             <ol className="list-decimal space-y-1.5 pl-4 text-body-sm text-ink-600">
-              <li>They open the KDC+ Doctor app and set a password with “Forgot password”.</li>
-              <li>They add qualifications, fees, schedule and upload documents.</li>
-              <li>The application enters the <Link className="text-brand-700 underline" href="/doctors/verification">verification queue</Link>.</li>
+              <li>With everything filled in, the application goes straight to {forHospital ? 'KDC+ for verification' : <>the <Link className="text-brand-700 underline" href="/doctors/verification" onClick={leave}>verification queue</Link></>}. Otherwise it’s saved as a draft and the doctor adds the rest in the app.</li>
+              <li>The doctor opens the KDC+ Doctor app and sets a password with “Forgot password”.</li>
+              <li>Once approved, they set their schedule and patients can book them.</li>
             </ol>
           </Panel>
         </aside>
       </div>
-      {!readOnly ? <SaveBar dirty={dirty} busy={busy} label="Send invite" onCancel={() => { if (leave()) router.push('/doctors') }} /> : null}
+      {!readOnly ? <SaveBar dirty={dirty} busy={busy} label="Add doctor" onCancel={() => { if (leave()) router.push(home) }} /> : null}
     </form>
   )
 }

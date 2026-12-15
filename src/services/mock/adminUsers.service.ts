@@ -22,7 +22,7 @@ export const listAdminUsers = (params: ListParams) =>
 export const getAdminUser = (id: string) => respond(() => withSource(byId(db().adminUsers, id)))
 
 /** `permissions`: start with custom access (Super Admin only). */
-export type AdminUserInput = Pick<AdminUser, 'name' | 'email' | 'mobile' | 'roleId'> & { twoFactor?: boolean; permissions?: string[] }
+export type AdminUserInput = Pick<AdminUser, 'name' | 'email' | 'mobile' | 'roleId'> & { twoFactor?: boolean; hospital?: string; permissions?: string[] }
 
 /** Whether the invitation email went out; when not, why (they can still use "Forgot password, or new here?"). */
 export interface InvitationOutcome {

@@ -23,6 +23,7 @@ interface AdminRow {
   lastLoginAt: string | null
   roles: { id: number; name: string }[]
   twoFactorEnabled: boolean
+  hospital: string | null
   accessSource: AccessSource
 }
 
@@ -50,6 +51,7 @@ function toAdmin(r: AdminRow): AdminUser {
     roleId: r.roles[0] ? String(r.roles[0].id) : '',
     status: STATUS[r.status],
     twoFactor: r.twoFactorEnabled,
+    hospital: r.hospital ?? undefined,
     lastLoginAt: r.lastLoginAt ?? undefined,
     accessSource: r.accessSource ?? 'role',
   }
@@ -92,6 +94,7 @@ export async function inviteAdminUser(input: AdminUserInput): Promise<AdminUser 
     ...(input.mobile?.trim() ? { mobile: input.mobile } : {}),
     roleIds: [Number(input.roleId)],
     ...(input.twoFactor !== undefined ? { twoFactorEnabled: Boolean(input.twoFactor) } : {}),
+    ...(input.hospital?.trim() ? { hospital: input.hospital.trim() } : {}),
     ...(input.permissions ? { permissions: input.permissions } : {}),
   })
   return { ...toAdmin(row), invitation: row.invitation }
@@ -119,6 +122,7 @@ export async function updateAdminUser(id: string, input: Partial<AdminUserInput>
       ...(input.mobile?.trim() ? { mobile: input.mobile } : {}),
       ...(input.roleId ? { roleIds: [Number(input.roleId)] } : {}),
       ...(input.twoFactor !== undefined ? { twoFactorEnabled: Boolean(input.twoFactor) } : {}),
+      ...(input.hospital?.trim() ? { hospital: input.hospital.trim() } : {}),
     }),
   )
 }

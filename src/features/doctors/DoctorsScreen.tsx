@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { AlertTriangle, ArrowRight, Ban, CalendarOff, CheckCircle2, ClipboardCheck, Copy, Eye, Percent, Pencil, RotateCcw, Send, ShieldCheck, Star, Stethoscope, UserPlus, XCircle } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Ban, CalendarOff, CheckCircle2, ClipboardCheck, Copy, Eye, Percent, Pencil, RotateCcw, ShieldCheck, Star, Stethoscope, UserPlus, XCircle } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { PageHeader, StatTile } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -303,8 +303,8 @@ export function DoctorsScreen() {
             </Button>
             {canEdit ? (
               <Button onClick={() => router.push('/doctors/new')}>
-                <Send />
-                Invite doctor
+                <UserPlus />
+                Add doctor
               </Button>
             ) : null}
           </>
@@ -396,7 +396,7 @@ export function DoctorsScreen() {
         }
         exportLabel="Export"
         emptyTitle="No doctors match"
-        emptyBody="Try another view, or invite a doctor to start their application."
+        emptyBody="Try another view, or add a doctor."
       />
 
       <Dialog open={Boolean(result)} onOpenChange={(o) => !o && setResult(null)}>

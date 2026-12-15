@@ -1,5 +1,5 @@
 import { can } from '@/store/session.store'
-import { Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Pill, ScrollText, Settings, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
+import { Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, Hospital, LayoutDashboard, Microscope, Percent, Pill, ScrollText, Settings, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
 import type { ComponentType } from 'react'
 
 export interface NavItem {
@@ -11,6 +11,8 @@ export interface NavItem {
   gold?: boolean
   /** The permission needed to open it (live mode). None: every admin. */
   perm?: string
+  /** Hidden from admins who hold this (they have the full page instead). */
+  unless?: string
 }
 
 export const NAV: { group: string; items: NavItem[] }[] = [
@@ -20,6 +22,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'People', items: [
     { href: '/patients', label: 'Patients', icon: Users, perm: 'patients.view' },
+    // A hospital's own login: the doctors it added.
+    { href: '/hospital', label: 'My doctors', icon: Hospital, perm: 'hospital.edit', unless: 'doctors.view' },
     { href: '/doctors', label: 'Doctors', icon: Stethoscope, perm: 'doctors.view' },
     { href: '/doctors/verification', label: 'Verification queue', icon: ClipboardCheck, badge: 'verification', perm: 'verification.view' },
     { href: '/doctors/approvals', label: 'Approvals', icon: BadgeCheck, badge: 'approvals', perm: 'verification.view' },
@@ -83,8 +87,10 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   ] },
 ]
 
+export const mayOpen = (i: NavItem) => (!i.perm || can(i.perm)) && !(i.unless && can(i.unless))
+
 /** The groups and items this admin may open. */
-export const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || can(i.perm)) })).filter((g) => g.items.length)
+export const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.filter(mayOpen) })).filter((g) => g.items.length)
 
 export const ALL_NAV = NAV.flatMap((g) => g.items.map((i) => ({ ...i, group: g.group })))
 

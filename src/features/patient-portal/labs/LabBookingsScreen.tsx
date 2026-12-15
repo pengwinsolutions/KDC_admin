@@ -21,7 +21,7 @@ const SCOPES: { id: Tab; label: string }[] = [
   { id: 'all', label: 'All' },
 ]
 
-/** The patient's lab bookings (the app's Orders → Diagnostics), by scope in the URL. */
+/** The patient's lab bookings, by scope in the URL (also on the Orders page with medicines). */
 export function LabBookingsScreen() {
   const router = useRouter()
   const path = usePathname()
@@ -68,7 +68,7 @@ export function LabBookingsScreen() {
   )
 }
 
-function BookingRow({ b }: { b: LabBooking }) {
+export function BookingRow({ b }: { b: LabBooking }) {
   const people = b.people.filter((p) => !p.dropped).length
   return (
     <Link href={`/my/lab-tests/bookings/${encodeURIComponent(b.code)}`} className="group flex items-center gap-4 rounded-tile bg-white p-5 shadow-tile transition-all hover:-translate-y-0.5 hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600">

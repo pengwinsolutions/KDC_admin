@@ -356,7 +356,7 @@ function TimelineList({ memberId, filter, onFilter }: { memberId: number; filter
 
 /* ================================================================ documents */
 
-async function openDocument(d: DocumentRow) {
+export async function openDocument(d: Pick<DocumentRow, 'file'>) {
   // Opened first so the browser doesn't block it as a pop-up; filled once the file arrives.
   const w = window.open('', '_blank')
   if (w) w.opener = null // the new tab can't reach back into this one
@@ -451,7 +451,8 @@ function UploadDialog({ open, members, memberId, onClose, onDone }: { open: bool
   )
 }
 
-function UploadBody({ members, memberId, onClose, onDone }: { members: MemberView[]; memberId: number | null; onClose: () => void; onDone: (memberId: number) => void }) {
+/** The upload form. `save` sends the file somewhere else than the records (a visit's reports); `children` go above the file. */
+export function UploadBody({ members, memberId, onClose, onDone, save: send, title: heading = 'Upload a record', description = 'An old prescription, a lab report or a scan: images or PDFs.', action = 'Upload', children }: { members: MemberView[]; memberId: number | null; onClose: () => void; onDone: (memberId: number) => void; save?: (file: File, meta: { title: string; kind: DocumentKind }) => Promise<unknown>; title?: string; description?: string; action?: string; children?: React.ReactNode }) {
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
@@ -477,8 +478,11 @@ function UploadBody({ members, memberId, onClose, onDone }: { members: MemberVie
     setBusy(true)
     setError(null)
     try {
-      await addDocument(file, { kind, title, memberId: Number(who) })
-      toast.success('Document saved', { description: title.trim() })
+      if (send) await send(file, { kind, title: title.trim() })
+      else {
+        await addDocument(file, { kind, title, memberId: Number(who) })
+        toast.success('Document saved', { description: title.trim() })
+      }
       onDone(Number(who))
     } catch (e) {
       setError(errorText(e))
@@ -488,12 +492,13 @@ function UploadBody({ members, memberId, onClose, onDone }: { members: MemberVie
   }
   return (
     <DialogContent
-      title="Upload a record"
-      description="An old prescription, a lab report or a scan: images or PDFs."
+      title={heading}
+      description={description}
       onEscapeKeyDown={(e) => (busy || !discardOk(dirty)) && e.preventDefault()}
       onPointerDownOutside={(e) => (busy || !discardOk(dirty)) && e.preventDefault()}
     >
       <DialogBody className="space-y-4 pb-3">
+        {children}
         <button
           type="button"
           onClick={() => input.current?.click()}
@@ -531,7 +536,7 @@ function UploadBody({ members, memberId, onClose, onDone }: { members: MemberVie
         <Button variant="secondary" onClick={() => discardOk(dirty) && onClose()} disabled={busy}>Cancel</Button>
         <Button className="shadow-cta" onClick={() => void save()} disabled={busy || !file}>
           {busy ? <Loader2 className="animate-spin" /> : <Upload />}
-          {busy ? 'Uploading…' : 'Upload'}
+          {busy ? 'Uploading…' : action}
         </Button>
       </DialogFooter>
     </DialogContent>

@@ -4,6 +4,7 @@ import { useSessionStore } from '@/store/session.store'
 import { API_URL } from './config'
 import { forgetReads, requestEnded, requestStarted } from './activity'
 import { ApiError } from './errors'
+import { forgetPatientDrafts } from './patient-drafts'
 import { refreshAccess } from './session'
 
 type Query = Record<string, string | number | boolean | null | undefined>
@@ -31,6 +32,7 @@ export function qs(query?: Query): string {
 function onSessionEnded() {
   const { portal, signOut } = useSessionStore.getState()
   signOut(portal)
+  if (portal === 'patient') forgetPatientDrafts()
   if (typeof window === 'undefined') return
   const target = loginUrl(portal, window.location.pathname + window.location.search)
   if (window.location.pathname !== target.split('?')[0]) window.location.replace(target)

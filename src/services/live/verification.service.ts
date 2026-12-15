@@ -3,7 +3,7 @@ import { ApiError } from '@/lib/api/errors'
 import { listQuery, mapPage, pagedList } from '@/lib/api/list'
 import type { ApplicationDocument, ApplicationQualification, ApplicationStatus, CouncilCheck, DoctorApplication, DocumentState, Gender, ListParams, Paged } from '@/types'
 import { outstandingChecks } from '../mock/verification.service'
-import type { DecisionInput } from '../mock/verification.service'
+import type { DecisionInput, DoctorRegistration, HospitalDoctor, RegisteredDoctor } from '../mock/verification.service'
 import { staffIds } from './reference.service'
 
 /**
@@ -49,6 +49,8 @@ interface Detail extends QueueRow {
     mobile: string | null
     email: string | null
     hospital: string | null
+    clinicName: string | null
+    clinicAddress: string | null
     locality: string | null
     languages: string[]
     fees: { video: number | null; audio: number | null; clinic: number | null }
@@ -101,7 +103,8 @@ function toApplication(r: QueueRow, d?: Detail): DoctorApplication {
     email: d?.doctor.email ?? '',
     city: r.city ?? '',
     locality: d?.doctor.locality ?? '',
-    hospital: d?.doctor.hospital ?? '',
+    hospital: [...new Set([d?.doctor.hospital, d?.doctor.clinicName])].filter(Boolean).join(', '),
+    clinicAddress: d?.doctor.clinicAddress ?? undefined,
     regNo: r.regNo ?? '',
     council: r.council ?? '',
     languages: d?.doctor.languages ?? [],
@@ -234,47 +237,53 @@ export async function listCouncilOptions(): Promise<string[]> {
   return [...(await referenceIds(true)).councils.keys()]
 }
 
+/** Uploads already stored, so saving again after a refusal doesn't store the same file twice. */
+const uploads = new WeakMap<File, Record<string, number>>()
+async function uploadOnce(file: File, purpose: 'doctor_document' | 'avatar'): Promise<number> {
+  const done = uploads.get(file) ?? {}
+  done[purpose] ??= (await api.upload(file, purpose)).id
+  uploads.set(file, done)
+  return done[purpose]
+}
+
 /**
- * POST /admin/doctors/invite. The doctor sets a password, then fills in and submits
- * their application; it reaches the queue when they submit. The returned record
- * echoes the invitation (the server has no application yet).
+ * POST /admin/doctors: the account with every registration detail and document. Complete: it goes to the
+ * verification queue; else it's a draft and the doctor adds what's `missing` in the app. The doctor sets
+ * their own password with "Forgot password". A hospital's login adds it under its own hospital.
  */
-export async function inviteDoctor(input: { name: string; email: string; mobile: string; specialty: string; city: string; regNo: string; council: string }): Promise<DoctorApplication> {
+export async function registerDoctor(input: DoctorRegistration, forHospital = false): Promise<RegisteredDoctor> {
+  const { council, specialty, additionalSpecialties, documents, ...rest } = input
+  const wanted = [specialty, ...additionalSpecialties].filter(Boolean)
   let ids = await referenceIds()
-  if ((input.council && !ids.councils.get(input.council)) || (input.specialty && !ids.specialties.get(input.specialty))) ids = await referenceIds(true)
-  if (input.council && !ids.councils.get(input.council)) throw new ApiError(`${input.council} isn’t a council the server knows. Pick one from the list.`, 422, { councilId: ['Pick a council from the list.'] })
-  const account = await api.post<{ id: number; name: string | null; createdAt: string }>('/admin/doctors/invite', {
-    name: input.name.trim(),
-    mobile: input.mobile,
-    ...(input.email?.trim() ? { email: input.email.trim() } : {}),
-    ...(input.city ? { city: input.city } : {}),
-    ...(input.regNo?.trim() ? { regNo: input.regNo.trim() } : {}),
-    ...(ids.specialties.get(input.specialty) ? { specialtyId: ids.specialties.get(input.specialty) } : {}),
-    ...(ids.councils.get(input.council) ? { councilId: ids.councils.get(input.council) } : {}),
-  })
-  return {
-    id: '',
-    name: account.name ?? input.name,
-    gender: '' as Gender,
-    specialty: input.specialty,
-    qualification: '',
-    experience: 0,
-    mobile: input.mobile,
-    email: input.email,
-    city: input.city,
-    locality: '',
-    hospital: '',
-    regNo: input.regNo,
-    council: input.council,
-    languages: [],
-    fees: { video: 0, audio: 0, clinic: 0 },
-    submittedAt: account.createdAt,
-    slaDueAt: '',
-    status: 'submitted',
-    documents: [],
-    qualifications: [],
-    councilCheck: 'not_run',
+  if ((council && !ids.councils.get(council)) || wanted.some((s) => !ids.specialties.get(s))) ids = await referenceIds(true)
+  if (council && !ids.councils.get(council)) throw new ApiError(`${council} isn’t a council the server knows. Pick one from the list.`, 422, { councilId: ['Pick a council from the list.'] })
+  const unknown = wanted.find((s) => !ids.specialties.get(s))
+  if (unknown) throw new ApiError(`${unknown} isn’t a specialty the server knows. Pick one from the list.`, 422, { primarySpecialtyId: ['Pick a specialty from the list.'] })
+  const files = []
+  for (const d of documents) {
+    const fileId = await uploadOnce(d.file, 'doctor_document').catch((e) => {
+      // Say which document was refused (the server only knows it as "file").
+      if (e instanceof ApiError && e.status === 422) throw new ApiError(e.message, 422, { [d.type]: e.fields.file ?? [e.message] })
+      throw e
+    })
+    files.push({ type: d.type, fileId })
   }
+  // The photograph is also the picture patients see once the doctor is approved.
+  const photo = documents.find((d) => d.type === 'photo')
+  const r = await api.post<{ id: number; code: string; submitted: boolean; missing: string[] }>(forHospital ? '/admin/hospital/doctors' : '/admin/doctors', {
+    ...rest,
+    councilId: ids.councils.get(council),
+    primarySpecialtyId: ids.specialties.get(specialty),
+    additionalSpecialtyIds: additionalSpecialties.map((s) => ids.specialties.get(s)),
+    photoFileId: photo ? await uploadOnce(photo.file, 'avatar') : undefined,
+    documents: files,
+  })
+  return { ...r, id: String(r.id) }
+}
+
+/** GET /admin/hospital/doctors: the doctors this hospital login added, newest first. */
+export function listHospitalDoctors(params: ListParams): Promise<Paged<HospitalDoctor> & { hospital: string }> {
+  return api.get('/admin/hospital/doctors', listQuery(params))
 }
 
 /** POST /admin/verifications/:id/decision (approving needs every check; the server says which are open). */

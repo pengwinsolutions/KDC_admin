@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useResource } from '@/hooks/useResource'
-import { accessDiff, permissionLabel } from '@/lib/access'
+import { accessDiff, isHospitalLogin, permissionLabel } from '@/lib/access'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { dateTime } from '@/lib/format'
 import { act, fire } from '@/lib/task'
@@ -89,7 +89,7 @@ export function AdminUserScreen({ id }: { id: string }) {
           <TabsTrigger value="access">Access</TabsTrigger>
         </TabsList>
         <TabsContent value="profile">
-          <ProfileSection key={`${user.id}:${user.roleId}:${user.name}:${user.mobile}:${user.twoFactor}`} user={user} roles={roles} readOnly={!canEdit} onDirty={markProfile} onSaved={res.reload} />
+          <ProfileSection key={`${user.id}:${user.roleId}:${user.name}:${user.mobile}:${user.hospital}:${user.twoFactor}`} user={user} roles={roles} readOnly={!canEdit} onDirty={markProfile} onSaved={res.reload} />
         </TabsContent>
         <TabsContent value="access">
           <AccessSection key={`${access.source}:${access.permissions.join()}`} userId={user.id} name={user.name} access={access} catalog={catalog} onDirty={markAccess} onSaved={res.reload} />
@@ -118,17 +118,19 @@ interface ProfileValues {
   name: string
   mobile: string
   roleId: string
+  hospital: string
   twoFactor: boolean
 }
 
 function ProfileSection({ user, roles, readOnly, onDirty, onSaved }: { user: AdminUser; roles: Role[]; readOnly: boolean; onDirty: (d: boolean) => void; onSaved: () => void }) {
-  const initial = useMemo<ProfileValues>(() => ({ name: user.name, mobile: user.mobile, roleId: user.roleId, twoFactor: user.twoFactor }), [user])
+  const initial = useMemo<ProfileValues>(() => ({ name: user.name, mobile: user.mobile, roleId: user.roleId, hospital: user.hospital ?? '', twoFactor: user.twoFactor }), [user])
   const [v, setV] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const dirty = (Object.keys(initial) as (keyof ProfileValues)[]).some((k) => v[k] !== initial[k])
   useEffect(() => onDirty(dirty), [dirty, onDirty])
   useEffect(() => () => onDirty(false), [onDirty])
+  const forHospital = Boolean(user.hospital) || isHospitalLogin(roles.find((r) => r.id === v.roleId)?.slugs ?? [])
   const set = <K extends keyof ProfileValues>(k: K, value: ProfileValues[K]) => {
     setV((x) => ({ ...x, [k]: value }))
     setError(null)
@@ -138,9 +140,10 @@ function ProfileSection({ user, roles, readOnly, onDirty, onSaved }: { user: Adm
     e.preventDefault()
     if (!dirty || busy || readOnly) return
     if (v.name.trim().length < 2) return setError('The name needs at least 2 characters.')
+    if (forHospital && v.hospital.trim().length < 2) return setError('Enter the hospital’s name.')
     setBusy(true)
     try {
-      await updateAdminUser(user.id, { name: v.name.trim(), mobile: v.mobile.trim(), roleId: v.roleId !== initial.roleId ? v.roleId : undefined, twoFactor: v.twoFactor !== initial.twoFactor ? v.twoFactor : undefined })
+      await updateAdminUser(user.id, { name: v.name.trim(), mobile: v.mobile.trim(), roleId: v.roleId !== initial.roleId ? v.roleId : undefined, hospital: v.hospital !== initial.hospital ? v.hospital : undefined, twoFactor: v.twoFactor !== initial.twoFactor ? v.twoFactor : undefined })
       toast.success('Profile saved')
       onDirty(false)
       onSaved()
@@ -178,6 +181,13 @@ function ProfileSection({ user, roles, readOnly, onDirty, onSaved }: { user: Adm
               <Select id="admin-role" value={v.roleId} onValueChange={(x) => set('roleId', x)} options={roles.map((r) => ({ value: r.id, label: r.name }))} ariaLabel="Role" disabled={readOnly || busy} />
               <p className="mt-1 text-caption text-ink-400">With custom access, the role is kept for reference and for “Reset to role defaults”.</p>
             </div>
+            {forHospital ? (
+              <div className="sm:col-span-2">
+                <Label htmlFor="admin-hospital">Hospital name <span className="text-critical-600">*</span></Label>
+                <Input id="admin-hospital" value={v.hospital} maxLength={160} autoComplete="off" placeholder="CareWell Hospital" onChange={(e) => set('hospital', e.target.value)} disabled={readOnly || busy} />
+                <p className="mt-1 text-caption text-ink-400">Doctors this login adds are listed under this hospital. It sees only those doctors.</p>
+              </div>
+            ) : null}
             <label className="flex items-center justify-between gap-3 rounded-chip bg-ink-50/60 px-3 py-2 sm:col-span-2">
               <span>
                 <span className="block text-body-sm font-medium text-ink-800">Two-step sign-in (email code)</span>

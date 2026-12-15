@@ -72,7 +72,7 @@ export function headersFor(path) {
   set(
     'Permissions-Policy',
     patient
-      ? 'camera=(self), microphone=(self), geolocation=(), payment=(self "https://sdk.cashfree.com" "https://sandbox.cashfree.com" "https://api.cashfree.com")'
+      ? 'camera=(self), microphone=(self), geolocation=(self), payment=(self "https://sdk.cashfree.com" "https://sandbox.cashfree.com" "https://api.cashfree.com")'
       : path.startsWith('/pharmacy-portal')
         ? 'camera=(), microphone=(), geolocation=(self), payment=()' // "Use my location" for the shop's map pin
         : 'camera=(), microphone=(), geolocation=(), payment=()',

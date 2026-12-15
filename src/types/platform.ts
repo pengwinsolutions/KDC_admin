@@ -115,6 +115,8 @@ export interface AdminUser {
   roleId: string
   status: AdminStatus
   twoFactor: boolean
+  /** The hospital a Hospital login adds doctors for. */
+  hospital?: string
   lastLoginAt?: string
   /** `custom`: a Super Admin hand-picked this admin's permissions; `role` (or missing): they come from the role. */
   accessSource?: AccessSource

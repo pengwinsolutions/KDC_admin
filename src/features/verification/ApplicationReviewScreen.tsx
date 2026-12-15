@@ -98,6 +98,8 @@ const fee = (app: DoctorApplication, m: 'video' | 'clinic') => (app.offered?.[m]
 type StepKey = 'documents' | 'qualifications' | 'council' | 'profile' | 'decision'
 type StepState = 'done' | 'attention' | 'todo'
 
+const practice = (app: DoctorApplication) => [app.hospital, app.locality].filter(Boolean).join(', ') || 'Not given'
+
 /** The review, one step at a time, in the order a reviewer works: files, degrees, the register, the practice, then the decision. */
 function stepsOf(app: DoctorApplication, profileSeen: boolean): { key: StepKey; title: string; hint: string; state: StepState }[] {
   const required = app.documents.filter((d) => d.required)
@@ -365,7 +367,7 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
 
           {current === 'profile' ? (
             <Panel title="4. Confirm the practice and fees" description="What patients will see once the doctor is approved.">
-              <KV items={[['Gender', app.gender || 'Not given'], ['Qualification', app.qualification], ['Experience', `${app.experience} years`], ['Practice', `${app.hospital}, ${app.locality}`], ['City', app.city], ['Languages', app.languages.join(', ')], ['Video fee', fee(app, 'video')], ['In-person fee', fee(app, 'clinic')], ['Mobile', app.mobile], ['Email', app.email]]} />
+              <KV items={[['Gender', app.gender || 'Not given'], ['Qualification', app.qualification], ['Experience', `${app.experience} years`], ['Practice', practice(app)], ...(app.clinicAddress ? [['Clinic address', app.clinicAddress] as [string, string]] : []), ['City', app.city], ['Languages', app.languages.join(', ')], ['Video fee', fee(app, 'video')], ['In-person fee', fee(app, 'clinic')], ['Mobile', app.mobile], ['Email', app.email]]} />
               {app.doctorUserId ? (
                 <div className="mt-4 border-t border-ink-50 pt-4">
                   <p className="mb-2 text-body-sm font-semibold text-ink-800">Hospital network</p>
@@ -413,7 +415,7 @@ export function ApplicationReviewScreen({ id }: { id: string }) {
 
         <div className="space-y-3">
           <Panel title="Applicant">
-            <KV className="sm:grid-cols-1" items={[['Specialty', app.specialty], ['Gender', app.gender || 'Not given'], ['Qualification', app.qualification], ['Experience', `${app.experience} years`], ['Practice', `${app.hospital}, ${app.locality}`], ['Mobile', app.mobile], ['Email', app.email], ['Reviewer', app.reviewer ?? 'Unassigned'], ['Review due', dateTime(app.slaDueAt)]]} />
+            <KV className="sm:grid-cols-1" items={[['Specialty', app.specialty], ['Gender', app.gender || 'Not given'], ['Qualification', app.qualification], ['Experience', `${app.experience} years`], ['Practice', practice(app)], ['Mobile', app.mobile], ['Email', app.email], ['Reviewer', app.reviewer ?? 'Unassigned'], ['Review due', dateTime(app.slaDueAt)]]} />
           </Panel>
           {app.history?.length ? (
             <Panel title="Earlier applications">
