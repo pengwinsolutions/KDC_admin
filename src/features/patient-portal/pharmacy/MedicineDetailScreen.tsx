@@ -165,7 +165,7 @@ export function MedicineDetailScreen({ code }: { code: string }) {
             </div>
             <div className={`mt-4 flex items-center gap-2 rounded-tile px-3.5 py-2.5 text-body-sm font-semibold ${m.inStock ? 'bg-vital-50 text-vital-700' : 'bg-caution-50 text-caution-700 ring-1 ring-inset ring-caution-100'}`}>
               {m.inStock ? <Truck className="size-4 shrink-0" /> : <AlertTriangle className="size-4 shrink-0" />}
-              {m.inStock ? 'In stock · choose a delivery slot at checkout' : 'Out of stock right now · check back soon or pick one with the same composition'}
+              {m.inStock ? 'In stock · choose a time slot at checkout' : 'Out of stock right now · check back soon or pick one with the same composition'}
             </div>
             {inCart ? (
               <p className="mt-4 text-body-sm text-ink-600">

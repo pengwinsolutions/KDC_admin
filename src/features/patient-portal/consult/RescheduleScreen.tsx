@@ -10,7 +10,7 @@ import { ErrorState } from '@/components/data/primitives'
 import { errorText } from '@/lib/api/errors'
 import { Avatar, CardSkeleton, FlowLayout, PageHeader, Section, SummaryCard } from '../ui/premium'
 import { MAX_PATIENT_RESCHEDULES, getAvailability, getConsultAppointment, getSlots, patientReschedules, photoSrc, rescheduleAppointment } from '@/services/portal/patient-consult'
-import { DateSkeleton, DateStrip, SlotGrid, SlotSkeleton, addDays, clock, consultMinutes, longDate, modeOf, shortDate, todayIst, useCareRules, useLoad, MODE } from './shared'
+import { DateSkeleton, DateStrip, SlotGrid, SlotSkeleton, addDays, clock, longDate, modeOf, shortDate, todayIst, useCareRules, useLoad, MODE } from './shared'
 import { NotFound, minutesUntil } from './appointment-ui'
 
 const WINDOW = 14
@@ -98,7 +98,7 @@ export function RescheduleScreen({ code }: { code: string }) {
                 <Avatar name={a.doctor?.name ?? 'Doctor'} src={photoSrc(a.doctor?.photoUrl)} size={44} />
                 <div className="min-w-0">
                   <p className="truncate font-display font-bold text-ink-900">{a.doctor?.name}</p>
-                  <p className="truncate text-body-sm text-ink-500">{MODE[mode].verb} · {consultMinutes(mode)} min</p>
+                  <p className="truncate text-body-sm text-ink-500">{MODE[mode].verb} · {a.durationMin} min</p>
                 </div>
               </div>
             }

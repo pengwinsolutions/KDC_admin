@@ -23,7 +23,7 @@ export function documentsFor(o: Pick<PharmacyOrder, 'status' | 'rxRequired'>): {
   return [
     { doc: 'packing-slip', ready: packed, hint: packed ? 'Pick list with batch, expiry and rack, delivery details and cash to collect.' : 'Available once the order is packed.' },
     ...(o.rxRequired ? [{ doc: 'label' as const, ready: packed, hint: packed ? 'One label per prescription medicine, 10 to an A4 sheet (99 × 57 mm).' : 'Available once the order is packed.' }] : []),
-    { doc: 'invoice', ready: o.status === 'delivered', hint: o.status === 'delivered' ? 'Your GST tax invoice for this order, in your own series.' : 'Issued when the order is delivered.' },
+    { doc: 'invoice', ready: o.status === 'delivered', hint: o.status === 'delivered' ? 'The GST tax invoice for this order, in the store’s own series.' : 'Issued when the order is delivered.' },
   ]
 }
 

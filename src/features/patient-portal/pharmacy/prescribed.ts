@@ -5,7 +5,7 @@
  * medicines that aren't sold are left out of the cart.
  */
 import { listPrescriptions, type PrescriptionView } from '@/services/portal/patient'
-import { prescribedCovers, searchMedicines, type MedicineView } from '@/services/portal/patient-pharmacy'
+import { sameMedicine, searchMedicines, type MedicineView } from '@/services/portal/patient-pharmacy'
 import { cart, type CartRx } from './cart'
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
@@ -13,7 +13,7 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 async function findOne(item: PrescriptionView['items'][number]): Promise<MedicineView | undefined> {
   const page = await searchMedicines({ text: item.name, limit: 10 }).catch(() => null)
   const rows = page?.rows ?? []
-  return rows.find((m) => same(m.name, item.name)) ?? rows.find((m) => prescribedCovers(item, m))
+  return rows.find((m) => m.code === item.medicineCode) ?? rows.find((m) => same(m.name, item.name)) ?? rows.find((m) => sameMedicine(item, m))
 }
 
 /** The catalogue medicines a prescription lists (each once). */
@@ -28,7 +28,7 @@ export const kdcRx = (p: PrescriptionView): CartRx => ({
   source: 'kdc',
   code: p.code,
   label: `${p.doctor.name} · ${p.code}`,
-  items: p.items.map((i) => ({ name: i.name, generic: i.generic })),
+  items: p.items.map((i) => ({ medicineCode: i.medicineCode, name: i.name, generic: i.generic })),
 })
 
 /** Puts everything on a prescription in the cart, linked to that prescription. Returns how many were found. */

@@ -42,7 +42,7 @@ function nextDays(): { value: string; day: string; date: string }[] {
  * "Another time" lets an admin place it off the grid; the server still refuses blocked or busy times.
  * With `newDoctor`, the visit goes to that doctor at one of their open slots.
  */
-export function RescheduleDialog({ appointment: a, newDoctor, onClose, onDone }: { appointment: Appointment; newDoctor?: { code: string; name: string }; onClose: () => void; onDone: () => void }) {
+export function RescheduleDialog({ appointment: a, newDoctor, forHospital = false, onClose, onDone }: { appointment: Appointment; newDoctor?: { code: string; name: string }; forHospital?: boolean; onClose: () => void; onDone: () => void }) {
   const today = toDateInput(nowIso())
   const current = toDateInput(a.scheduledAt)
   const [date, setDateValue] = useState(current < today ? today : current)
@@ -93,7 +93,7 @@ export function RescheduleDialog({ appointment: a, newDoctor, onClose, onDone }:
     setError(null)
     try {
       await (newDoctor
-        ? act(() => changeAppointmentDoctor(a.id, newDoctor.code, { date, time: chosen }), `${newDoctor.name} now has this appointment`)
+        ? act(() => changeAppointmentDoctor(a.id, newDoctor.code, { date, time: chosen }, forHospital), `${newDoctor.name} now has this appointment`)
         : act(() => rescheduleAppointment(a.id, fromDateTimeInputs(date, chosen)), 'Appointment rescheduled'))
       onDone()
       onClose()

@@ -15,6 +15,7 @@ import { Avatar, Badge, CardSkeleton, EmptyState, Section } from '../ui/premium'
 import { FEEDBACK_TAGS, getConsultAppointment, getSession, photoSrc, sendFeedback } from '@/services/portal/patient-consult'
 import { plural, useLoad } from './shared'
 import { NotFound, isUpcoming, minutesUntil } from './appointment-ui'
+import { useVisibleInterval } from '../pharmacy/parts'
 
 const duration = (s: number) => `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} sec`
 const LABELS = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent']
@@ -22,10 +23,12 @@ const LABELS = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent']
 export function ConsultCompleteScreen({ code }: { code: string }) {
   const router = useRouter()
   const appt = useLoad(() => getConsultAppointment(code), code)
-  const a = appt.data
+  const a = appt.data ?? appt.stale
+  // Until the doctor completes it and the prescription is here.
+  useVisibleInterval(appt.reload, 30_000, Boolean(a && (isUpcoming(a) || a.awaitingNotes || (a.status === 'completed' && !a.prescriptionCode))))
   // The session only exists once the consultation was entered; don't ask for others.
   const started = a ? a.status === 'completed' || a.status === 'waiting' || a.status === 'in_progress' : false
-  const session = useLoad(() => (started ? getSession(code).catch(() => null) : Promise.resolve(null)), `s${code}-${started}`)
+  const session = useLoad(() => (started ? getSession(code).catch(() => null) : Promise.resolve(null)), `s${code}-${started}-${a?.status}`)
   const rx = useLoad(() => (a?.prescriptionCode ? getPrescription(a.prescriptionCode).catch(() => null) : Promise.resolve(null)), `rx${a?.prescriptionCode ?? ''}`)
   const [rating, setRating] = useState(5)
   const [tags, setTags] = useState<string[]>(FEEDBACK_TAGS.slice(0, 2))
@@ -33,7 +36,7 @@ export function ConsultCompleteScreen({ code }: { code: string }) {
   const [busy, setBusy] = useState(false)
 
   if (appt.status === 404) return <NotFound what="Appointment" back={{ href: '/my/appointments', label: 'All appointments' }} />
-  if (appt.error) return <div className="rounded-card bg-white shadow-tile"><ErrorState message={appt.error} onRetry={appt.reload} /></div>
+  if (appt.error && !a) return <div className="rounded-card bg-white shadow-tile"><ErrorState message={appt.error} onRetry={appt.reload} /></div>
   if (!a) return <div className="mx-auto max-w-xl"><CardSkeleton rows={6} /></div>
 
   const detail = `/my/appointments/${encodeURIComponent(a.code)}`

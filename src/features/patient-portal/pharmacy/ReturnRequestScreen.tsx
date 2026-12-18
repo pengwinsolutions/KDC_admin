@@ -53,6 +53,7 @@ export function ReturnRequestScreen({ code }: { code: string }) {
     return { order, returns }
   }, [code])
   const res = useResource(fetcher, code)
+  const rules = usePharmacyRules()
   const back = { href: `/my/orders/${encodeURIComponent(code)}`, label: 'Track order' }
 
   if (res.error)
@@ -62,7 +63,7 @@ export function ReturnRequestScreen({ code }: { code: string }) {
         <EmptyState icon={res.errorStatus === 404 ? <PackageX /> : <AlertTriangle />} title={res.errorStatus === 404 ? 'We couldn’t find this order' : 'We couldn’t load this order'} body={res.error} action={<Button variant="secondary" onClick={res.reload}>Try again</Button>} />
       </>
     )
-  if (!res.data)
+  if (!res.data || !rules)
     return (
       <>
         <PageHeader title="Return or report a problem" subtitle={code} back={back} />
@@ -72,8 +73,8 @@ export function ReturnRequestScreen({ code }: { code: string }) {
 
   const { order, returns } = res.data
   const left = returnableQty(order.lines, returns)
-  if (!canRequestReturn(order) || !left.some((n) => n > 0)) {
-    const end = returnDeadline(order)
+  if (!canRequestReturn(order, rules.returnWindowDays) || !left.some((n) => n > 0)) {
+    const end = returnDeadline(order, rules.returnWindowDays)
     return (
       <>
         <PageHeader title="Return or report a problem" subtitle={code} back={back} />

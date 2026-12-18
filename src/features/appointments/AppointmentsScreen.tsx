@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useState } from 'react'
-import { Ban, CalendarClock, CalendarDays, CheckCircle2, Clock4, Eye, Hourglass, UserRoundCog, UserX } from 'lucide-react'
+import { Ban, CalendarClock, CalendarDays, CheckCircle2, CircleAlert, Clock4, Eye, Hourglass, UserRoundCog, UserX } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { KV, PageHeader, PersonCell, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -19,11 +19,11 @@ import { confirmAction } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { Appointment } from '@/types'
 
-/** Built on render: specialties and categories come from the server in live mode. */
-const filters = (): FilterDef[] => [
+/** Built on render: specialties and categories come from the server in live mode. `unclosed`: the server knows that window. */
+const filters = (unclosed: boolean): FilterDef[] => [
   { key: 'status', label: 'Statuses', options: opts(['waiting', 'upcoming', 'in_progress', 'completed', 'cancelled', 'no_show']) },
   { key: 'mode', label: 'Modes', options: [{ value: 'video', label: 'Video' }, { value: 'clinic', label: 'In-person' }] },
-  { key: 'window', label: 'Dates', options: [{ value: 'today', label: 'Today' }, { value: 'upcoming', label: 'Upcoming' }, { value: 'week', label: 'Last 7 days' }, { value: 'month', label: 'Last 30 days' }] },
+  { key: 'window', label: 'Dates', options: [{ value: 'today', label: 'Today' }, { value: 'upcoming', label: 'Upcoming' }, { value: 'week', label: 'Last 7 days' }, { value: 'month', label: 'Last 30 days' }, ...(unclosed ? [{ value: 'unclosed', label: 'Not closed' }] : [])] },
   { key: 'specialty', label: 'Specialties', options: plainOpts(SPECIALTIES.map((s) => s.name)) },
 ]
 const modeLabel = (m: Appointment['mode']) => (m === 'clinic' ? 'In-person' : humanize(m))
@@ -118,7 +118,7 @@ export function AppointmentsScreen() {
   return (
     <>
       <PageHeader title="Appointments" description="Every consultation booking, video and in-person." />
-      <StatRow loading={!s} count={5}>
+      <StatRow loading={!s} count={s?.unclosed === undefined ? 5 : 6}>
         {s ? (
           <>
             <StatTile label="Today" value={count(s.total)} icon={CalendarDays} />
@@ -126,10 +126,11 @@ export function AppointmentsScreen() {
             <StatTile label="In progress" value={count(s.inProgress)} icon={Clock4} />
             <StatTile label="Completed today" value={count(s.completed)} icon={CheckCircle2} />
             <StatTile label="Cancelled or no-show" value={count(s.cancelled)} icon={Ban} />
+            {s.unclosed === undefined ? null : <StatTile label="Not closed" value={count(s.unclosed)} hint="Past visits still open" icon={CircleAlert} alert={s.unclosed > 0} />}
           </>
         ) : null}
       </StatRow>
-      <DataTable fetcher={listAppointments} columns={columns} rowKey={(a) => a.id} filters={filters()} searchPlaceholder="Search booking, patient, doctor" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'scheduledAt', dir: 'desc' }} exportName="kdc-appointments" emptyTitle="No appointments" />
+      <DataTable fetcher={listAppointments} columns={columns} rowKey={(a) => a.id} filters={filters(s?.unclosed !== undefined)} searchPlaceholder="Search booking, patient, doctor" onRowClick={setSelected} actions={actions} reloadSignal={signal} defaultSort={{ key: 'scheduledAt', dir: 'desc' }} exportName="kdc-appointments" emptyTitle="No appointments" />
       <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
         {selected ? <AppointmentSheet row={selected} signal={signal} onCancel={cancel} onReschedule={reschedule} onChangeDoctor={setSwapping} onPrescription={(code) => { setSelected(null); setRxCode(code) }} /> : null}
       </Sheet>

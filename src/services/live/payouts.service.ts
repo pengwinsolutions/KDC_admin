@@ -71,11 +71,13 @@ export async function releasePayout(id: string): Promise<Payout> {
   return toPayout(await api.post<PayoutRow>(`${path(id)}/release`))
 }
 
-/** POST /admin/payouts/release: each payout on its own; returns how many went. When none could, says why. */
-export async function releasePayouts(ids: string[]): Promise<number> {
+/** POST /admin/payouts/release: each payout on its own; returns how many went and why the others didn't. When none could, throws with the reasons. */
+export async function releasePayouts(ids: string[]): Promise<{ released: number; skipped: string[] }> {
   const r = await api.post<{ released: number; skipped: { code: string; reason: string }[] }>('/admin/payouts/release', { codes: ids })
-  if (!r.released && r.skipped.length) throw new ApiError(r.skipped[0].reason, 409)
-  return r.released
+  // Some of the server's reasons already name the payout.
+  const skipped = r.skipped.map((s) => (s.reason.includes(s.code) ? s.reason : `${s.code}: ${s.reason}`))
+  if (!r.released && skipped.length) throw new ApiError(skipped.join('\n'), 409)
+  return { released: r.released, skipped }
 }
 
 /** POST /admin/payouts/:code/paid {utr}: the bank's reference for the transfer. */

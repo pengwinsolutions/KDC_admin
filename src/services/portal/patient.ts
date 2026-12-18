@@ -93,7 +93,7 @@ export interface PrescriptionView {
   patient: { memberId: number | null; name: string | null; age: number | null; gender: string | null }
   vitals: Record<string, string | number | null> | null
   diagnosis: string[]
-  items: { medicineId: number | null; name: string; strength: string | null; generic: string; dosage: string; frequency: string; duration: string; food: string | null; instructions: string | null }[]
+  items: { medicineId: number | null; medicineCode?: string | null; name: string; strength: string | null; generic: string; dosage: string; frequency: string; duration: string; food: string | null; instructions: string | null }[]
   advice: string[]
   investigations: string[]
   followUp: { required: boolean; date: string | null; mode: string | null; note: string | null } | null
@@ -116,6 +116,8 @@ export interface ReportView {
   status: 'processing' | 'ready'
   lab: string | null
   memberId: number | null
+  /** Who was tested (people added at the door have no memberId); absent on older servers. */
+  person?: string | null
   collectedAt: string | null
   reportedAt: string | null
   flagged: number
@@ -153,6 +155,9 @@ export interface OrderView {
   paidVia: string | null
   paymentRequired: boolean
   deliverySlot: string
+  /** pickup: collected at the store (`store`); otherwise sent to the address. */
+  fulfilment?: 'delivery' | 'pickup'
+  store?: { name: string; address: string; phone: string | null } | null
   address: { line: string; area: string; city?: string | null; pincode?: string | null; label?: string } | null
   rxRequired: boolean
   rxVerified: boolean

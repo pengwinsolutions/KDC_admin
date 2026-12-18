@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { NoAccess } from '@/components/layout/no-access'
 import { useResource } from '@/hooks/useResource'
-import { accessDiff, isHospitalLogin } from '@/lib/access'
+import { accessDiff, isHospitalLogin, roleLabel } from '@/lib/access'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { canCustomiseAccess, getPermissionCatalog, inviteAdminUser, listRoles } from '@/services/adminUsers.service'
 import { can } from '@/store/session.store'
@@ -143,14 +143,14 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
               </div>
               <div className="sm:col-span-2">
                 <Label htmlFor="invite-role">Role <span className="text-critical-600">*</span></Label>
-                <Select id="invite-role" value={roleId} onValueChange={setRoleId} options={roles.map((r) => ({ value: r.id, label: r.name }))} placeholder="Choose a role" ariaLabel="Role" invalid={Boolean(errors.roleId)} disabled={busy} />
+                <Select id="invite-role" value={roleId} onValueChange={setRoleId} options={roles.map((r) => ({ value: r.id, label: roleLabel(r) }))} placeholder="Choose a role" ariaLabel="Role" invalid={Boolean(errors.roleId)} disabled={busy} />
                 {errors.roleId ? err('roleId') : role ? <p className="mt-1 text-caption text-ink-400">{role.description}</p> : null}
               </div>
               {forHospital ? (
                 <div className="sm:col-span-2">
                   <Label htmlFor="invite-hospital">Hospital name <span className="text-critical-600">*</span></Label>
                   <Input id="invite-hospital" value={hospital} maxLength={160} autoComplete="off" placeholder="CareWell Hospital" onChange={(e) => setHospital(e.target.value)} aria-invalid={Boolean(errors.hospital)} disabled={busy} />
-                  {errors.hospital ? err('hospital') : <p className="mt-1 text-caption text-ink-400">Doctors this login adds are listed under this hospital. It sees only those doctors.</p>}
+                  {errors.hospital ? err('hospital') : <p className="mt-1 text-caption text-ink-400">It sees only the doctors this hospital’s logins add. Logins with the same hospital name share its doctors, so spell it the same for every team.</p>}
                 </div>
               ) : null}
               <label className="flex items-center justify-between gap-3 rounded-chip bg-ink-50/60 px-3 py-2 sm:col-span-2">

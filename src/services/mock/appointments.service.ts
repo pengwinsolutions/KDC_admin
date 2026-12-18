@@ -10,7 +10,8 @@ const window: Record<string, (t: number, now: number) => boolean> = {
 }
 
 /** GET /v1/appointments */
-export const listAppointments = (params: ListParams) =>
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the demo has no hospital logins
+export const listAppointments = (params: ListParams, forHospital = false) =>
   respond(() => query(db().appointments, params, {
     search: ['id', 'patientName', 'doctorName', 'specialty', 'reason'],
     filter: { window: (r, v) => window[v]?.(new Date(r.scheduledAt).getTime(), nowMs()) ?? true },
@@ -27,6 +28,7 @@ export const getAppointmentSummary = () =>
       completed: today.filter((a) => a.status === 'completed').length,
       upcoming: today.filter((a) => a.status === 'upcoming').length,
       cancelled: today.filter((a) => a.status === 'cancelled' || a.status === 'no_show').length,
+      unclosed: undefined as number | undefined,
     }
   })
 
@@ -105,7 +107,8 @@ export interface ReplacementDoctor {
 }
 
 /** Demo: every other active doctor of the specialty, free at the visit's time. */
-export const listReplacementDoctors = (id: string, q: string) =>
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the demo has no hospital logins
+export const listReplacementDoctors = (id: string, q: string, forHospital = false) =>
   respond((): ReplacementDoctor[] => {
     const a = byId(db().appointments, id)
     return db()
@@ -114,7 +117,8 @@ export const listReplacementDoctors = (id: string, q: string) =>
   })
 
 /** POST /v1/appointments/:id/change-doctor */
-export const changeAppointmentDoctor = (id: string, doctorCode: string, at?: { date: string; time: string }) =>
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the demo has no hospital logins
+export const changeAppointmentDoctor = (id: string, doctorCode: string, at?: { date: string; time: string }, forHospital = false) =>
   respond(() => {
     const row = byId(db().appointments, id)
     const d = byId(db().doctors, doctorCode)

@@ -11,7 +11,7 @@ import { errorText } from '@/lib/api/errors'
 import { cn } from '@/lib/utils'
 import { Avatar, Badge, CardSkeleton, PageHeader, Section, rupees } from '../ui/premium'
 import { getAvailability, getDoctor, getReviews, listSavedDoctors, photoSrc, setSavedDoctor, type ConsultMode } from '@/services/portal/patient-consult'
-import { DateSkeleton, DateStrip, MODE, NextSlotChip, Stars, consultMinutes, doctorSpecialty, lowestFee, memberPrice, plural, todayIst, useCareRules, useLoad, usePlus } from './shared'
+import { DateSkeleton, DateStrip, MODE, NextSlotChip, Stars, doctorSpecialty, lowestFee, memberPrice, plural, todayIst, useCareRules, useLoad, usePlus } from './shared'
 import { NotFound } from './appointment-ui'
 
 function ago(at: string): string {
@@ -134,7 +134,6 @@ export function DoctorProfileScreen({ code }: { code: string }) {
                       <span className="tnum font-display text-title-sm font-extrabold text-ink-900">{rupees(memberPrice(fee, rate))}</span>
                       {rate ? <span className="tnum text-caption text-ink-300 line-through">{rupees(fee)}</span> : null}
                     </p>
-                    <p className="text-caption text-ink-400">{consultMinutes(m)} min</p>
                   </div>
                 )
               })}

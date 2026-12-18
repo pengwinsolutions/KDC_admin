@@ -2,6 +2,7 @@
 import { useCallback, useState } from 'react'
 import Link from 'next/link'
 import { Banknote, CalendarPlus, CheckCircle2, CircleAlert, XCircle, Eye, HandCoins, Landmark, PauseCircle, Play, RotateCcw, Send } from 'lucide-react'
+import { toast } from 'sonner'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { KV, PageHeader, PersonCell, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -109,7 +110,12 @@ export function PayoutsScreen() {
         bulkActions={canApprove ? (rows, clear) => {
           const eligible = rows.filter(canRelease)
           return (
-            <Button size="sm" disabled={!eligible.length} onClick={() => confirmAction({ title: `Release ${eligible.length} payouts?`, description: `Total ${rupee(eligible.reduce((n, p) => n + p.net, 0))}.`, confirmLabel: 'Release all', onConfirm: async () => { await act(() => releasePayouts(eligible.map((p) => p.id)), (n) => `${n} payouts released`); clear(); reload() } })}>
+            <Button size="sm" disabled={!eligible.length} onClick={() => confirmAction({ title: `Release ${eligible.length} payouts?`, description: `Total ${rupee(eligible.reduce((n, p) => n + p.net, 0))}.`, confirmLabel: 'Release all', onConfirm: async () => {
+              const { skipped } = await act(() => releasePayouts(eligible.map((p) => p.id)), (r) => `${r.released} payouts released`)
+              if (skipped.length) toast.warning(`${skipped.length} not released`, { description: skipped.join('\n'), descriptionClassName: 'whitespace-pre-line', duration: 20_000 })
+              clear()
+              reload()
+            } })}>
               <Send />
               Release {eligible.length}
             </Button>

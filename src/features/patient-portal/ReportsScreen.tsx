@@ -146,7 +146,7 @@ export function PatientReportsScreen() {
                             <p className="font-display text-body font-bold text-ink-900">{r.name}</p>
                             <Badge tone={ready ? 'vital' : 'ink'} dot>{ready ? 'Ready' : 'Processing'}</Badge>
                           </div>
-                          <p className="mt-0.5 truncate text-caption text-ink-500">{[r.lab, date(when(r)), who && !who.isSelf ? who.name : null].filter(Boolean).join(' · ')}</p>
+                          <p className="mt-0.5 truncate text-caption text-ink-500">{[r.person ?? (who && !who.isSelf ? who.name : null), r.lab, date(when(r))].filter(Boolean).join(' · ')}</p>
                           <div className="mt-1.5 flex flex-wrap gap-x-3 text-caption">
                             {ready ? (
                               <>

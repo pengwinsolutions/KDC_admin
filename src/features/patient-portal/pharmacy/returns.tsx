@@ -17,6 +17,7 @@ import {
   canRequestReturn,
   listMyReturns,
   listOrderReturns,
+  notReceivedWhy,
   paiseToRupees,
   RETURN_STATUS_LABEL,
   returnableQty,
@@ -29,10 +30,11 @@ import { Badge, Section, StatusTimeline, rupees, type TimelineStep, type Tone } 
 
 const TONE: Record<ReturnView['status'], Tone> = { requested: 'brand', approved: 'brand', rejected: 'critical', received: 'brand', refunded: 'vital', cancelled: 'ink' }
 
-export function ReturnBadge({ status }: { status: ReturnView['status'] }) {
+export function ReturnBadge({ r }: { r: Pick<ReturnView, 'status' | 'decision'> }) {
+  const { status } = r
   return (
     <Badge tone={TONE[status]} dot={status === 'requested' || status === 'approved' || status === 'received'}>
-      {RETURN_STATUS_LABEL[status]}
+      {notReceivedWhy(r) !== null ? 'Closed: not received' : RETURN_STATUS_LABEL[status]}
     </Badge>
   )
 }
@@ -87,6 +89,7 @@ export function ReturnCard({ r, onChanged }: { r: ReturnView; onChanged: () => v
     }
   }
   const items = r.lines.reduce((t, l) => t + l.qty, 0)
+  const missing = notReceivedWhy(r)
   return (
     <article className="rounded-card bg-white p-5 shadow-tile sm:p-6" aria-label={`Return ${r.code}`} data-testid="return-card">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -96,7 +99,7 @@ export function ReturnCard({ r, onChanged }: { r: ReturnView; onChanged: () => v
             {r.code} · {date(r.createdAt)}
           </p>
         </div>
-        <ReturnBadge status={r.status} />
+        <ReturnBadge r={r} />
       </div>
       <ul className="mt-3 space-y-1 text-body-sm text-ink-700">
         {r.lines.map((l) => (
@@ -109,7 +112,9 @@ export function ReturnCard({ r, onChanged }: { r: ReturnView; onChanged: () => v
         ))}
       </ul>
       {r.note ? <p className="mt-2 text-caption text-ink-500">Your note: “{r.note}”</p> : null}
-      {r.status === 'cancelled' ? (
+      {missing !== null ? (
+        <p className="mt-3 text-body-sm text-ink-600">The medicines didn’t reach the pharmacy{missing ? ` (${missing})` : ''}. Nothing was refunded.</p>
+      ) : r.status === 'cancelled' ? (
         <p className="mt-3 text-body-sm text-ink-500">You withdrew this return{r.decision?.at ? ` on ${date(r.decision.at)}` : ''}.</p>
       ) : (
         <div className="mt-4">
@@ -131,12 +136,12 @@ export function ReturnCard({ r, onChanged }: { r: ReturnView; onChanged: () => v
 
 /**
  * A delivered order's returns, and the button to start one while the return window is open and something is
- * still returnable. `returns` comes from the order page so it can refresh it with the order.
+ * still returnable. `returns` comes from the order page so it can refresh it with the order; `days` is the return window.
  */
-export function OrderReturns({ order, returns, onChanged }: { order: PlacedOrder; returns: ReturnView[] | null; onChanged: () => void }) {
+export function OrderReturns({ order, returns, days, onChanged }: { order: PlacedOrder; returns: ReturnView[] | null; days?: number; onChanged: () => void }) {
   const left = returns ? returnableQty(order.lines, returns).reduce((a, b) => a + b, 0) : 0
-  const open = canRequestReturn(order)
-  const end = returnDeadline(order)
+  const open = canRequestReturn(order, days)
+  const end = returnDeadline(order, days)
   if (order.status !== 'delivered') return null
   return (
     <Section
@@ -204,7 +209,7 @@ export function MyReturns() {
                     {money ? ` · ${money}` : ''}
                   </span>
                 </span>
-                <ReturnBadge status={r.status} />
+                <ReturnBadge r={r} />
                 <ChevronRight className="size-4 shrink-0 text-ink-300" aria-hidden />
               </Link>
             </li>

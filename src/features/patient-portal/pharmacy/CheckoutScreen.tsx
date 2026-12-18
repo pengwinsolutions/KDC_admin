@@ -8,7 +8,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, BadgeIndianRupee, Check, Clock, CreditCard, FileText, Loader2, Lock, MapPinOff, Plus, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, BadgeIndianRupee, Check, Clock, CreditCard, FileText, Loader2, Lock, MapPinOff, Plus, ShieldAlert, ShieldCheck, Store } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
@@ -20,7 +20,7 @@ import { CardSkeleton, EmptyState, FlowLayout, PageHeader, Section, Stepper, Sum
 import { cancelPharmacyOrder, checkServiceable, forgetServiceable, isNotServiceable, memberPrice, notServiceableText, openDeliverySlots, placeOrder, priceOf, type DeliverySlot } from '@/services/portal/patient-pharmacy'
 import { cart, isStaleUpload, rxCoverage, rxPayload } from './cart'
 import { MedicineThumb } from './parts'
-import { billRows, FLOW_STEPS, useCartBill } from './CartScreen'
+import { billRows, flowSteps, useCartBill } from './CartScreen'
 
 type Method = 'online' | 'cod'
 
@@ -136,7 +136,7 @@ export function CheckoutScreen() {
     return (
       <>
         <PageHeader title="Checkout" back={{ href: '/my/pharmacy/cart', label: 'Cart' }} />
-        <Stepper steps={FLOW_STEPS} current={2} />
+        <Stepper steps={flowSteps(rules?.pickup)} current={2} />
         <FlowLayout summary={<CardSkeleton rows={5} />}>
           <CardSkeleton rows={3} />
           <CardSkeleton rows={2} />
@@ -213,7 +213,7 @@ export function CheckoutScreen() {
       toast.message('Upload your prescription first', { description: coverage.missing.length ? `Not covered: ${coverage.missing.map((m) => m.name).join(', ')}` : undefined })
       return router.push('/my/pharmacy/prescription')
     }
-    if (!address) return setError('Add a delivery address first.')
+    if (!address) return setError(rules.pickup ? 'Add your address first, so we can find the nearest store.' : 'Add a delivery address first.')
     if (blocked && pincode) {
       setError(unservedText(pincode))
       return toAddress()
@@ -267,14 +267,14 @@ export function CheckoutScreen() {
   const placeButton = (
     <Button size="lg" className="w-full shadow-cta" onClick={() => void place()} disabled={busy !== null || !rules.ordering} aria-busy={busy !== null}>
       {busy ? <Loader2 className="animate-spin" /> : null}
-      {uncovered && !held ? 'Add prescription' : blocked && !held ? 'Choose a delivery address' : cta}
+      {uncovered && !held ? 'Add prescription' : blocked && !held ? rules.pickup ? 'Choose another address' : 'Choose a delivery address' : cta}
     </Button>
   )
 
   return (
     <>
-      <PageHeader title="Checkout" subtitle={`${lines.length} ${lines.length === 1 ? 'item' : 'items'} · delivered by a KDC+ partner pharmacy`} back={{ href: '/my/pharmacy/cart', label: 'Cart' }} />
-      <Stepper steps={FLOW_STEPS} current={2} incomplete={uncovered ? [1] : []} />
+      <PageHeader title="Checkout" subtitle={`${lines.length} ${lines.length === 1 ? 'item' : 'items'} · ${rules.pickup ? 'collected from' : 'delivered by'} a KDC+ partner pharmacy`} back={{ href: '/my/pharmacy/cart', label: 'Cart' }} />
+      <Stepper steps={flowSteps(rules?.pickup)} current={2} incomplete={uncovered ? [1] : []} />
       <FlowLayout
         mobileBar={
           <div className="flex items-center gap-3">
@@ -288,7 +288,7 @@ export function CheckoutScreen() {
         summary={
           <SummaryCard
             title="Order summary"
-            rows={billRows(lines, bill, rate?.plan ?? null)}
+            rows={billRows(lines, bill, rate?.plan ?? null, rules.pickup)}
             total={total}
             totalLabel="Total payable"
             lead={
@@ -362,9 +362,18 @@ export function CheckoutScreen() {
             </Button>
           </div>
         ) : null}
+        {rules.pickup ? (
+          <div className="flex items-start gap-3 rounded-card bg-brand-50 p-4 ring-1 ring-inset ring-brand-100" role="status">
+            <Store className="mt-0.5 size-5 shrink-0 text-brand-600" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <p className="text-body-sm font-bold text-brand-800">Store pickup</p>
+              <p className="text-body-sm text-ink-700">Collect your medicines from the KDC+ partner pharmacy nearest your address. Once they’re packed we’ll send you the store’s address and a pickup code. No delivery fee.</p>
+            </div>
+          </div>
+        ) : null}
         <fieldset disabled={Boolean(held) || busy !== null} className="m-0 min-w-0 border-0 p-0">
         <div ref={addressRef} className="scroll-mt-24">
-          <Section title="Delivery address">
+          <Section title={rules.pickup ? 'Your address (to find the nearest store)' : 'Delivery address'}>
             {blocked && pincode ? (
               <div className="mb-4 rounded-tile bg-critical-50 p-4 ring-1 ring-inset ring-critical-100" role="alert">
                 <p className="flex items-start gap-2 text-body-sm font-bold text-critical-700">
@@ -381,7 +390,7 @@ export function CheckoutScreen() {
                         setError(null)
                       }}
                     >
-                      Deliver to {alternative.label} ({alternative.pincode})
+                      {rules.pickup ? 'Use' : 'Deliver to'} {alternative.label} ({alternative.pincode})
                     </Button>
                   ) : null}
                   <Button size="sm" variant="secondary" onClick={() => setAddSignal((n) => n + 1)}>
@@ -406,8 +415,8 @@ export function CheckoutScreen() {
         </fieldset>
 
         <fieldset disabled={Boolean(held) || busy !== null} className="m-0 min-w-0 border-0 p-0">
-        <Section title="Delivery slot" description="Today’s windows close an hour before they end.">
-          <div role="radiogroup" aria-label="Delivery slot" className="grid gap-3 sm:grid-cols-3">
+        <Section title={rules.pickup ? 'Collect between' : 'Delivery slot'} description="Today’s windows close an hour before they end.">
+          <div role="radiogroup" aria-label={rules.pickup ? 'Collect between' : 'Delivery slot'} className="grid gap-3 sm:grid-cols-3">
             {slots.map((s) => {
               const on = s.value === slot
               return (
@@ -441,7 +450,7 @@ export function CheckoutScreen() {
               title="Pay online"
               body={rules.online ? 'UPI, cards, net banking or wallets, through Cashfree' : 'Online payments aren’t available right now'}
             />
-            {rules.cash ? <PayOption on={chosen === 'cod'} disabled={Boolean(held)} onClick={() => setMethod('cod')} icon={<BadgeIndianRupee className="size-5" />} title="Cash on delivery" body="Pay the delivery partner directly" /> : null}
+            {rules.cash ? <PayOption on={chosen === 'cod'} disabled={Boolean(held)} onClick={() => setMethod('cod')} icon={<BadgeIndianRupee className="size-5" />} title={rules.pickup ? 'Pay at the store' : 'Cash on delivery'} body={rules.pickup ? 'Pay the pharmacy when you collect' : 'Pay the delivery partner directly'} /> : null}
             {!rules.cash && !rules.online ? <p className="text-body-sm text-critical-700">No payment method is available right now. Please try again later.</p> : null}
           </div>
         </Section>

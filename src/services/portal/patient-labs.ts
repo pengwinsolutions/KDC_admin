@@ -241,7 +241,7 @@ export interface LabBooking {
     /** Their sample: collected, rejected by the lab (collected again), or not taken yet. */
     sample?: 'collected' | 'rejected' | 'pending'
   }[]
-  bill: { subtotal: number | string; visitDiscount: number | string; memberSaving: number | string; homeFee: number | string; total: number | string; cashDue?: number | string | null; cashDueCollected?: boolean }
+  bill: { subtotal: number | string; visitDiscount: number | string; memberSaving: number | string; homeFee: number | string; total: number | string; cashDue?: number | string | null; cashDueCollected?: boolean; cashDueOutstanding?: number | string }
   paymentType: 'online' | 'cash'
   paymentStatus: string
   /** An online booking held until it's paid. */

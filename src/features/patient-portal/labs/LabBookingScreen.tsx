@@ -138,7 +138,8 @@ export function LabBookingScreen({ code }: { code: string }) {
   const beforeCollection = BEFORE_COLLECTION.includes(b.status) && !cancelled
   const tests = (prep.data ?? []).filter((t): t is LabTestDetail => Boolean(t))
   const fastHours = fastingHours(tests)
-  const prepPoints = [...new Set(tests.flatMap((t) => (t.prep?.length ? t.prep : needsFasting(t) ? [`Fast for ${t.fasting} before the sample is drawn. Water is permitted.`] : [])))]
+  // One test that needs fasting overrules another's "no fasting needed".
+  const prepPoints = [...new Set(tests.flatMap((t) => (t.prep?.length ? t.prep : needsFasting(t) ? [`Fast for ${t.fasting} before the sample is drawn. Water is permitted.`] : [])))].filter((x) => !fastHours || !/no fasting/i.test(x))
   const fastFrom = fastHours ? new Date(new Date(b.slot.startsAt).getTime() - fastHours * 3_600_000) : null
   const labels = labSteps(b.method)
   // For a lab visit "scheduled" sits on step 1 (go to the lab), not step 0.
@@ -218,10 +219,15 @@ export function LabBookingScreen({ code }: { code: string }) {
     ...(home ? [{ label: 'Home collection', value: num(b.bill.homeFee) ? rupees(b.bill.homeFee) : 'Free', tone: num(b.bill.homeFee) ? undefined : ('saving' as const) }] : []),
   ]
 
+  // For a person added at the door; the bill's total doesn't include it.
+  const cashDue = cancelled && !b.bill.cashDueCollected ? 0 : num(b.bill.cashDue)
+
   // Why the patient can't change the booking themselves (when they can't).
   const lockedNote = cancelled
     ? b.cancellation?.refundAmount && num(b.cancellation.refundAmount)
-      ? `${rupees(b.cancellation.refundAmount)} refunded to the original payment method.`
+      ? b.paymentType === 'cash'
+        ? `${rupees(b.cancellation.refundAmount)} you paid in cash is being returned. Our team will contact you.`
+        : `${rupees(b.cancellation.refundAmount)} refunded to the original payment method.`
       : undefined
     : finished || b.canCancel || b.canReschedule
       ? undefined
@@ -276,7 +282,7 @@ export function LabBookingScreen({ code }: { code: string }) {
           <div className="min-w-0 flex-1">
             <p className="font-display text-title-sm font-bold text-vital-700">{b.paymentRequired ? 'Booking held' : 'Test booked'}</p>
             <p className="text-body-sm text-vital-700/90">
-              {b.paymentRequired ? 'Complete the payment to confirm your slot.' : home ? 'We’ll assign a technician before your slot. Keep the collection code handy.' : 'Visit the lab in your slot. Show your booking ID at the desk.'}
+              {b.paymentRequired ? 'Complete the payment to confirm your slot.' : home ? `${tech ? `${tech} will collect your samples.` : 'We’ll assign a technician before your slot.'} Keep the collection code handy.` : 'Visit the lab in your slot. Show your booking ID at the desk.'}
             </p>
           </div>
           <button type="button" className="text-caption font-semibold text-vital-700 hover:underline" onClick={() => router.replace(`/my/lab-tests/bookings/${encodeURIComponent(b.code)}`, { scroll: false })}>
@@ -419,7 +425,7 @@ export function LabBookingScreen({ code }: { code: string }) {
                   <li key={p.id} className="flex flex-wrap items-start gap-3 py-3 first:pt-0 last:pb-0">
                     <UserRound className="mt-0.5 size-4 shrink-0 text-ink-400" aria-hidden />
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-ink-900">{p.name}</p>
+                      <p className="font-semibold text-ink-900">{p.name}{p.addedByAgent ? <span className="ml-2 text-caption font-semibold text-caution-700">Added at the visit</span> : null}</p>
                       <p className="text-caption text-ink-500">{p.tests.map((t) => t.name).join(', ')}</p>
                       {again || p.sample === 'rejected' ? (
                         <p className="mt-1 inline-flex items-center gap-1 text-caption font-semibold text-caution-700">
@@ -482,6 +488,15 @@ export function LabBookingScreen({ code }: { code: string }) {
             }
             note={payText(b) === 'Not charged' ? 'Cancelled: nothing was charged for this booking.' : lockedNote}
           />
+          {cashDue > 0 ? (
+            <div className="flex items-baseline justify-between gap-3 rounded-card bg-white p-5 shadow-card">
+              <div className="min-w-0">
+                <p className="text-body-sm font-semibold text-ink-900">Added at the visit</p>
+                <p className="text-caption text-ink-500">{b.bill.cashDueCollected ? 'Paid at collection' : `Pay the technician${num(b.bill.cashDueOutstanding) > 0 ? ` ${rupees(b.bill.cashDueOutstanding)}` : ''}`} · not part of the total above</p>
+              </div>
+              <span className="tnum font-display text-title-sm font-extrabold text-ink-900">{rupees(cashDue)}</span>
+            </div>
+          ) : null}
         </aside>
       </div>
 

@@ -12,7 +12,7 @@ import { Avatar, Badge, EmptyState, rupees, type Tone } from '../ui/premium'
 import { NO_SHOW_AFTER_MINUTES, cancelAppointment, listOpenHolds, photoSrc, type CareRules, type ConsultAppointment } from '@/services/portal/patient-consult'
 import { pendingKey } from './pending-reports'
 import { VisitReports } from './visit-reports'
-import { MODE, clock, consultMinutes, modeOf, shortDate, slotLabel, todayIst, useLoad } from './shared'
+import { MODE, clock, modeOf, shortDate, slotLabel, todayIst, useLoad } from './shared'
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {
   pending_payment: { label: 'Awaiting payment', tone: 'caution' },
@@ -49,7 +49,8 @@ export const forLabel = (m: ConsultAppointment['member']) => (!m ? '' : m.relati
  * Where an upcoming appointment stands in time, by the backend's rules: the waiting room opens
  * `waitingRoomOpensMinutes` before the start; the doctor (or KDC+) may mark it missed
  * NO_SHOW_AFTER_MINUTES after the start if the patient never came in; a video/audio patient
- * left waiting `doctorLateRefundMinutes` past the start is refunded automatically.
+ * left waiting `doctorLateRefundMinutes` past the start is refunded automatically. A doctor running late
+ * moves the start, but not when the room opens.
  */
 export type Phase = 'scheduled' | 'soon' | 'open' | 'started' | 'late' | 'overdue' | 'doctor-late' | 'live' | 'done'
 
@@ -59,13 +60,15 @@ export function phaseOf(a: ConsultAppointment, rules: Pick<CareRules, 'waitingRo
   const start = new Date(a.startsAt).getTime() + (a.lateMinutes ?? 0) * 60_000
   const end = new Date(a.endsAt).getTime() + (a.lateMinutes ?? 0) * 60_000
   const mins = (start - now) / 60_000
-  if (a.status === 'waiting') return now - new Date(a.startsAt).getTime() >= rules.doctorLateRefundMinutes * 60_000 ? 'doctor-late' : 'live'
-  if (mins > 120) return 'scheduled'
-  if (mins > rules.waitingRoomOpensMinutes) return 'soon'
+  if (a.status === 'waiting') return now - start >= rules.doctorLateRefundMinutes * 60_000 ? 'doctor-late' : 'live'
+  if (now < new Date(a.startsAt).getTime() - rules.waitingRoomOpensMinutes * 60_000) return mins > 120 ? 'scheduled' : 'soon'
   if (mins > 0) return 'open'
   if (now >= end) return 'overdue'
   return -mins >= NO_SHOW_AFTER_MINUTES ? 'late' : 'started'
 }
+
+/** Minutes after the scheduled time when a patient left waiting is refunded: the server adds the doctor's "running late" minutes. */
+export const refundAfterMinutes = (a: Pick<ConsultAppointment, 'lateMinutes'>, rules: Pick<CareRules, 'doctorLateRefundMinutes'>) => (a.lateMinutes ?? 0) + rules.doctorLateRefundMinutes
 
 /** Whether the patient can still go into the waiting room (video and audio). */
 export const canEnterRoom = (p: Phase) => p === 'open' || p === 'started' || p === 'late' || p === 'live' || p === 'doctor-late'
@@ -107,10 +110,10 @@ export function phaseNote(a: ConsultAppointment, rules: Pick<CareRules, 'waiting
   }
   if (p === 'late') return clinic ? null : `Join now. From ${NO_SHOW_AFTER_MINUTES} minutes after the start the doctor can mark the consultation as missed, which isn’t refunded.`
   if (p === 'doctor-late' || (a.lateMinutes && a.status === 'waiting')) {
-    return `Stay in the waiting room. If the doctor hasn’t started ${rules.doctorLateRefundMinutes} minutes after the scheduled time, the consultation is cancelled and refunded in full automatically.`
+    return `Stay in the waiting room. If the doctor hasn’t started ${refundAfterMinutes(a, rules)} minutes after the scheduled time, the consultation is cancelled and refunded in full automatically.`
   }
   if (a.lateMinutes && !clinic) {
-    return `You’re next in line. Join the waiting room: if the doctor hasn’t started ${rules.doctorLateRefundMinutes} minutes after the scheduled time while you’re waiting, it’s cancelled and refunded in full automatically.`
+    return `You’re next in line. Join the waiting room: if the doctor hasn’t started ${refundAfterMinutes(a, rules)} minutes after the scheduled time while you’re waiting, it’s cancelled and refunded in full automatically.`
   }
   return null
 }
@@ -119,7 +122,7 @@ export function phaseNote(a: ConsultAppointment, rules: Pick<CareRules, 'waiting
 export function downloadIcs(a: ConsultAppointment) {
   const m = modeOf(a.mode)
   const start = new Date(a.startsAt)
-  const end = new Date(start.getTime() + consultMinutes(m) * 60_000)
+  const end = new Date(a.endsAt)
   const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
   const esc = (t: string) => t.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, '\\n')
   const clinic = a.doctor?.clinic
@@ -188,7 +191,7 @@ export function BookedTicket({ a, rules, onDone }: { a: ConsultAppointment; rule
           <div className="min-w-0 p-5">
             <p className="text-caption text-ink-400">Time</p>
             <p className="mt-1 font-display text-title-sm font-bold text-ink-900">{clock(a.time)}</p>
-            <p className="text-caption text-ink-400">{consultMinutes(m)} min · {MODE[m].label}</p>
+            <p className="text-caption text-ink-400">{a.durationMin} min · {MODE[m].label}</p>
           </div>
         </div>
         <div className="flex items-center justify-between gap-3 border-b border-ink-50 p-5">

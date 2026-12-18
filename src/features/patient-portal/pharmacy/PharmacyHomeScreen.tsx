@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
-import { BadgeIndianRupee, CheckCircle2, ChevronRight, FileText, Loader2, MapPinOff, Package, Pill, Search, ShieldCheck, Truck, Upload } from 'lucide-react'
+import { BadgeIndianRupee, CheckCircle2, ChevronRight, FileText, Loader2, MapPin, MapPinOff, Package, Pill, Search, ShieldCheck, Truck, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useResource } from '@/hooks/useResource'
@@ -95,7 +95,7 @@ export function PharmacyHomeScreen() {
         tone="vital"
         eyebrow="Pharmacy"
         title="Medicines made simple"
-        subtitle="Genuine medicines, delivered to your door."
+        subtitle={rules?.pickup ? 'Genuine medicines, collected from a partner pharmacy near you.' : 'Genuine medicines, delivered to your door.'}
         aside={<CartButton onHero />}
       >
         <form onSubmit={search} role="search" className="flex max-w-2xl gap-2">
@@ -144,7 +144,7 @@ export function PharmacyHomeScreen() {
         <div className="grid grid-cols-3 gap-3">
           {[
             { Icon: ShieldCheck, label: '100% genuine' },
-            { Icon: Truck, label: 'Same-day delivery' },
+            rules?.pickup ? { Icon: MapPin, label: 'Store pickup' } : { Icon: Truck, label: 'Same-day delivery' },
             { Icon: BadgeIndianRupee, label: 'Up to 25% off' },
           ].map((a) => (
             <div key={a.label} className="flex flex-col items-center justify-center gap-2 rounded-tile bg-white px-2 py-4 text-center shadow-tile">
@@ -155,7 +155,7 @@ export function PharmacyHomeScreen() {
         </div>
       </div>
 
-      <DeliveryCheck />
+      {rules?.pickup ? null : <DeliveryCheck />}
 
       {reorder.data ? (
         <Section title="Reorder from your prescription" description={[reorder.data.rx.doctor.name, reorder.data.rx.issuedAt ? date(reorder.data.rx.issuedAt) : null].filter(Boolean).join(' · ')} padded={false}>

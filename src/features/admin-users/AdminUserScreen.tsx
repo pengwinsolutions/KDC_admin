@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useResource } from '@/hooks/useResource'
-import { accessDiff, isHospitalLogin, permissionLabel } from '@/lib/access'
+import { accessDiff, isHospitalLogin, permissionLabel, roleLabel } from '@/lib/access'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { dateTime } from '@/lib/format'
 import { act, fire } from '@/lib/task'
@@ -89,7 +89,7 @@ export function AdminUserScreen({ id }: { id: string }) {
           <TabsTrigger value="access">Access</TabsTrigger>
         </TabsList>
         <TabsContent value="profile">
-          <ProfileSection key={`${user.id}:${user.roleId}:${user.name}:${user.mobile}:${user.hospital}:${user.twoFactor}`} user={user} roles={roles} readOnly={!canEdit} onDirty={markProfile} onSaved={res.reload} />
+          <ProfileSection key={`${user.id}:${user.roleId}:${user.name}:${user.mobile}:${user.hospital}:${user.twoFactor}`} user={user} roles={roles} access={access} readOnly={!canEdit} onDirty={markProfile} onSaved={res.reload} />
         </TabsContent>
         <TabsContent value="access">
           <AccessSection key={`${access.source}:${access.permissions.join()}`} userId={user.id} name={user.name} access={access} catalog={catalog} onDirty={markAccess} onSaved={res.reload} />
@@ -119,18 +119,19 @@ interface ProfileValues {
   mobile: string
   roleId: string
   hospital: string
+  renameHospital: boolean
   twoFactor: boolean
 }
 
-function ProfileSection({ user, roles, readOnly, onDirty, onSaved }: { user: AdminUser; roles: Role[]; readOnly: boolean; onDirty: (d: boolean) => void; onSaved: () => void }) {
-  const initial = useMemo<ProfileValues>(() => ({ name: user.name, mobile: user.mobile, roleId: user.roleId, hospital: user.hospital ?? '', twoFactor: user.twoFactor }), [user])
+function ProfileSection({ user, roles, access, readOnly, onDirty, onSaved }: { user: AdminUser; roles: Role[]; access: AdminAccess; readOnly: boolean; onDirty: (d: boolean) => void; onSaved: () => void }) {
+  const initial = useMemo<ProfileValues>(() => ({ name: user.name, mobile: user.mobile, roleId: user.roleId, hospital: user.hospital ?? '', renameHospital: false, twoFactor: user.twoFactor }), [user])
   const [v, setV] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const dirty = (Object.keys(initial) as (keyof ProfileValues)[]).some((k) => v[k] !== initial[k])
   useEffect(() => onDirty(dirty), [dirty, onDirty])
   useEffect(() => () => onDirty(false), [onDirty])
-  const forHospital = Boolean(user.hospital) || isHospitalLogin(roles.find((r) => r.id === v.roleId)?.slugs ?? [])
+  const forHospital = Boolean(user.hospital) || (access.source === 'custom' && isHospitalLogin(access.permissions)) || isHospitalLogin(roles.find((r) => r.id === v.roleId)?.slugs ?? [])
   const set = <K extends keyof ProfileValues>(k: K, value: ProfileValues[K]) => {
     setV((x) => ({ ...x, [k]: value }))
     setError(null)
@@ -143,7 +144,7 @@ function ProfileSection({ user, roles, readOnly, onDirty, onSaved }: { user: Adm
     if (forHospital && v.hospital.trim().length < 2) return setError('Enter the hospital’s name.')
     setBusy(true)
     try {
-      await updateAdminUser(user.id, { name: v.name.trim(), mobile: v.mobile.trim(), roleId: v.roleId !== initial.roleId ? v.roleId : undefined, hospital: v.hospital !== initial.hospital ? v.hospital : undefined, twoFactor: v.twoFactor !== initial.twoFactor ? v.twoFactor : undefined })
+      await updateAdminUser(user.id, { name: v.name.trim(), mobile: v.mobile.trim(), roleId: v.roleId !== initial.roleId ? v.roleId : undefined, hospital: v.hospital !== initial.hospital ? v.hospital : undefined, renameHospital: v.renameHospital, twoFactor: v.twoFactor !== initial.twoFactor ? v.twoFactor : undefined })
       toast.success('Profile saved')
       onDirty(false)
       onSaved()
@@ -178,14 +179,23 @@ function ProfileSection({ user, roles, readOnly, onDirty, onSaved }: { user: Adm
             </div>
             <div className="sm:col-span-2">
               <Label htmlFor="admin-role">Role</Label>
-              <Select id="admin-role" value={v.roleId} onValueChange={(x) => set('roleId', x)} options={roles.map((r) => ({ value: r.id, label: r.name }))} ariaLabel="Role" disabled={readOnly || busy} />
+              <Select id="admin-role" value={v.roleId} onValueChange={(x) => set('roleId', x)} options={roles.map((r) => ({ value: r.id, label: roleLabel(r) }))} ariaLabel="Role" disabled={readOnly || busy} />
               <p className="mt-1 text-caption text-ink-400">With custom access, the role is kept for reference and for “Reset to role defaults”.</p>
             </div>
             {forHospital ? (
               <div className="sm:col-span-2">
                 <Label htmlFor="admin-hospital">Hospital name <span className="text-critical-600">*</span></Label>
                 <Input id="admin-hospital" value={v.hospital} maxLength={160} autoComplete="off" placeholder="CareWell Hospital" onChange={(e) => set('hospital', e.target.value)} disabled={readOnly || busy} />
-                <p className="mt-1 text-caption text-ink-400">Doctors this login adds are listed under this hospital. It sees only those doctors.</p>
+                <p className="mt-1 text-caption text-ink-400">It sees only the doctors this hospital’s logins add. Logins with the same hospital name share its doctors, so spell it the same for every team.</p>
+                {user.hospital && v.hospital.trim() && v.hospital.trim() !== user.hospital ? (
+                  <label className="mt-2 flex items-center justify-between gap-3 rounded-chip bg-caution-50 px-3 py-2">
+                    <span>
+                      <span className="block text-body-sm font-medium text-ink-800">Rename the whole hospital</span>
+                      <span className="block text-caption text-ink-500">{v.renameHospital ? `All of ${user.hospital}’s logins, roles and doctors get the new name.` : `Off: only this login moves to ${v.hospital.trim()}. Its doctors and roles stay with ${user.hospital}.`}</span>
+                    </span>
+                    <Switch checked={v.renameHospital} onCheckedChange={(c) => set('renameHospital', c)} disabled={readOnly || busy} aria-label="Rename the whole hospital" />
+                  </label>
+                ) : null}
               </div>
             ) : null}
             <label className="flex items-center justify-between gap-3 rounded-chip bg-ink-50/60 px-3 py-2 sm:col-span-2">

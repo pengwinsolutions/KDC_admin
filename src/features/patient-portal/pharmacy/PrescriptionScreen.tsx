@@ -20,7 +20,7 @@ import type { PrescriptionView } from '@/services/portal/patient'
 import { cart, rxCoverage, useCart, useCartStore } from './cart'
 import { activePrescriptions, kdcRx, orderPrescription } from './prescribed'
 import { usePharmacyRules } from './parts'
-import { billRows, FLOW_STEPS, useCartBill } from './CartScreen'
+import { billRows, flowSteps, useCartBill } from './CartScreen'
 
 const sizeText = (b: number) => (b >= 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`)
 const TYPE_LABEL: Record<string, string> = { 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/heic': 'HEIC', 'image/webp': 'WEBP', 'application/pdf': 'PDF' }
@@ -101,7 +101,7 @@ export function PrescriptionScreen() {
   return (
     <>
       <PageHeader title="Upload prescription" subtitle="A photo or PDF of a valid prescription, or one from your KDC+ consultations." back={{ href: lines.length ? '/my/pharmacy/cart' : '/my/pharmacy', label: lines.length ? 'Cart' : 'Pharmacy' }} />
-      {lines.length ? <Stepper steps={FLOW_STEPS} current={1} /> : null}
+      {lines.length ? <Stepper steps={flowSteps(rules?.pickup)} current={1} /> : null}
       <FlowLayout
         summary={
           <SummaryCard
@@ -121,7 +121,7 @@ export function PrescriptionScreen() {
                 <p className="text-body-sm text-ink-500">Upload your prescription first, then add the medicines on it.</p>
               )
             }
-            rows={lines.length ? billRows(lines, bill, rate?.plan ?? null) : []}
+            rows={lines.length ? billRows(lines, bill, rate?.plan ?? null, rules?.pickup) : []}
             total={lines.length ? (bill?.total ?? 0) : undefined}
             totalLabel="Total payable"
             action={

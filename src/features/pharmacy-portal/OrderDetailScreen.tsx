@@ -121,7 +121,7 @@ export function PharmacyOrderDetailScreen({ code }: { code: string }) {
       {verify ? (
         <p className="mb-4 flex items-start gap-2 rounded-tile bg-caution-50 px-4 py-3 text-body-sm text-caution-800 ring-1 ring-caution-100" role="status">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-          This order has prescription medicines. Check the prescription, then verify it (and confirm the order) or reject it (which cancels the order).
+          This order has prescription medicines. Check the prescription, then verify it (and move the order to confirmed) or reject it (which cancels the order).
         </p>
       ) : null}
       {pharmacistBlocked ? (

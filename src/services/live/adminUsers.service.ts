@@ -33,6 +33,7 @@ interface RoleRow {
   name: string
   description: string
   isSystem: boolean
+  hospital?: string
   permissions: string[]
   userCount: number
 }
@@ -64,7 +65,7 @@ function toRole(r: RoleRow, modules: string[]): Role {
     const granted = ACTIONS.filter((a) => r.permissions.includes(`${slug}.${a}`))
     if (granted.length) permissions[name] = granted
   }
-  return { id: String(r.id), name: r.name, description: r.description, system: r.isSystem, permissions, slugs: [...r.permissions].sort() }
+  return { id: String(r.id), name: r.name, description: r.description, hospital: r.hospital || undefined, system: r.isSystem, permissions, slugs: [...r.permissions].sort() }
 }
 
 /** GET /admin/admin-users. Role and status columns can't be sorted on the server. */
@@ -119,10 +120,10 @@ export async function updateAdminUser(id: string, input: Partial<AdminUserInput>
   return toAdmin(
     await api.patch<AdminRow>(`/admin/admin-users/${encodeURIComponent(id)}`, {
       ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-      ...(input.mobile?.trim() ? { mobile: input.mobile } : {}),
+      ...(input.mobile !== undefined ? { mobile: input.mobile.trim() || null } : {}),
       ...(input.roleId ? { roleIds: [Number(input.roleId)] } : {}),
       ...(input.twoFactor !== undefined ? { twoFactorEnabled: Boolean(input.twoFactor) } : {}),
-      ...(input.hospital?.trim() ? { hospital: input.hospital.trim() } : {}),
+      ...(input.hospital?.trim() ? { hospital: input.hospital.trim(), renameHospital: Boolean(input.renameHospital) } : {}),
     }),
   )
 }

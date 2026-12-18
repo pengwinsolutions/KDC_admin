@@ -127,7 +127,7 @@ export function StatTile({ label, value, hint, icon: Icon, gold, alert }: { labe
 }
 
 export function StatRow({ children, loading, count = 4 }: { children?: React.ReactNode; loading?: boolean; count?: number }) {
-  const cols = count >= 5 ? 'sm:grid-cols-3 xl:grid-cols-5' : count === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2 xl:grid-cols-4'
+  const cols = count === 6 ? 'sm:grid-cols-3 xl:grid-cols-6' : count >= 5 ? 'sm:grid-cols-3 xl:grid-cols-5' : count === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2 xl:grid-cols-4'
   return (
     <div className={cn('mb-4 grid grid-cols-2 gap-3', cols)}>
       {loading ? Array.from({ length: count }, (_, i) => <div key={i} className="h-[112px] animate-pulse rounded-[18px] bg-white shadow-tile" />) : children}

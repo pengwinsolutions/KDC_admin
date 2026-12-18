@@ -45,7 +45,7 @@ export const releasePayouts = (ids: string[]) =>
     for (const id of ids) release(byId(d.payouts, id))
     commit('payouts')
     audit(`Released ${ids.length} payouts`, 'Bulk release')
-    return ids.length
+    return { released: ids.length, skipped: [] as string[] }
   })
 
 /** POST /v1/payouts/:id/hold */

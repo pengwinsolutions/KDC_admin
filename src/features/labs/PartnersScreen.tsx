@@ -34,6 +34,9 @@ const optionalNumber = (min: number, max: number, label: string) => (v: FieldVal
   return Number.isFinite(n) && n >= min && n <= max ? undefined : `${label} must be between ${min} and ${max}.`
 }
 
+/** "MC-2184" as printed on the certificate, or already "NABL MC-2184": the server stores the prefixed form. */
+export const nablNo = (v: string) => (v ? `NABL ${v.trim().replace(/^NABL\s+/i, '').toUpperCase()}` : v)
+
 const FIELDS: FormField[] = [
   { name: 'name', label: 'Lab name', required: true, full: true },
   { name: 'legalName', label: 'Legal name (invoice seller)', placeholder: 'Defaults to the lab name', full: true },
@@ -42,7 +45,7 @@ const FIELDS: FormField[] = [
   { name: 'addressLine', label: 'Address', full: true },
   { name: 'pincode', label: 'Pincode', validate: (v) => (!String(v).trim() || /^[1-9]\d{5}$/.test(String(v).trim()) ? undefined : 'Pincode is 6 digits.') },
   { name: 'state', label: 'State', type: 'select', options: plainOpts([...INDIAN_STATES]) },
-  { name: 'nablNo', label: 'NABL certificate no.', required: true, placeholder: 'NABL MC-1234', validate: (v) => (/^NABL MC-\d{3,5}$/.test(String(v).trim()) ? undefined : 'Use the format NABL MC-1234.') },
+  { name: 'nablNo', label: 'NABL certificate no.', required: true, placeholder: 'NABL MC-1234', validate: (v) => (/^(NABL )?MC-\d{3,5}$/i.test(String(v).trim()) ? undefined : 'Use the certificate number, like MC-1234.') },
   { name: 'nablExpiry', label: 'NABL expiry', type: 'date', required: true, validate: notExpired() },
   { name: 'gstin', label: 'GSTIN', placeholder: 'Optional (diagnostics are GST-exempt)', validate: (v) => (!String(v).trim() || GSTIN_STRICT.test(String(v).trim().toUpperCase()) ? undefined : GSTIN_INVALID) },
   { name: 'invoicePrefix', label: 'Invoice prefix', placeholder: 'Default: L + code suffix', hint: '2–5 capital letters or digits: <prefix>/<FY>/00001.', validate: (v) => (!String(v).trim() || /^[A-Z0-9]{2,5}$/.test(String(v).trim()) ? undefined : '2 to 5 capital letters or digits.') },
@@ -63,7 +66,7 @@ type FormValues = Record<string, FieldValue>
 /** Form values → the create/update body. On update, blanks clear the nullable fields; on create they're left out. */
 function body(v: FormValues, editing: LabDetail | null) {
   const s = (k: string) => String(v[k] ?? '').trim()
-  const out: Record<string, unknown> = { name: s('name'), city: s('city'), locality: s('locality'), nablNo: s('nablNo'), nablExpiry: s('nablExpiry'), phone: s('phone'), status: s('status'), homeCollection: Boolean(v.homeCollection) }
+  const out: Record<string, unknown> = { name: s('name'), city: s('city'), locality: s('locality'), nablNo: nablNo(s('nablNo')), nablExpiry: s('nablExpiry'), phone: s('phone'), status: s('status'), homeCollection: Boolean(v.homeCollection) }
   // Blanked on edit: send null so the stored value is cleared (the server accepts null for these).
   const before = (editing ?? {}) as unknown as Record<string, unknown>
   const had = (k: string) => before[k] !== null && before[k] !== undefined && before[k] !== ''

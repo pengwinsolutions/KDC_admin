@@ -91,11 +91,15 @@ export interface PharmacyRules {
   uploadTypes: string[]
   supportPhone: string | null
   supportEmail: string | null
+  /** Orders are collected at the store (Settings → Healthcare): no delivery fee. */
+  pickup: boolean
+  /** Days after delivery a return can be asked for. */
+  returnWindowDays: number
 }
 
 interface PublicConfig {
   app?: { supportPhone?: string | null; supportEmail?: string | null }
-  rules?: { pharmacyDeliveryFee?: number; pharmacyFreeDeliveryAbove?: number }
+  rules?: { pharmacyDeliveryFee?: number; pharmacyFreeDeliveryAbove?: number; pharmacyFulfilment?: string; pharmacyReturnWindowDays?: number }
   uploads?: { maxFileSizeMb?: number; allowedTypes?: string[] }
   features?: Record<string, boolean>
   payments?: { provider: 'cashfree'; environment: 'sandbox' | 'production' } | null
@@ -112,12 +116,15 @@ export const DEFAULT_RULES: PharmacyRules = {
   uploadTypes: ['image/jpeg', 'image/png', 'image/heic', 'application/pdf'],
   supportPhone: null,
   supportEmail: null,
+  pickup: false,
+  returnWindowDays: 7,
 }
 
 export async function getPharmacyRules(): Promise<PharmacyRules> {
   const c = await api.get<PublicConfig>('/config/public', { app: 'patient' })
+  const pickup = c.rules?.pharmacyFulfilment === 'pickup'
   return {
-    deliveryFee: c.rules?.pharmacyDeliveryFee ?? DEFAULT_RULES.deliveryFee,
+    deliveryFee: pickup ? 0 : (c.rules?.pharmacyDeliveryFee ?? DEFAULT_RULES.deliveryFee),
     freeDeliveryAbove: c.rules?.pharmacyFreeDeliveryAbove ?? DEFAULT_RULES.freeDeliveryAbove,
     ordering: c.features?.pharmacy !== false,
     cash: c.features?.['payments.cash'] !== false,
@@ -126,6 +133,8 @@ export async function getPharmacyRules(): Promise<PharmacyRules> {
     uploadTypes: c.uploads?.allowedTypes?.length ? c.uploads.allowedTypes : DEFAULT_RULES.uploadTypes,
     supportPhone: c.app?.supportPhone ?? null,
     supportEmail: c.app?.supportEmail ?? null,
+    pickup,
+    returnWindowDays: c.rules?.pharmacyReturnWindowDays ?? DEFAULT_RULES.returnWindowDays,
   }
 }
 
@@ -177,13 +186,16 @@ export async function quoteCart(lines: { medicineCode: string; qty: number }[]):
 
 /* ---------------------------------------------------------------- prescriptions */
 
-/** What a prescription covers (orders.service.ts covers()): the same name, or a composition naming every salt. */
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
-export function prescribedCovers(item: { name: string; generic: string }, m: { name: string; salts: string[] }) {
+/** The same name, or a composition naming every salt: an equivalent medicine. */
+export function sameMedicine(item: { name: string; generic: string }, m: { name: string; salts: string[] }) {
   if (norm(item.name) === norm(m.name)) return true
   const generic = norm(item.generic)
   return m.salts.length > 0 && m.salts.every((s) => generic.includes(norm(s)))
 }
+/** What a prescription covers (orders.service.ts covers()): an item linked to the catalogue covers only that medicine, not an equivalent. */
+export const prescribedCovers = (item: { medicineCode?: string | null; name: string; generic: string }, m: { code: string; name: string; salts: string[] }) =>
+  item.medicineCode ? item.medicineCode === m.code : sameMedicine(item, m)
 
 export interface UploadedFile {
   id: number
@@ -265,9 +277,12 @@ export function windowEnd(stored: string, placedAt: string): Date | null {
 
 const ACTIVE = ['placed', 'confirmed', 'packed', 'out_for_delivery']
 
-/** An order still on its way after its delivery window closed. */
-export function isDelayed(o: Pick<OrderView, 'status' | 'deliverySlot'> & { placedAt: string | null; createdAt?: string }, now = new Date()) {
-  if (!ACTIVE.includes(o.status)) return false
+/** Collected at the store instead of delivered. */
+export const isPickup = (o: Pick<OrderView, 'fulfilment'>) => o.fulfilment === 'pickup'
+
+/** An order still on its way after its delivery window closed. One ready at the store isn't late: it waits for the patient. */
+export function isDelayed(o: Pick<OrderView, 'status' | 'deliverySlot' | 'fulfilment'> & { placedAt: string | null; createdAt?: string }, now = new Date()) {
+  if (!ACTIVE.includes(o.status) || (isPickup(o) && o.status === 'out_for_delivery')) return false
   const at = orderedAt(o)
   const end = at ? windowEnd(o.deliverySlot, at) : null
   return end !== null && now.getTime() > end.getTime()
@@ -452,12 +467,6 @@ export type ReturnReason = (typeof RETURN_REASONS)[number]['id']
 export const MAX_RETURN_PHOTOS = 5
 export const RETURN_NOTE_MIN = 3
 export const RETURN_NOTE_MAX = 500
-/**
- * The default return window (Settings → Healthcare → pharmacyMoney.returnWindowDays). The patient views don't
- * carry the setting, so this only decides whether to offer the button; the server's 409 has the last word.
- */
-export const RETURN_WINDOW_DAYS = 7
-
 export type ReturnStatus = 'requested' | 'approved' | 'rejected' | 'received' | 'refunded' | 'cancelled'
 
 export interface ReturnLine {
@@ -506,6 +515,8 @@ export const RETURN_STATUS_LABEL: Record<ReturnStatus, string> = {
   refunded: 'Refunded',
   cancelled: 'Withdrawn',
 }
+/** Why the pharmacy closed the return as not received, or null: the server cancels it with "… Not received: <why>"; a patient's own withdrawal has no note. */
+export const notReceivedWhy = (r: Pick<ReturnView, 'status' | 'decision'>) => (r.status === 'cancelled' ? (/Not received:\s*(.*)$/s.exec(r.decision?.note ?? '')?.[1]?.trim() ?? null) : null)
 /** Still holding packs: what's left to return excludes these (a received return holds what was accepted). */
 export const isLiveReturn = (r: Pick<ReturnView, 'status'>) => r.status !== 'rejected' && r.status !== 'cancelled'
 
@@ -520,14 +531,14 @@ export const cancelReturn = (code: string) => api.post<ReturnView>(`/patient/pha
 /** A photo of the problem (images only); attached when the return is requested, else deleted by the server after a day. */
 export const uploadReturnPhoto = (file: File) => api.upload(file, 'return_evidence')
 
-/** The last day a return can be asked for, or null when the order wasn't delivered. */
-export function returnDeadline(o: { status: string; deliveredAt: string | null }, days = RETURN_WINDOW_DAYS): Date | null {
+/** The last day a return can be asked for (`days`: PharmacyRules.returnWindowDays), or null when the order wasn't delivered. */
+export function returnDeadline(o: { status: string; deliveredAt: string | null }, days = DEFAULT_RULES.returnWindowDays): Date | null {
   if (o.status !== 'delivered' || !o.deliveredAt) return null
   const d = new Date(new Date(o.deliveredAt).getTime() + days * 86_400_000)
   return Number.isNaN(d.getTime()) ? null : d
 }
-export const canRequestReturn = (o: { status: string; deliveredAt: string | null }, now = new Date()) => {
-  const end = returnDeadline(o)
+export const canRequestReturn = (o: { status: string; deliveredAt: string | null }, days?: number, now = new Date()) => {
+  const end = returnDeadline(o, days)
   return end !== null && now.getTime() <= end.getTime()
 }
 

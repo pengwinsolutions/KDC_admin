@@ -24,8 +24,8 @@ export interface CartLine {
 }
 
 export type CartRx =
-  /** A KDC+ prescription: covers what it lists (items keep name + composition for the check). */
-  | { source: 'kdc'; code: string; label: string; items: { name: string; generic: string }[] }
+  /** A KDC+ prescription: covers what it lists (items keep their catalogue code, name and composition for the check). */
+  | { source: 'kdc'; code: string; label: string; items: { medicineCode?: string | null; name: string; generic: string }[] }
   /** An uploaded prescription: covers everything, verified by the pharmacist before dispatch. */
   | { source: 'upload'; fileId: number; name: string; sizeBytes: number; mime: string; uploadedAt: string }
 

@@ -18,6 +18,7 @@ import { CITIES } from '@/services/reference.service'
 import { createLab, deleteLab, getLabStats, listBookings, listLabs, setBookingStatus, updateLab, type LabInput } from '@/services/labs.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import type { BookingStatus, Lab, LabBooking } from '@/types'
+import { nablNo } from './PartnersScreen'
 
 const labFilters: FilterDef[] = [
   { key: 'status', label: 'Statuses', options: opts(['active', 'inactive']) },
@@ -53,7 +54,7 @@ export function LabsScreen() {
         { name: 'name', label: 'Lab name', required: true, full: true },
         { name: 'city', label: 'City', type: 'select', required: true, options: plainOpts(CITIES.map((c) => c.city)) },
         { name: 'locality', label: 'Locality', required: true },
-        { name: 'nabl', label: 'NABL certificate no.', required: true, placeholder: 'NABL MC-1234', validate: (v) => (/^NABL MC-\d{3,5}$/.test(String(v).trim()) ? undefined : 'Use the format NABL MC-1234.') },
+        { name: 'nabl', label: 'NABL certificate no.', required: true, placeholder: 'NABL MC-1234', validate: (v) => (/^(NABL )?MC-\d{3,5}$/i.test(String(v).trim()) ? undefined : 'Use the certificate number, like MC-1234.') },
         { name: 'nablExpiryDate', label: 'NABL expiry', type: 'date', required: true, validate: notExpired(l?.nablExpiry) },
         { name: 'phone', label: 'Phone', type: 'tel', required: true },
         { name: 'commissionPct', label: 'Commission (%)', type: 'number', required: true, min: 0, max: 40 },
@@ -64,7 +65,7 @@ export function LabsScreen() {
       initial: l ? { ...l, nablExpiryDate: toDateInput(l.nablExpiry) } : { commissionPct: 15, tests: 40, status: 'active', homeCollection: true },
       submitLabel: l ? 'Save changes' : 'Add lab',
       onSubmit: async ({ nablExpiryDate, ...v }) => {
-        const input: LabInput = { ...v, nablExpiry: fromDateTimeInputs(nablExpiryDate, '00:00') }
+        const input: LabInput = { ...v, nabl: nablNo(v.nabl), nablExpiry: fromDateTimeInputs(nablExpiryDate, '00:00') }
         await act(() => (l ? updateLab(l.id, input) : createLab(input)), l ? 'Lab updated' : 'Lab added')
         reload()
       },

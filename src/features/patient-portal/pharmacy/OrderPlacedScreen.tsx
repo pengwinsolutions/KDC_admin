@@ -8,7 +8,7 @@ import { useResource } from '@/hooks/useResource'
 import { dateTime } from '@/lib/format'
 import { CardSkeleton, EmptyState, PageHeader, rupees } from '@/features/patient-portal/ui/premium'
 import { addressLine } from '@/services/portal/patient'
-import { deliveryWindow, getPlacedOrder, orderedAt } from '@/services/portal/patient-pharmacy'
+import { deliveryWindow, getPlacedOrder, isPickup, orderedAt } from '@/services/portal/patient-pharmacy'
 
 export function OrderPlacedScreen({ code }: { code: string }) {
   const load = useCallback(() => getPlacedOrder(code), [code])
@@ -26,6 +26,7 @@ export function OrderPlacedScreen({ code }: { code: string }) {
   if (!o) return <CardSkeleton rows={6} className="mx-auto max-w-2xl" />
   const track = `/my/orders/${encodeURIComponent(o.code)}`
   const cod = o.paymentMethod === 'cod'
+  const pickup = isPickup(o)
   // Not paid yet (the bank is still confirming, or the payment window was closed): no promises until it is.
   const unpaid = o.status === 'pending_payment'
   return (
@@ -45,9 +46,9 @@ export function OrderPlacedScreen({ code }: { code: string }) {
         <p className="tnum mt-3 text-body-sm font-semibold text-ink-700">{o.code}</p>
         <dl className="mt-6 grid gap-3 text-left sm:grid-cols-2">
           {[
-            { Icon: Clock, k: unpaid ? 'Delivery slot' : 'Arriving', v: unpaid ? `${deliveryWindow(o.deliverySlot)} · once paid` : deliveryWindow(o.deliverySlot) },
-            { Icon: Wallet, k: cod ? 'Pay on delivery' : unpaid ? 'To pay' : 'Paid', v: `${rupees(o.bill.total)} · ${cod ? 'Cash on delivery' : unpaid ? 'Online' : (o.paidVia ?? 'Online')}` },
-            { Icon: MapPin, k: 'Deliver to', v: addressLine(o.address) || '—' },
+            { Icon: Clock, k: pickup ? 'Collect between' : unpaid ? 'Delivery slot' : 'Arriving', v: unpaid ? `${deliveryWindow(o.deliverySlot)} · once paid` : deliveryWindow(o.deliverySlot) },
+            { Icon: Wallet, k: cod ? (pickup ? 'Pay at the store' : 'Pay on delivery') : unpaid ? 'To pay' : 'Paid', v: `${rupees(o.bill.total)} · ${cod ? (pickup ? 'When you collect' : 'Cash on delivery') : unpaid ? 'Online' : (o.paidVia ?? 'Online')}` },
+            pickup ? { Icon: MapPin, k: 'Collect from', v: o.store ? `${o.store.name}, ${o.store.address}` : 'We’ll send you the store’s address once a pharmacy accepts' } : { Icon: MapPin, k: 'Deliver to', v: addressLine(o.address) || '—' },
             { Icon: FileText, k: unpaid ? 'Ordered' : 'Placed', v: `${dateTime(orderedAt(o))} · ${o.lines.length} ${o.lines.length === 1 ? 'item' : 'items'}` },
           ].map(({ Icon, k, v }) => (
             <div key={k} className="flex gap-3 rounded-tile bg-ink-50/60 p-4">

@@ -9,7 +9,7 @@
  */
 import Link from 'next/link'
 import { useCallback, useState } from 'react'
-import { AlertTriangle, Check, Clock, Copy, CreditCard, Download, Headphones, KeyRound, Loader2, Lock, MapPin, Package, PackageOpen, PackageX, Phone, ShieldCheck, Truck, Undo2, Wallet, XCircle } from 'lucide-react'
+import { AlertTriangle, Check, Clock, Copy, CreditCard, Download, Headphones, KeyRound, Loader2, Lock, MapPin, Package, PackageOpen, PackageX, Phone, ShieldCheck, Store, Truck, Undo2, Wallet, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
@@ -19,7 +19,7 @@ import { useResource } from '@/hooks/useResource'
 import { errorText } from '@/lib/api/errors'
 import { dateTime, time } from '@/lib/format'
 import { addressLine, invoicePdf, num, pharmacyName } from '@/services/portal/patient'
-import { CANCEL_REASONS, canPatientCancel, cancelPharmacyOrder, canRequestReturn, deliveryWindow, returnableQty, getPlacedOrder, isDelayed, lastFailure, MAX_DELIVERY_ATTEMPTS, orderedAt, orderInvoice, returnReason, type DeliveryAttempt, type PlacedOrder } from '@/services/portal/patient-pharmacy'
+import { CANCEL_REASONS, canPatientCancel, cancelPharmacyOrder, canRequestReturn, deliveryWindow, returnableQty, getPlacedOrder, isDelayed, isPickup, lastFailure, MAX_DELIVERY_ATTEMPTS, orderedAt, orderInvoice, returnReason, type DeliveryAttempt, type PlacedOrder } from '@/services/portal/patient-pharmacy'
 import { payFor } from './checkout'
 import { ChoiceChips, download } from './common'
 import { Badge, EmptyState, PageHeader, Section, StatusTimeline, SummaryCard, rupees, type TimelineStep } from './ui/premium'
@@ -31,11 +31,14 @@ import { OrderAgainButton, orderBadge, RefreshNote } from './OrdersScreen'
 
 /** The app's five tracking steps (domain/orderTracking.ts PHARMACY_STAGES) and the server status each one is. */
 const STAGES = ['Order confirmed', 'Prescription verified', 'Packed at pharmacy', 'Out for delivery', 'Delivered'] as const
+const PICKUP_STAGES = [...STAGES.slice(0, 3), 'Ready for pickup', 'Collected']
 const STEP: Record<string, number> = { pending_payment: 0, placed: 0, confirmed: 1, packed: 2, out_for_delivery: 3, delivery_failed: 3, delivered: 4 }
 const RELOAD_MS = 20_000
 
 /** "This order was cancelled. Reason: Ordered by mistake." Older reasons repeat who cancelled it ("Cancelled by the patient: …"); that part is dropped. */
 const cancelSentence = (raw: string | null | undefined) => {
+  const uncollected = /^not collected(?:: *(.*))?$/i.exec((raw ?? '').trim())
+  if (uncollected) return `This order wasn’t collected${uncollected[1] ? ` (${uncollected[1]})` : ''}, so it was cancelled.`
   const reason = (raw ?? '').trim().replace(/^cancel+ed by (?:the )?(?:patient|you|customer)\s*[:.\-–—]?\s*/i, '').trim()
   if (!reason || /^no reason given\.?$/i.test(reason)) return 'This order was cancelled.'
   return `This order was cancelled. Reason: ${reason}${/[.!?]$/.test(reason) ? '' : '.'}`
@@ -108,6 +111,9 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
   const slotText = deliveryWindow(o.deliverySlot)
   const cod = o.paymentMethod === 'cod'
   const out = o.status === 'out_for_delivery'
+  const pickup = isPickup(o)
+  const stages: readonly string[] = pickup ? PICKUP_STAGES : STAGES
+  const payLater = pickup ? 'Pay at the store' : 'Cash on delivery'
   /** The rider couldn't deliver; it goes out again or back to the pharmacy. */
   const failed = o.status === 'delivery_failed'
   const returned = o.status === 'returned'
@@ -124,9 +130,9 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
   }
   if (!unpaid) reached[0] ??= o.placedAt ?? undefined
 
-  const paidNote = cod ? 'Cash on delivery' : o.paymentRequired ? 'Waiting for payment' : 'Payment received'
+  const paidNote = cod ? payLater : o.paymentRequired ? 'Waiting for payment' : 'Payment received'
   const rider = o.rider?.name ? o.rider : null
-  const stageSteps: TimelineStep[] = STAGES.map((label, i) => {
+  const stageSteps: TimelineStep[] = stages.map((label, i) => {
     const state: TimelineStep['state'] = unpaid ? 'todo' : i < stage || (delivered && i === stage) ? 'done' : i === stage ? (failed ? 'failed' : 'current') : 'todo'
     if (failed && i === stage)
       return {
@@ -139,8 +145,8 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
       `${paidNote} · ${o.code}`,
       o.rxRequired ? (o.rxVerified ? 'Checked by our registered pharmacist' : 'Our registered pharmacist is checking your prescription') : 'No prescription needed',
       pharmacyName(o.pharmacy),
-      rider ? `${rider.name} is on the way with your order` : 'A delivery partner brings your order',
-      delivered && o.deliveredAt ? `Delivered ${dateTime(o.deliveredAt)}` : unpaid ? `Slot ${slotText}, once paid` : `Expected ${slotText}`,
+      pickup ? (stage >= 3 ? 'Give your pickup code at the pharmacy counter' : 'We’ll send you a pickup code when it’s ready') : rider ? `${rider.name} is on the way with your order` : 'A delivery partner brings your order',
+      delivered && o.deliveredAt ? `${pickup ? 'Collected' : 'Delivered'} ${dateTime(o.deliveredAt)}` : unpaid ? `Slot ${slotText}, once paid` : `${pickup ? 'Collect' : 'Expected'} ${slotText}`,
     ][i]
     return { label, detail: unpaid ? undefined : detail, at: state !== 'todo' && reached[i] ? dateTime(reached[i]) : undefined, state }
   })
@@ -176,7 +182,7 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
   const getInvoice = async () => {
     try {
       const inv = await orderInvoice(o.code)
-      if (!inv) return toast.message('The invoice isn’t ready yet. It’s issued by the pharmacy at delivery.')
+      if (!inv) return toast.message('The invoice isn’t ready yet. It’s issued by the pharmacy when you receive your order.')
       await download(() => invoicePdf(inv.number), `${inv.number.replace(/\//g, '-')}.pdf`)
     } catch (e) {
       toast.error(errorText(e))
@@ -195,9 +201,9 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
           {/* Hero: where it is now. */}
           <section className={`rounded-card p-5 text-white shadow-card sm:p-6 ${stopped || lapsed ? 'bg-ink-700' : failed ? 'bg-gradient-to-br from-[#5a3a00] to-caution-600' : delivered ? 'bg-gradient-to-br from-[#0b3b26] to-vital-600' : unpaid || delayed ? 'bg-gradient-to-br from-[#5a3a00] to-caution-600' : 'bg-gradient-to-br from-brand-900 to-brand-600'}`}>
             <div className="flex items-center gap-4">
-              <span className="grid size-12 shrink-0 place-items-center rounded-tile bg-white/15 ring-1 ring-inset ring-white/20">{returned ? <Undo2 className="size-6" /> : stopped || lapsed ? <XCircle className="size-6" /> : failed ? <AlertTriangle className="size-6" /> : unpaid ? <CreditCard className="size-6" /> : delayed ? <Clock className="size-6" /> : <Truck className="size-6" />}</span>
+              <span className="grid size-12 shrink-0 place-items-center rounded-tile bg-white/15 ring-1 ring-inset ring-white/20">{returned ? <Undo2 className="size-6" /> : stopped || lapsed ? <XCircle className="size-6" /> : failed ? <AlertTriangle className="size-6" /> : unpaid ? <CreditCard className="size-6" /> : delayed ? <Clock className="size-6" /> : pickup ? <Store className="size-6" /> : <Truck className="size-6" />}</span>
               <div className="min-w-0 flex-1">
-                <p className="font-display text-title-sm font-bold">{stopped ? o.stage : lapsed ? 'Payment window closed' : failed ? 'Delivery attempt failed' : delivered ? 'Delivered' : unpaid ? 'Waiting for payment' : delayed ? 'Running late' : `Arriving ${slotText}`}</p>
+                <p className="font-display text-title-sm font-bold">{stopped ? o.stage : lapsed ? 'Payment window closed' : failed ? 'Delivery attempt failed' : delivered ? stages[4] : unpaid ? 'Waiting for payment' : delayed ? 'Running late' : pickup ? (out ? 'Ready for pickup' : `Collect ${slotText}`) : `Arriving ${slotText}`}</p>
                 <p className="mt-0.5 text-body-sm text-white/70">
                   {o.lines.length} {o.lines.length === 1 ? 'item' : 'items'} · {rupees(o.bill.total)}
                   {res.loading ? <Loader2 className="ml-2 inline size-3.5 animate-spin" aria-label="Updating" /> : null}
@@ -207,7 +213,7 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
             {!stopped && !lapsed ? (
               <>
                 <div className="mt-5 flex gap-1.5" aria-hidden>
-                  {STAGES.map((s, i) => (
+                  {stages.map((s, i) => (
                     <span key={s} className={`h-1.5 flex-1 rounded-full ${!unpaid && i <= stage ? 'bg-white/90' : 'bg-white/25'}`} />
                   ))}
                 </div>
@@ -216,13 +222,15 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
                     ? 'Confirmed once paid · nothing is charged if the hold ends'
                     : failed
                       ? `Attempt ${attempts.length || 1} of ${MAX_DELIVERY_ATTEMPTS} didn’t go through · ${retryLeft ? 'we’ll try again' : 'the pharmacy will call you'}`
-                      : delayed ? `Was due ${slotText} · Step ${stage + 1} of 5 · ${STAGES[stage]}` : `Step ${stage + 1} of 5 · ${STAGES[stage]}`}
+                      : delayed ? `Was due ${slotText} · Step ${stage + 1} of 5 · ${stages[stage]}` : `Step ${stage + 1} of 5 · ${stages[stage]}`}
                 </p>
               </>
             ) : null}
           </section>
 
           {!unpaid && !lapsed ? <OrderChangePanel order={o} onChanged={res.reload} /> : null}
+
+          {pickup && o.store && !stopped && !lapsed ? <PickupStore store={o.store} ready={out} /> : null}
 
           {out ? <OutForDelivery o={o} support={rules?.supportPhone ?? null} /> : null}
 
@@ -349,7 +357,7 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
             {delivered ? (
               <div className="flex flex-wrap items-center justify-center gap-2 rounded-b-card border-t border-ink-100 px-5 py-3">
                 <OrderAgainButton lines={o.lines} label="Reorder these medicines" size="md" />
-                {canRequestReturn(o) && returnsRes.data && returnableQty(o.lines, returnsRes.data).some((n) => n > 0) ? (
+                {canRequestReturn(o, rules?.returnWindowDays) && returnsRes.data && returnableQty(o.lines, returnsRes.data).some((n) => n > 0) ? (
                   <Button asChild variant="ghost" className="text-brand-700">
                     <Link href={returnHref(o.code)}>
                       <PackageOpen />
@@ -367,7 +375,7 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
 
           {delivered ? (
             <div id="returns" className="scroll-mt-24">
-              <OrderReturns order={o} returns={returnsRes.data} onChanged={returnsRes.reload} />
+              <OrderReturns order={o} returns={returnsRes.data} days={rules?.returnWindowDays} onChanged={returnsRes.reload} />
             </div>
           ) : null}
         </div>
@@ -378,28 +386,28 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
             rows={[
               { label: `Item total (${o.lines.length})`, value: rupees(o.bill.subtotal) },
               ...(num(o.bill.memberSaving) ? [{ label: 'KDC+ Plus saving', value: `−${rupees(o.bill.memberSaving)}`, tone: 'saving' as const }] : []),
-              { label: 'Delivery fee', value: num(o.bill.deliveryFee) ? rupees(o.bill.deliveryFee) : 'FREE', tone: num(o.bill.deliveryFee) ? ('default' as const) : ('saving' as const) },
+              { label: pickup ? 'Store pickup' : 'Delivery fee', value: num(o.bill.deliveryFee) ? rupees(o.bill.deliveryFee) : 'FREE', tone: num(o.bill.deliveryFee) ? ('default' as const) : ('saving' as const) },
             ]}
             total={o.bill.total}
-            totalLabel={cod && !delivered && !stopped ? 'Pay on delivery' : 'Total'}
+            totalLabel={cod && !delivered && !stopped ? (pickup ? 'Pay at the store' : 'Pay on delivery') : 'Total'}
           />
-          <Section title="Delivery details">
+          <Section title={pickup ? 'Pickup details' : 'Delivery details'}>
             <ul className="space-y-3 text-body-sm text-ink-600">
               <li className="flex gap-3">
                 <MapPin className="mt-0.5 size-4 shrink-0 text-ink-400" />
-                <span>{addressLine(o.address) || '—'}</span>
+                <span>{pickup ? (o.store ? `Collect from ${o.store.name}, ${o.store.address}` : 'Collect from a KDC+ partner pharmacy near your address') : addressLine(o.address) || '—'}</span>
               </li>
               <li className="flex gap-3">
                 <Clock className="mt-0.5 size-4 shrink-0 text-ink-400" />
-                <span>{delivered && o.deliveredAt ? `Delivered ${dateTime(o.deliveredAt)}` : stopped || lapsed ? `Was booked for ${slotText}` : unpaid ? `Slot: ${slotText}, once paid` : `Slot: ${slotText}`}</span>
+                <span>{delivered && o.deliveredAt ? `${stages[4]} ${dateTime(o.deliveredAt)}` : stopped || lapsed ? `Was booked for ${slotText}` : unpaid ? `Slot: ${slotText}, once paid` : `Slot: ${slotText}`}</span>
               </li>
               <li className="flex gap-3">
                 <Package className="mt-0.5 size-4 shrink-0 text-ink-400" />
-                <span>{o.pharmacy ? `${stopped ? 'Was with' : 'Dispatched from'} ${pharmacyName(o.pharmacy)}` : stopped || lapsed ? 'No pharmacy was assigned' : 'A KDC+ partner pharmacy is assigned once your order is confirmed'}</span>
+                <span>{o.pharmacy ? `${stopped ? 'Was with' : pickup ? 'Packed by' : 'Dispatched from'} ${pharmacyName(o.pharmacy)}` : stopped || lapsed ? 'No pharmacy was assigned' : 'A KDC+ partner pharmacy is assigned once your order is confirmed'}</span>
               </li>
               <li className="flex gap-3">
                 <Wallet className="mt-0.5 size-4 shrink-0 text-ink-400" />
-                <span>{cod ? (stopped ? 'Cash on delivery · not charged' : 'Cash on delivery') : unpaid ? 'Online · not paid yet' : lapsed ? 'Online · not charged' : (o.paidVia ?? 'Online')}</span>
+                <span>{cod ? (stopped ? `${payLater} · not charged` : payLater) : unpaid ? 'Online · not paid yet' : lapsed ? 'Online · not charged' : (o.paidVia ?? 'Online')}</span>
               </li>
               <li className="flex gap-3">
                 <ShieldCheck className="mt-0.5 size-4 shrink-0 text-ink-400" />
@@ -418,9 +426,9 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
           {!delivered && !stopped && !lapsed ? (
             <div className="rounded-card bg-white p-5 text-body-sm text-ink-600 shadow-tile">
               {canPatientCancel(o) ? <CancelOrder o={o} onDone={res.reload} /> : null}
-              <p className="font-semibold text-ink-900">{out || failed ? 'Need help with this delivery?' : canPatientCancel(o) ? 'Need to change this order?' : 'Need to change or cancel this order?'}</p>
+              <p className="font-semibold text-ink-900">{out || failed ? `Need help with this ${pickup ? 'order' : 'delivery'}?` : canPatientCancel(o) ? 'Need to change this order?' : 'Need to change or cancel this order?'}</p>
               <p className="mt-1">
-                {failed ? 'Our support team can help arrange the next delivery or correct the address.' : out ? 'It’s already with the delivery partner; our support team can still help.' : 'Our support team can help before it’s out for delivery.'}{' '}
+                {failed ? 'Our support team can help arrange the next delivery or correct the address.' : pickup ? 'Our support team can help.' : out ? 'It’s already with the delivery partner; our support team can still help.' : 'Our support team can help before it’s out for delivery.'}{' '}
                 {support ? (
                   <a href={`tel:${support.replace(/\s+/g, '')}`} className="font-semibold text-brand-700 hover:underline">
                     Call {support}
@@ -440,42 +448,70 @@ export function PatientOrderDetailScreen({ code }: { code: string }) {
   )
 }
 
-/** Out for delivery: the code to give the rider at the door (big, copyable) and the rider to call. */
+/** Where a store-pickup order is collected: the pharmacy, its address, phone and directions. */
+function PickupStore({ store, ready }: { store: NonNullable<PlacedOrder['store']>; ready: boolean }) {
+  const phone = store.phone?.replace(/[^\d+]/g, '')
+  return (
+    <Section title={ready ? 'Ready to collect' : 'Collect from'}>
+      <p className="font-semibold text-ink-900">{store.name}</p>
+      <p className="mt-0.5 text-body-sm text-ink-600">{store.address}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button asChild size="sm" variant="secondary">
+          <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${store.name}, ${store.address}`)}`} target="_blank" rel="noreferrer">
+            <MapPin />
+            Directions
+          </a>
+        </Button>
+        {phone ? (
+          <Button asChild size="sm" variant="secondary">
+            <a href={`tel:${phone}`}>
+              <Phone />
+              Call {store.phone}
+            </a>
+          </Button>
+        ) : null}
+      </div>
+    </Section>
+  )
+}
+
+/** Out for delivery (or ready for pickup): the code to give the rider at the door or the pharmacy at the counter (big, copyable), and the rider to call. */
 function OutForDelivery({ o, support }: { o: PlacedOrder; support: string | null }) {
   const [copied, setCopied] = useState(false)
   const rider = o.rider?.name ? o.rider : null
   const otp = o.deliveryOtp ?? null
+  const label = isPickup(o) ? 'Pickup code' : 'Delivery code'
   const copy = async () => {
     if (!otp) return
     try {
       await navigator.clipboard.writeText(otp)
       setCopied(true)
-      toast.success('Delivery code copied')
+      toast.success(`${label} copied`)
       window.setTimeout(() => setCopied(false), 2000)
     } catch {
-      toast.message(`Your delivery code is ${otp}`)
+      toast.message(`Your ${label.toLowerCase()} is ${otp}`)
     }
   }
   if (!otp && !o.deliveryCodeLocked && !rider) return null
   return (
-    <section aria-label="Delivery" className="overflow-hidden rounded-card bg-white shadow-card ring-1 ring-inset ring-brand-100">
+    <section aria-label={label} className="overflow-hidden rounded-card bg-white shadow-card ring-1 ring-inset ring-brand-100">
       {otp ? (
         <div className="flex flex-wrap items-center gap-5 p-5 sm:p-6">
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-2 text-caption font-bold tracking-[0.08em] text-brand-700 uppercase">
               <KeyRound className="size-4" />
-              Delivery code
+              {label}
             </p>
-            <p className="tnum mt-2 flex gap-2" aria-label={`Delivery code ${otp.split('').join(' ')}`} data-testid="delivery-code">
+            <p className="tnum mt-2 flex gap-2" aria-label={`${label} ${otp.split('').join(' ')}`} data-testid="delivery-code">
               {otp.split('').map((d, i) => (
                 <span key={i} aria-hidden className="grid h-14 w-12 place-items-center rounded-tile bg-brand-50 font-display text-[28px] leading-none font-bold text-brand-900 ring-1 ring-inset ring-brand-100">
                   {d}
                 </span>
               ))}
             </p>
-            <p className="mt-3 text-body-sm text-ink-600">Share this code with the delivery partner only when you receive your order.</p>
+            <p className="mt-3 text-body-sm text-ink-600">{isPickup(o) ? 'Give this code at the pharmacy counter when you collect your medicines.' : 'Share this code with the delivery partner only when you receive your order.'}</p>
           </div>
-          <Button variant="secondary" onClick={() => void copy()} aria-label="Copy delivery code">
+          <Button variant="secondary" onClick={() => void copy()} aria-label={`Copy ${label.toLowerCase()}`}>
             {copied ? <Check /> : <Copy />}
             {copied ? 'Copied' : 'Copy code'}
           </Button>
@@ -484,7 +520,7 @@ function OutForDelivery({ o, support }: { o: PlacedOrder; support: string | null
         <div className="flex items-start gap-3 p-5 sm:p-6" role="status">
           <Lock className="mt-0.5 size-5 shrink-0 text-caution-700" />
           <div className="min-w-0 flex-1 text-body-sm text-ink-700">
-            <p className="font-semibold text-ink-900">Your delivery code is locked</p>
+            <p className="font-semibold text-ink-900">Your {label.toLowerCase()} is locked</p>
             <p className="mt-0.5">
               A wrong code was entered too many times. Contact KDC+ support and we’ll send you a new code{support ? ` (${support})` : ''}. Don’t share a code with anyone until your medicines are in your hands.
             </p>

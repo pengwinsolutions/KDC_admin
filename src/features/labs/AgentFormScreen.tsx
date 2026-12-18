@@ -365,7 +365,7 @@ function AgentForm({ agent }: { agent: FieldAgentDetail | null }) {
                 </>
               ) : (
                 <>
-                  <li>They sign in to the KDC+ Agent app with an SMS code.</li>
+                  <li>They sign in to the KDC+ Agent app with their mobile number (or agent ID) and the password you set.</li>
                   <li>Ops assign home collections to sample collectors from Lab operations.</li>
                   <li>Delivery agents can be given packed medicine orders by the pharmacy or KDC+.</li>
                   <li>Cash they collect shows on the board until deposited.</li>

@@ -8,7 +8,7 @@ import { useResource } from '@/hooks/useResource'
 import { cn } from '@/lib/utils'
 import { getNavCounts } from '@/services/dashboard.service'
 import { useAppStore } from '@/store/app.store'
-import { activeHref, visibleNav } from './nav'
+import { activeHref, hospitalTeam, visibleNav } from './nav'
 
 export function SidebarNav({ collapsed, onNavigate, dark }: { collapsed?: boolean; onNavigate?: () => void; dark?: boolean }) {
   const pathname = usePathname()
@@ -70,6 +70,7 @@ export function Logo({ collapsed }: { collapsed?: boolean }) {
 export function Sidebar() {
   const collapsed = useAppStore((s) => s.sidebarCollapsed)
   const toggle = useAppStore((s) => s.toggleSidebar)
+  const hospital = visibleNav()[0]?.group === 'Hospital'
   return (
     <aside className={cn('sidebar-dark sticky top-0 hidden h-dvh shrink-0 flex-col transition-[width] lg:flex', collapsed ? 'w-[72px]' : 'w-[248px]')}>
       <div className={cn('flex h-16 shrink-0 items-center', collapsed ? 'justify-center' : 'gap-2.5 px-4')}>
@@ -78,8 +79,8 @@ export function Sidebar() {
         </span>
         {!collapsed ? (
           <span className="min-w-0 leading-tight">
-            <span className="block text-[13px] font-bold text-white">Admin console</span>
-            <span className="block text-[11px] text-ink-400">Operations</span>
+            <span className="block text-[13px] font-bold text-white">{hospital ? 'Hospital panel' : 'Admin console'}</span>
+            <span className="block text-[11px] text-ink-400">{hospital ? hospitalTeam() : 'Operations'}</span>
           </span>
         ) : null}
       </div>

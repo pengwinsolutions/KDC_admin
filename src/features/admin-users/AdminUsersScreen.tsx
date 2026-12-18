@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
 import { dateTime } from '@/lib/format'
+import { roleLabel } from '@/lib/access'
 import { opts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
@@ -27,13 +28,18 @@ const page = (u: AdminUser, tab?: 'access') => `/admin-users/${encodeURIComponen
 export function AdminUsersScreen() {
   const router = useRouter()
   const [signal, reload] = useReloader()
+  // Outlives the roles panel's remount on reload, so saving keeps the role you were editing open.
+  const [roleId, setRoleId] = useState<Role['id'] | ''>('')
   const { data: roles, error: rolesError, reload: reloadRoles } = useResource(listRoles, String(signal))
 
   if (rolesError) return <Panel><ErrorState message={rolesError} onRetry={reloadRoles} /></Panel>
   if (!roles) return <Skeleton className="h-96 rounded-card" />
 
-  const roleOptions = roles.map((r) => ({ value: r.id, label: r.name }))
-  const roleName = (id: string) => roles.find((r) => r.id === id)?.name ?? id
+  const roleOptions = roles.map((r) => ({ value: r.id, label: roleLabel(r) }))
+  const roleName = (id: string) => {
+    const role = roles.find((r) => r.id === id)
+    return role ? roleLabel(role) : id
+  }
   const filters: FilterDef[] = [
     { key: 'roleId', label: 'Roles', options: roleOptions },
     { key: 'status', label: 'Statuses', options: opts(['active', 'invited', 'disabled']) },
@@ -94,14 +100,13 @@ export function AdminUsersScreen() {
           <TabsTrigger value="roles">Roles & permissions</TabsTrigger>
         </TabsList>
         <TabsContent value="users"><DataTable fetcher={listAdminUsers} columns={columns} onRowClick={(u) => router.push(page(u))} rowKey={(u) => u.id} filters={filters} searchPlaceholder="Search name or email" actions={actions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-admin-users" emptyTitle="No admin users" /></TabsContent>
-        <TabsContent value="roles"><RolesPanel key={signal} roles={roles} onChanged={reload} /></TabsContent>
+        <TabsContent value="roles"><RolesPanel key={signal} roles={roles} onChanged={reload} activeId={roleId} setActiveId={setRoleId} /></TabsContent>
       </Tabs>
     </>
   )
 }
 
-function RolesPanel({ roles, onChanged }: { roles: Role[]; onChanged: () => void }) {
-  const [activeId, setActiveId] = useState(roles[0]?.id ?? '')
+function RolesPanel({ roles, onChanged, activeId, setActiveId }: { roles: Role[]; onChanged: () => void; activeId: Role['id'] | ''; setActiveId: (id: Role['id']) => void }) {
   const counts = useResource(getRoleCounts)
   const active = roles.find((r) => r.id === activeId) ?? roles[0]
 
@@ -125,7 +130,7 @@ function RolesPanel({ roles, onChanged }: { roles: Role[]; onChanged: () => void
               <button type="button" onClick={() => setActiveId(r.id)} aria-current={r.id === active?.id} className={cn('flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left', r.id === active?.id ? 'bg-brand-50' : 'hover:bg-ink-50')}>
                 <KeyRound className="size-4 shrink-0 text-ink-300" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body-sm font-medium text-ink-800">{r.name}</span>
+                  <span className="block truncate text-body-sm font-medium text-ink-800">{roleLabel(r)}</span>
                   <span className="tnum block text-caption text-ink-400">{counts.data?.[r.id] ?? 0} users</span>
                 </span>
               </button>

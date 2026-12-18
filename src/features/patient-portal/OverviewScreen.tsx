@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils'
 import { api } from '@/lib/api/http'
 import { getMe, pharmacyName, type AppointmentView, type OrderView, type PrescriptionView } from '@/services/portal/patient'
 import { bannerClicked, getMembership, getPatientFeatures, listActiveLabBookings, listHomeBanners, type TimelineRow } from '@/services/portal/patient-account'
-import { deliveryWindow, isDelayed } from '@/services/portal/patient-pharmacy'
+import { deliveryWindow, isDelayed, isPickup } from '@/services/portal/patient-pharmacy'
 import { useSessionStore } from '@/store/session.store'
 import { Badge, PageHero, Section, Tile, rupees } from './ui/premium'
 import { greeting, modeLabel, portalHref, relationLabel, useUnreadCount } from './common'
@@ -162,7 +162,7 @@ export function PatientOverviewScreen() {
               <ServiceCard href="/my/lab-tests" icon={FlaskConical} title="Book a lab test" body="Home sample collection, reports online" cta="Book now" className="from-vital-600 to-vital-700" ctaClass="text-vital-700" />
             ) : null}
             {pharmacyOn ? (
-              <ServiceCard href="/my/pharmacy" icon={Pill} title="Order medicines" body="Delivered to your door from trusted pharmacies" cta="Order now" className="from-brand-600 to-brand-800" ctaClass="text-brand-700" />
+              <ServiceCard href="/my/pharmacy" icon={Pill} title="Order medicines" body="Genuine medicines from trusted pharmacies" cta="Order now" className="from-brand-600 to-brand-800" ctaClass="text-brand-700" />
             ) : null}
           </div>
           {pharmacyOn ? (
@@ -240,14 +240,14 @@ export function PatientOverviewScreen() {
             {nextOrder ? (
               <>
                 <div className="flex items-start gap-3">
-                  <span className="grid size-11 shrink-0 place-items-center rounded-tile bg-caution-50 text-caution-600">{nextOrder.status === 'out_for_delivery' ? <Truck className="size-5" /> : <Package className="size-5" />}</span>
+                  <span className="grid size-11 shrink-0 place-items-center rounded-tile bg-caution-50 text-caution-600">{nextOrder.status === 'out_for_delivery' && !isPickup(nextOrder) ? <Truck className="size-5" /> : <Package className="size-5" />}</span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-body font-semibold text-ink-900">{nextOrder.itemCount} {nextOrder.itemCount === 1 ? 'item' : 'items'} · {rupees(nextOrder.bill.total)}</p>
                     <p className="truncate text-caption text-ink-500">{pharmacyName(nextOrder.pharmacy)}</p>
                   </div>
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2">
-                  <p className="flex items-center gap-1.5 text-body-sm font-semibold text-ink-700"><Clock className="size-4 text-ink-400" />{orderLate ? `Was due ${deliveryWindow(nextOrder.deliverySlot)}` : nextOrder.deliverySlot}</p>
+                  <p className="flex items-center gap-1.5 text-body-sm font-semibold text-ink-700"><Clock className="size-4 text-ink-400" />{orderLate ? `Was due ${deliveryWindow(nextOrder.deliverySlot)}` : isPickup(nextOrder) ? (nextOrder.status === 'out_for_delivery' ? 'Ready to collect' : `Collect ${deliveryWindow(nextOrder.deliverySlot)}`) : nextOrder.deliverySlot}</p>
                   <Badge tone="caution" dot>{orderLate ? 'Delayed' : nextOrder.stage}</Badge>
                 </div>
                 <Button asChild variant="secondary" className="mt-4 w-full"><Link href={`/my/orders/${encodeURIComponent(nextOrder.code)}`}>Track order</Link></Button>

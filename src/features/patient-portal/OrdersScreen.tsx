@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { useResource } from '@/hooks/useResource'
 import { errorText } from '@/lib/api/errors'
 import { date, time } from '@/lib/format'
-import { deliveryWindow, isDelayed, listOrderPage, orderedAt, orderStatusLabel, type PlacedOrder } from '@/services/portal/patient-pharmacy'
+import { deliveryWindow, isDelayed, isPickup, listOrderPage, orderedAt, orderStatusLabel, type PlacedOrder } from '@/services/portal/patient-pharmacy'
 import { num, type OrderView } from '@/services/portal/patient'
 import { listLabBookings } from '@/services/portal/patient-labs'
 import { cn } from '@/lib/utils'
@@ -21,12 +21,12 @@ import { MyReturns } from './pharmacy/returns'
 import { NewOrderButton } from './orders-new'
 
 const ACTIVE = ['placed', 'confirmed', 'packed', 'out_for_delivery', 'delivery_failed']
-type BadgeOrder = Pick<OrderView, 'status' | 'stage' | 'paymentRequired' | 'deliverySlot'> & { placedAt: string | null; createdAt?: string }
+type BadgeOrder = Pick<OrderView, 'status' | 'stage' | 'paymentRequired' | 'deliverySlot' | 'fulfilment'> & { placedAt: string | null; createdAt?: string }
 const isLive = (o: BadgeOrder) => ACTIVE.includes(o.status) || (o.status === 'pending_payment' && o.paymentRequired)
 
 /** The order's status as one badge, the same on the list and the tracking page. */
 export function orderBadge(o: BadgeOrder) {
-  if (o.status === 'delivered') return <Badge tone="vital">Delivered</Badge>
+  if (o.status === 'delivered') return <Badge tone="vital">{o.stage || 'Delivered'}</Badge>
   if (o.status === 'cancelled') return <Badge tone="ink">{o.stage || 'Cancelled'}</Badge>
   if (o.status === 'returned') return <Badge tone="critical">{orderStatusLabel(o)}</Badge>
   if (o.status === 'delivery_failed')
@@ -219,13 +219,15 @@ function OrderCard({ o }: { o: PlacedOrder }) {
   const held = o.status === 'pending_payment' && o.paymentRequired
   const when =
     o.status === 'delivered' && o.deliveredAt
-      ? `Delivered ${date(o.deliveredAt)}`
+      ? `${isPickup(o) ? 'Collected' : 'Delivered'} ${date(o.deliveredAt)}`
       : held
         ? o.holdExpiresAt
           ? `Pay by ${time(o.holdExpiresAt)} to confirm`
           : 'Pay to confirm your order'
         : o.status === 'delivery_failed'
           ? 'Delivery missed · we’ll try again or call you'
+          : o.status === 'out_for_delivery' && isPickup(o)
+            ? `Ready to collect${o.deliveryOtp ? ` · pickup code ${o.deliveryOtp}` : ''}`
           : o.status === 'out_for_delivery' && o.deliveryOtp
             ? `On the way · delivery code ${o.deliveryOtp}`
             : o.status === 'returned' && num(o.cancellation?.refundAmount) > 0
@@ -234,7 +236,7 @@ function OrderCard({ o }: { o: PlacedOrder }) {
                 ? `Ordered ${at ? date(at) : '—'}`
                 : isDelayed(o)
                   ? `Running late · was due ${deliveryWindow(o.deliverySlot)}`
-                  : `Arriving ${deliveryWindow(o.deliverySlot)}`
+                  : `${isPickup(o) ? 'Collect' : 'Arriving'} ${deliveryWindow(o.deliverySlot)}`
   const again = o.status === 'delivered' ? 'Reorder' : !live ? 'Order again' : null
   const href = `/my/orders/${encodeURIComponent(o.code)}`
   return (

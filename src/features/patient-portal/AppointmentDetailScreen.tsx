@@ -20,9 +20,10 @@ import { cn } from '@/lib/utils'
 import { newIdempotencyKey, payFor } from './checkout'
 import { Avatar, Badge, CardSkeleton, PageHeader, Section, rupees } from './ui/premium'
 import { MAX_PATIENT_RESCHEDULES, NO_SHOW_AFTER_MINUTES, cancelAppointment, cancellationQuote, getConsultAppointment, patientReschedules, photoSrc, type CancelQuote, type ConsultAppointment } from '@/services/portal/patient-consult'
-import { MODE, consultMinutes, freeCancelUntil, longDate, clock, modeOf, useCareRules, useLoad } from './consult/shared'
+import { MODE, freeCancelUntil, longDate, clock, modeOf, useCareRules, useLoad } from './consult/shared'
 import { VisitReports } from './consult/visit-reports'
-import { ApptBadge, BookedTicket, NotFound, apptStatus, callLive, canEnterRoom, downloadIcs, forLabel, holdOpen, isUpcoming, phaseNote, phaseOf, statusHeadline } from './consult/appointment-ui'
+import { ApptBadge, BookedTicket, NotFound, apptStatus, callLive, canEnterRoom, downloadIcs, forLabel, holdOpen, isUpcoming, phaseNote, phaseOf, refundAfterMinutes, statusHeadline } from './consult/appointment-ui'
+import { useVisibleInterval } from './pharmacy/parts'
 
 const PAYMENT: Record<string, { label: string; tone: 'vital' | 'caution' | 'ink' }> = {
   paid: { label: 'Paid', tone: 'vital' },
@@ -154,8 +155,10 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
   const [cancelling, setCancelling] = useState(false)
   const [showTicket, setShowTicket] = useState(booked)
   const a = res.data ?? res.stale
+  // The waiting room opens, the doctor starts, a hold lapses: the page follows while the visit isn't over.
+  useVisibleInterval(res.reload, 30_000, Boolean(a && (isUpcoming(a) || a.awaitingNotes || a.status === 'pending_payment')))
   if (res.status === 404) return <NotFound what="Appointment" back={{ href: '/my/appointments', label: 'All appointments' }} />
-  if (res.error) return <div className="rounded-card bg-white shadow-tile"><ErrorState message={res.error} onRetry={res.reload} /></div>
+  if (res.error && !a) return <div className="rounded-card bg-white shadow-tile"><ErrorState message={res.error} onRetry={res.reload} /></div>
   if (!a) {
     return (
       <div className="space-y-5">
@@ -193,7 +196,7 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
   const moved = patientReschedules(a)
   const rescheduleLimit = upcoming && !a.canReschedule && a.status === 'confirmed' && !overdue && phase !== 'started' && phase !== 'late' && moved >= MAX_PATIENT_RESCHEDULES
   const missed = a.status === 'no_show'
-  const pay = PAYMENT[a.paymentStatus] ?? { label: a.paymentStatus ? a.paymentStatus.replace(/_/g, ' ') : 'Paid', tone: 'ink' as const }
+  const pay = (a.paymentStatus === 'waived' && !a.isFollowUp ? { label: 'Free with KDC+ Plus', tone: 'vital' as const } : PAYMENT[a.paymentStatus]) ?? { label: a.paymentStatus ? a.paymentStatus.replace(/_/g, ' ') : 'Paid', tone: 'ink' as const }
   const total = Number(a.bill.total)
   const discount = Number(a.bill.memberDiscount)
   const c = a.cancellation
@@ -275,7 +278,7 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
               <Row label="Consultation type" value={<span className="inline-flex items-center gap-1.5"><I className="size-4 text-ink-400" aria-hidden />{MODE[m].verb}{a.isFollowUp ? ' · Follow-up' : ''}</span>} />
               <Row label="Date" value={longDate(a.date)} />
               <Row label="Time" value={clock(a.time)} />
-              <Row label="Duration" value={`${consultMinutes(m)} minutes`} />
+              <Row label="Duration" value={`${a.durationMin} minutes`} />
               {m === 'clinic' && clinic ? <Row label="Location" value={[clinic.name, clinic.address, clinic.city].filter(Boolean).join(', ')} /> : null}
               <Row label="Patient" value={forLabel(a.member) || '—'} />
               {a.reason && a.status !== 'cancelled' ? <Row label="Reason for visit" value={a.reason} /> : null}
@@ -335,7 +338,7 @@ export function PatientAppointmentDetailScreen({ code, booked = false }: { code:
             {a.paidVia ? <p className="mt-1 text-caption text-ink-400">{a.paidVia}</p> : null}
             <div className="mt-5 space-y-2">
               {primary}
-              {a.doctorLate ? <p className="rounded-tile bg-caution-50 px-3 py-2.5 text-body-sm text-caution-800"><strong>{a.doctor?.name ?? 'The doctor'} hasn’t joined yet.</strong> You can reschedule for free, or keep waiting: if the doctor doesn’t join within {rules.doctorLateRefundMinutes} minutes of the start, you’re refunded automatically.</p> : null}
+              {a.doctorLate ? <p className="rounded-tile bg-caution-50 px-3 py-2.5 text-body-sm text-caution-800"><strong>{a.doctor?.name ?? 'The doctor'} hasn’t joined yet.</strong> You can reschedule for free, or keep waiting: if the doctor doesn’t join within {refundAfterMinutes(a, rules)} minutes of the scheduled time, you’re refunded automatically.</p> : null}
               {a.canReschedule ? (
                 <Button asChild variant="secondary" className="w-full"><Link href={`/my/appointments/${encodeURIComponent(a.code)}/reschedule`}><CalendarClock />Reschedule</Link></Button>
               ) : null}

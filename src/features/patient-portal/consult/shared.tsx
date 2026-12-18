@@ -13,13 +13,11 @@ import { DEFAULT_RULES, getConsultRate, getPlusHeadline, loadCareRules, memberSa
 
 /* ---------------------------------------------------------------- modes (the app's copy) */
 
-export const MODE: Record<ConsultMode, { label: string; short: string; verb: string; blurb: string; minutes: number; Icon: typeof Video; tag?: string }> = {
-  video: { label: 'Video Consultation', short: 'Video', verb: 'Video call', blurb: 'Face-to-face on a secure video call. Best for most conditions needing visual assessment.', minutes: 15, Icon: Video, tag: 'Most booked' },
-  audio: { label: 'Audio Consultation', short: 'Audio', verb: 'Audio call', blurb: 'A private voice call. Ideal for follow-ups, report reviews and low-bandwidth areas.', minutes: 12, Icon: Phone },
-  clinic: { label: 'In-Person Consultation', short: 'Clinic', verb: 'Clinic visit', blurb: 'Visit the doctor at the clinic for physical examination and procedures.', minutes: 20, Icon: Building2 },
+export const MODE: Record<ConsultMode, { label: string; short: string; verb: string; blurb: string; Icon: typeof Video; tag?: string }> = {
+  video: { label: 'Video Consultation', short: 'Video', verb: 'Video call', blurb: 'Face-to-face on a secure video call. Best for most conditions needing visual assessment.', Icon: Video, tag: 'Most booked' },
+  audio: { label: 'Audio Consultation', short: 'Audio', verb: 'Audio call', blurb: 'A private voice call. Ideal for follow-ups, report reviews and low-bandwidth areas.', Icon: Phone },
+  clinic: { label: 'In-Person Consultation', short: 'Clinic', verb: 'Clinic visit', blurb: 'Visit the doctor at the clinic for physical examination and procedures.', Icon: Building2 },
 }
-/** How long a consultation of this type lasts, as the app says it (domain/schedule.ts consultMinutes), wherever a duration is shown. */
-export const consultMinutes = (m: ConsultMode) => MODE[m].minutes
 /** The types a patient can book now (audio is no longer offered; older audio visits still display via MODE). */
 export const BOOKABLE_MODES: ConsultMode[] = ['video', 'clinic']
 export const isMode = (m: string | null | undefined): m is ConsultMode => m === 'video' || m === 'audio' || m === 'clinic'
@@ -69,16 +67,19 @@ export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' :
 
 /* ---------------------------------------------------------------- loading */
 
-/** Loads once per `key`; `reload` refetches. `status` is the failed request's HTTP status (404: not found). */
+/**
+ * Loads once per `key`; `reload` refetches. `status` is the failed request's HTTP status (404: not found).
+ * `stale` is the last good answer, kept while loading and after a failed reload of the same key.
+ */
 export function useLoad<T>(load: () => Promise<T>, key: string) {
-  const [state, setState] = useState<{ key: string; data: T | null; error: string | null; status: number | null } | null>(null)
+  const [state, setState] = useState<{ key: string; base: string; data: T | null; last: T | null; error: string | null; status: number | null } | null>(null)
   const [tick, setTick] = useState(0)
   const k = `${key}#${tick}`
   useEffect(() => {
     let live = true
     load().then(
-      (data) => live && setState({ key: k, data, error: null, status: null }),
-      (e) => live && setState({ key: k, data: null, error: errorText(e), status: e instanceof ApiError ? e.status : null }),
+      (data) => live && setState({ key: k, base: key, data, last: data, error: null, status: null }),
+      (e) => live && setState((s) => ({ key: k, base: key, data: null, last: s?.base === key ? s.last : null, error: errorText(e), status: e instanceof ApiError ? e.status : null })),
     )
     return () => {
       live = false
@@ -87,7 +88,7 @@ export function useLoad<T>(load: () => Promise<T>, key: string) {
   }, [k])
   const reload = useCallback(() => setTick((t) => t + 1), [])
   const settled = state?.key === k
-  return { data: settled ? state.data : null, error: settled ? state.error : null, status: settled ? state.status : null, loading: !settled, reload, stale: state?.data ?? null }
+  return { data: settled ? state.data : null, error: settled ? state.error : null, status: settled ? state.status : null, loading: !settled, reload, stale: state?.last ?? null }
 }
 
 /** The server's booking rules (platform fee, cancellation window…). */
@@ -108,7 +109,8 @@ export function usePlus() {
   const [v, setV] = useState<{ active: boolean; rate: number; headline: number } | null>(null)
   useEffect(() => {
     let live = true
-    void Promise.all([getConsultRate(), getPlusHeadline()]).then(([r, h]) => live && setV({ active: r.active, rate: r.consultations, headline: h }))
+    // Consultations free for members (Settings → memberFreeConsultations): the price shown is ₹0, as booked.
+    void Promise.all([getConsultRate(), getPlusHeadline(), loadCareRules()]).then(([r, h, rules]) => live && setV({ active: r.active, rate: r.active && rules.memberFreeConsultations ? 100 : r.consultations, headline: h }))
     return () => {
       live = false
     }

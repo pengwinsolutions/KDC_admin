@@ -1,4 +1,4 @@
-import type { Permission, PermissionModuleDef } from '@/types'
+import type { Permission, PermissionModuleDef, Role } from '@/types'
 
 /**
  * Per-person access helpers shared by the access matrix, the services and the
@@ -20,6 +20,9 @@ const GROUP_OF: Record<string, string> = {
   labs: 'Commerce',
   agents: 'Commerce',
   hospital: 'Care',
+  hospital_business: 'Care',
+  hospital_audit: 'Care',
+  hospital_team: 'Care',
   membership: 'Commerce',
   payments: 'Finance',
   commissions: 'Finance',
@@ -40,8 +43,11 @@ export const PRIVILEGED = new Set(['admin_users.view', 'admin_users.edit', 'admi
 /** An account that works for one hospital, so it needs the hospital's name (the server's rule: permissions.catalog.ts). */
 export const isHospitalLogin = (slugs: Iterable<string>) => {
   const held = new Set(slugs)
-  return held.has('hospital.edit') && !held.has('doctors.view')
+  return ['hospital.edit', 'hospital_business.edit', 'hospital_audit.view', 'hospital_team.edit'].some((p) => held.has(p)) && !held.has('doctors.view')
 }
+
+/** A role's name; with the hospital's, for one a hospital made for its own team. */
+export const roleLabel = (r: Pick<Role, 'name' | 'hospital'>) => (r.hospital ? `${r.name} (${r.hospital})` : r.name)
 
 /** Panel module name ("Admin users") ↔ permission module slug ("admin_users"). */
 export const moduleSlug = (name: string) => name.trim().toLowerCase().replace(/\s+/g, '_')

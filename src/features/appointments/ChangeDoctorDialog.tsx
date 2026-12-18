@@ -15,7 +15,7 @@ import type { Appointment } from '@/types'
 import { RescheduleDialog } from './RescheduleDialog'
 
 /** The doctor isn't available: pick another one, then keep the time or choose one of their open slots. */
-export function ChangeDoctorDialog({ appointment: a, onClose, onDone }: { appointment: Appointment; onClose: () => void; onDone: () => void }) {
+export function ChangeDoctorDialog({ appointment: a, forHospital = false, onClose, onDone }: { appointment: Appointment; forHospital?: boolean; onClose: () => void; onDone: () => void }) {
   const [q, setQ] = useState('')
   const [loaded, setLoaded] = useState<{ q: string; rows: ReplacementDoctor[]; error: string | null } | null>(null)
   const [chosen, setChosen] = useState<ReplacementDoctor | null>(null)
@@ -28,7 +28,7 @@ export function ChangeDoctorDialog({ appointment: a, onClose, onDone }: { appoin
     let alive = true
     const t = setTimeout(
       () =>
-        listReplacementDoctors(a.id, term).then(
+        listReplacementDoctors(a.id, term, forHospital).then(
           (rows) => alive && setLoaded({ q: term, rows, error: null }),
           (e) => alive && setLoaded({ q: term, rows: [], error: errorText(e) }),
         ),
@@ -38,14 +38,14 @@ export function ChangeDoctorDialog({ appointment: a, onClose, onDone }: { appoin
       alive = false
       clearTimeout(t)
     }
-  }, [a.id, term])
+  }, [a.id, term, forHospital])
 
   async function keepTime() {
     if (!chosen) return
     setBusy(true)
     setError(null)
     try {
-      await act(() => changeAppointmentDoctor(a.id, chosen.code), `${chosen.name} now has this appointment`)
+      await act(() => changeAppointmentDoctor(a.id, chosen.code, undefined, forHospital), `${chosen.name} now has this appointment`)
       onDone()
       onClose()
     } catch (e) {
@@ -54,7 +54,7 @@ export function ChangeDoctorDialog({ appointment: a, onClose, onDone }: { appoin
     }
   }
 
-  if (chosen && newTime) return <RescheduleDialog appointment={a} newDoctor={chosen} onClose={onClose} onDone={onDone} />
+  if (chosen && newTime) return <RescheduleDialog appointment={a} newDoctor={chosen} forHospital={forHospital} onClose={onClose} onDone={onDone} />
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
@@ -69,7 +69,7 @@ export function ChangeDoctorDialog({ appointment: a, onClose, onDone }: { appoin
           ) : loaded.error ? (
             <p role="alert" className="rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">Couldn’t load doctors: {loaded.error}</p>
           ) : !loaded.rows.length ? (
-            <p className="rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-500">{term ? 'No doctor matches.' : `No other ${a.specialty ? `${a.specialty} ` : ''}doctor offers ${a.mode === 'clinic' ? 'in-person' : 'video'} consultations.`} You can reschedule the appointment, or cancel it with a full refund.</p>
+            <p className="rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-500">{term ? 'No doctor matches.' : `${forHospital ? 'Your hospital has no other ' : 'No other '}${a.specialty ? `${a.specialty} ` : ''}doctor ${forHospital ? 'who ' : ''}offers ${a.mode === 'clinic' ? 'in-person' : 'video'} consultations.`} {forHospital ? 'Ask KDC+ to reschedule or cancel the appointment.' : 'You can reschedule the appointment, or cancel it with a full refund.'}</p>
           ) : (
             <div role="radiogroup" aria-label="New doctor" className="max-h-80 space-y-2 overflow-y-auto p-0.5">
               {loaded.rows.map((d) => (

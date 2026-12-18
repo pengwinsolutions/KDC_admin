@@ -12,7 +12,7 @@ import { getMedicines, memberPrice, pharmacyBill, priceOf, quoteCart, type CartQ
 import { cart, rxCoverage, useCart, type CartLine } from './cart'
 import { medicineHref, MedicineThumb, PriceLine, QtyStepper, RxBadge, useMemberRate, usePharmacyRules } from './parts'
 
-export const FLOW_STEPS = ['Cart', 'Prescription', 'Delivery & payment']
+export const flowSteps = (pickup = false) => ['Cart', 'Prescription', pickup ? 'Pickup & payment' : 'Delivery & payment']
 
 /** Fresh prices and stock for what's in the cart, once per visit to the page. */
 function useRefreshCart(lines: CartLine[], ready: boolean) {
@@ -60,16 +60,16 @@ export function useCartBill() {
   return { lines, rx, ready, count, rate, rules, subtotal: bill?.subtotal ?? subtotal, bill, flagged: q?.flagged ?? [], priced: Boolean(q) || !LIVE }
 }
 
-export function billRows(lines: CartLine[], bill: ReturnType<typeof pharmacyBill> | null, plan: string | null): SummaryRow[] {
+export function billRows(lines: CartLine[], bill: ReturnType<typeof pharmacyBill> | null, plan: string | null, pickup = false): SummaryRow[] {
   const rows: SummaryRow[] = [{ label: `Item total (${lines.length})`, value: rupees(bill?.subtotal ?? 0) }]
   if (bill?.memberSaving) rows.push({ label: `KDC+ Plus saving${plan ? ` (${plan})` : ''}`, value: `−${rupees(bill.memberSaving)}`, tone: 'saving' })
-  rows.push({ label: 'Delivery fee', value: !bill ? '…' : bill.deliveryFee ? rupees(bill.deliveryFee) : 'FREE', tone: bill && !bill.deliveryFee ? 'saving' : 'default' })
+  rows.push({ label: pickup ? 'Store pickup' : 'Delivery fee', value: !bill ? '…' : bill.deliveryFee ? rupees(bill.deliveryFee) : 'FREE', tone: bill && !bill.deliveryFee ? 'saving' : 'default' })
   return rows
 }
 
 export function CartScreen() {
   const router = useRouter()
-  const { lines, rx, ready, rate, bill, flagged } = useCartBill()
+  const { lines, rx, ready, rate, rules, bill, flagged } = useCartBill()
   useRefreshCart(lines, ready)
   const coverage = rxCoverage(lines, rx)
   const outOfStock = lines.filter((l) => !l.item.inStock)
@@ -125,15 +125,15 @@ export function CartScreen() {
   return (
     <>
       <PageHeader title="Cart" subtitle={`${lines.length} ${lines.length === 1 ? 'item' : 'items'}`} back={{ href: '/my/pharmacy', label: 'Pharmacy' }} />
-      <Stepper steps={FLOW_STEPS} current={0} />
+      <Stepper steps={flowSteps(rules?.pickup)} current={0} />
       <FlowLayout
         summary={
           <SummaryCard
             title="Bill summary"
-            rows={billRows(lines, bill, rate?.plan ?? null)}
+            rows={billRows(lines, bill, rate?.plan ?? null, rules?.pickup)}
             total={bill?.total ?? 0}
             totalLabel="Total payable"
-            note={bill?.toFree ? `Add ${rupees(bill.toFree)} more for free delivery.` : 'Delivery slot and payment are chosen at checkout.'}
+            note={bill?.toFree ? `Add ${rupees(bill.toFree)} more for free delivery.` : `${rules?.pickup ? 'Pickup time' : 'Delivery slot'} and payment are chosen at checkout.`}
             action={
               <Button size="lg" className="w-full shadow-cta" onClick={proceed} disabled={!bill}>
                 {coverage.covered ? 'Proceed to checkout' : 'Add prescription'}

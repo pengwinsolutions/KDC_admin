@@ -569,7 +569,7 @@ type NewValues = typeof EMPTY_DOCTOR
 export function NewDoctorScreen({ forHospital = false }: { forHospital?: boolean }) {
   const router = useRouter()
   const readOnly = !can(forHospital ? 'hospital.edit' : 'doctors.edit')
-  const home = forHospital ? '/hospital' : '/doctors'
+  const home = forHospital ? '/hospital/applications' : '/doctors'
   const councils = useResource(listCouncilOptions, 'councils')
   const specialties = useResource(listSpecialtyOptions, 'specialties')
   const [v, setV] = useState<NewValues>(EMPTY_DOCTOR)
@@ -718,7 +718,7 @@ export function NewDoctorScreen({ forHospital = false }: { forHospital?: boolean
 
   return (
     <form onSubmit={submit} noValidate>
-      <Link href={home} onClick={leave} className="mb-2 inline-flex items-center gap-1 text-body-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="size-4" />{forHospital ? 'My doctors' : 'All doctors'}</Link>
+      <Link href={home} onClick={leave} className="mb-2 inline-flex items-center gap-1 text-body-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="size-4" />{forHospital ? 'Applications' : 'All doctors'}</Link>
       <PageHeader title="Add a doctor" description="Creates their account with all their registration details. Name and mobile are enough to start; the doctor can add the rest in the app." />
       {readOnly ? <p className="mb-4 flex items-center gap-2 rounded-chip bg-ink-50 px-3 py-2 text-body-sm text-ink-600"><Lock className="size-4" />{forHospital ? 'Adding doctors needs the Hospital permission.' : 'Adding doctors needs the Doctors edit permission.'}</p> : null}
       {general ? <p role="alert" className="mb-4 rounded-chip bg-critical-50 px-3 py-2 text-body-sm text-critical-700">{general}</p> : null}

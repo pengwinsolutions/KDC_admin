@@ -448,7 +448,7 @@ export function PharmacyScreen() {
   ]
 
   const orderActions = (o: PharmacyOrder): RowAction[] => {
-    const next = nextOrderStatus(o.status)
+    const next = o.rxRequired && !o.rxVerified ? null : nextOrderStatus(o.status) // the server won't move it on before the prescription is verified
     return [
       { label: 'View order', icon: Eye, onSelect: () => setSelected(o) },
       ...(canAssign(o) ? [{ label: o.pharmacyId || opsOf(o)?.handedBackAt ? 'Reassign pharmacy' : 'Assign to pharmacy', icon: Store, onSelect: () => void assign(o) }] : []),
@@ -486,7 +486,7 @@ export function PharmacyScreen() {
   ]
 
   const s = stats.data
-  const next = selected ? nextOrderStatus(selected.status) : null
+  const next = selected && !(selected.rxRequired && !selected.rxVerified) ? nextOrderStatus(selected.status) : null
   return (
     <>
       <PageHeader title="Pharmacy" description="Medicine orders and partner stores." actions={canEdit ? <Button variant="secondary" onClick={() => setOnboarding(true)}><Plus />Onboard a pharmacy</Button> : null} />

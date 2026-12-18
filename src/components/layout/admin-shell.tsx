@@ -7,9 +7,9 @@ import { errorText } from '@/lib/api/errors'
 import { loadReference } from '@/services/live/reference.service'
 import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/portal'
-import { can, kindOf, useSessionStore } from '@/store/session.store'
+import { kindOf, useSessionStore } from '@/store/session.store'
 import { WrongPortal } from './wrong-portal'
-import { ALL_NAV, activeHref, visibleNav } from './nav'
+import { ALL_NAV, activeHref, mayOpen, visibleNav } from './nav'
 import { Skeleton } from '@/components/ui/skeleton'
 import { NoAccess } from './no-access'
 import { GlobalOverlays } from './overlays'
@@ -48,7 +48,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   // Live: a page this admin's role can't open. The dashboard sends them to their first screen instead.
   const page = ALL_NAV.find((n) => n.href === activeHref(pathname))
-  const blocked = LIVE && Boolean(session) && Boolean(page?.perm) && !can(page!.perm!)
+  const blocked = LIVE && Boolean(session) && Boolean(page) && !mayOpen(page!)
   const home = visibleNav()[0]?.items[0]?.href
   useEffect(() => {
     if (blocked && pathname === '/dashboard' && home && home !== '/dashboard') router.replace(home)

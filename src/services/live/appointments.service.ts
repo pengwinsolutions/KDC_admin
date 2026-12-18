@@ -5,7 +5,7 @@ import type { Appointment, AppointmentStatus, ListParams, Paged } from '@/types'
 import { SPECIALTIES } from './reference.service'
 
 /** The backend's admin appointment view (GET /admin/appointments). */
-interface ApiAppointment {
+export interface ApiAppointment {
   id: string
   status: 'pending_payment' | 'requested' | 'confirmed' | 'waiting' | 'in_progress' | 'completed' | 'cancelled' | 'no_show'
   mode: Appointment['mode']
@@ -42,7 +42,7 @@ const STATUS: Record<ApiAppointment['status'], AppointmentStatus> = {
   no_show: 'no_show',
 }
 
-const toRow = (a: ApiAppointment): Appointment => ({
+export const toRow = (a: ApiAppointment): Appointment => ({
   id: a.id,
   patientId: a.patient.code,
   patientName: a.patient.name,
@@ -83,12 +83,15 @@ const slug = (name: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
 
+/** A hospital's own logins have the same calls for their own doctors' visits. */
+const base = (forHospital: boolean) => (forHospital ? '/admin/hospital/appointments' : '/admin/appointments')
+
 /** GET /admin/appointments */
-export const listAppointments = (params: ListParams): Promise<Paged<Appointment>> =>
+export const listAppointments = (params: ListParams, forHospital = false): Promise<Paged<Appointment>> =>
   pagedList(params, async (p) =>
     mapPage(
       await api.get<Paged<ApiAppointment>>(
-        '/admin/appointments',
+        base(forHospital),
         listQuery(p, {
           sort: { scheduledAt: 'scheduledAt', fee: 'fee', status: 'status', id: null, patientName: null, doctorName: null, specialty: null, mode: null },
           filters: {
@@ -102,10 +105,10 @@ export const listAppointments = (params: ListParams): Promise<Paged<Appointment>
     ),
   )
 
-/** GET /admin/appointments/summary: today's counts. "Upcoming" is every confirmed booking still to come, not just today's. */
+/** GET /admin/appointments/summary: today's counts. "Upcoming" is every confirmed booking still to come, not just today's; "unclosed" is every past visit nobody closed (absent on older servers). */
 export async function getAppointmentSummary() {
-  const s = await api.get<{ today: number; waiting: number; inProgress: number; completedToday: number; cancelledOrNoShow: number; pendingPayment: number; upcoming: number }>('/admin/appointments/summary')
-  return { total: s.today, waiting: s.waiting, inProgress: s.inProgress, completed: s.completedToday, upcoming: s.upcoming, cancelled: s.cancelledOrNoShow }
+  const s = await api.get<{ today: number; waiting: number; inProgress: number; completedToday: number; cancelledOrNoShow: number; pendingPayment: number; upcoming: number; unclosed?: number }>('/admin/appointments/summary')
+  return { total: s.today, waiting: s.waiting, inProgress: s.inProgress, completed: s.completedToday, upcoming: s.upcoming, cancelled: s.cancelledOrNoShow, unclosed: s.unclosed }
 }
 
 /** GET /admin/appointments/:code (the view is recorded in the audit log). */
@@ -158,10 +161,10 @@ export interface ReplacementDoctor {
 }
 
 /** GET /admin/appointments/:code/replacement-doctors: same specialty only, who is free at its time first. */
-export const listReplacementDoctors = (id: string, q: string): Promise<ReplacementDoctor[]> =>
-  api.get<ReplacementDoctor[]>(`/admin/appointments/${encodeURIComponent(id)}/replacement-doctors${q ? `?q=${encodeURIComponent(q)}` : ''}`)
+export const listReplacementDoctors = (id: string, q: string, forHospital = false): Promise<ReplacementDoctor[]> =>
+  api.get<ReplacementDoctor[]>(`${base(forHospital)}/${encodeURIComponent(id)}/replacement-doctors${q ? `?q=${encodeURIComponent(q)}` : ''}`)
 
 /** POST /admin/appointments/:code/change-doctor {doctorCode, date?, time?}: without a time it keeps the current one. */
-export async function changeAppointmentDoctor(id: string, doctorCode: string, at?: { date: string; time: string }): Promise<Appointment> {
-  return toRow(await api.post<ApiAppointment>(`/admin/appointments/${encodeURIComponent(id)}/change-doctor`, { doctorCode, ...at }))
+export async function changeAppointmentDoctor(id: string, doctorCode: string, at?: { date: string; time: string }, forHospital = false): Promise<Appointment> {
+  return toRow(await api.post<ApiAppointment>(`${base(forHospital)}/${encodeURIComponent(id)}/change-doctor`, { doctorCode, ...at }))
 }

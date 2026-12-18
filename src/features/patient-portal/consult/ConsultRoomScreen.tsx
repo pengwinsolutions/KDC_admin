@@ -36,7 +36,8 @@ import { useSessionStore } from '@/store/session.store'
 // Types only: the SDK itself is loaded on demand in the browser (useVideoSdkCall).
 import type { Meeting as VsMeeting, Participant as VsParticipant, Stream as VsStream } from '@videosdk.live/js-sdk'
 import { MODE, clock, freeCancelUntil, modeOf, useCareRules, useLoad } from './shared'
-import { NotFound, canEnterRoom, phaseNote, phaseOf, statusHeadline } from './appointment-ui'
+import { NotFound, canEnterRoom, isUpcoming, phaseNote, phaseOf, refundAfterMinutes, statusHeadline } from './appointment-ui'
+import { useVisibleInterval } from '../pharmacy/parts'
 import { useCallTile } from './consult-call-tile'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 
@@ -120,9 +121,12 @@ function Closed({ a, title, body, action }: { a: ConsultAppointment; title: stri
 export function ConsultRoomScreen({ code }: { code: string }) {
   const appt = useLoad(() => getConsultAppointment(code), code)
   const rules = useCareRules()
-  const a = appt.data
+  const a = appt.data ?? appt.stale
+  // Until the room opens; once it does, Room_ follows the session itself.
+  const waiting = Boolean(a && modeOf(a.mode) !== 'clinic' && (a.status === 'pending_payment' || (isUpcoming(a) && !canEnterRoom(phaseOf(a, rules)))))
+  useVisibleInterval(appt.reload, 30_000, waiting)
   if (appt.status === 404) return <NotFound what="Appointment" back={{ href: '/my/appointments', label: 'All appointments' }} />
-  if (appt.error) return <div className="rounded-card bg-white shadow-tile"><ErrorState message={appt.error} onRetry={appt.reload} /></div>
+  if (appt.error && !a) return <div className="rounded-card bg-white shadow-tile"><ErrorState message={appt.error} onRetry={appt.reload} /></div>
   if (!a) return <CardSkeleton rows={6} />
   const detail = `/my/appointments/${encodeURIComponent(code)}`
   // Check the appointment before entering: the server would refuse, and the room would poll in vain.
@@ -135,7 +139,7 @@ export function ConsultRoomScreen({ code }: { code: string }) {
   const phase = phaseOf(a, rules)
   if (phase === 'overdue') return <Closed a={a} title="This appointment’s time has passed" body={phaseNote(a, rules) ?? ''} action={{ href: '/my/help', label: 'Contact support' }} />
   if (!canEnterRoom(phase)) {
-    return <Closed a={a} title="The waiting room isn’t open yet" body={`It opens ${rules.waitingRoomOpensMinutes} minutes before the start, at ${freeCancelUntil(a.startsAt, rules.waitingRoomOpensMinutes)}. Come back then.`} />
+    return <Closed a={a} title="The waiting room isn’t open yet" body={`It opens ${rules.waitingRoomOpensMinutes} minutes before the start, at ${freeCancelUntil(a.startsAt, rules.waitingRoomOpensMinutes)}. This page lets you in then, or come back later.`} />
   }
   return <Room_ a={a} />
 }
@@ -296,11 +300,11 @@ function Room_({ a: opened }: { a: ConsultAppointment }) {
               </div>
             </div>
             {a.lateMinutes && !isOver ? (
-              <p className="mt-4 rounded-tile bg-caution-50 px-3 py-2.5 text-body-sm text-caution-800">{statusHeadline(a, rules)}. You’re next in line. If the doctor hasn’t started {rules.doctorLateRefundMinutes} minutes after the scheduled time while you wait here, it’s cancelled and refunded in full automatically.</p>
+              <p className="mt-4 rounded-tile bg-caution-50 px-3 py-2.5 text-body-sm text-caution-800">{statusHeadline(a, rules)}. You’re next in line. If the doctor hasn’t started {refundAfterMinutes(a, rules)} minutes after the scheduled time while you wait here, it’s cancelled and refunded in full automatically.</p>
             ) : null}
             {rescheduleHref ? (
               <div className="mt-4 rounded-tile bg-caution-50 px-3 py-2.5 text-body-sm text-caution-800">
-                <p><strong>{a.doctor?.name ?? 'The doctor'} hasn’t joined yet.</strong> Choose another time for free, or keep waiting: if the doctor doesn’t join within {rules.doctorLateRefundMinutes} minutes of the start, you’re refunded automatically.</p>
+                <p><strong>{a.doctor?.name ?? 'The doctor'} hasn’t joined yet.</strong> Choose another time for free, or keep waiting: if the doctor doesn’t join within {refundAfterMinutes(a, rules)} minutes of the scheduled time, you’re refunded automatically.</p>
                 <Button asChild size="sm" className="mt-3 w-full"><Link href={rescheduleHref}>Reschedule for free</Link></Button>
               </div>
             ) : null}

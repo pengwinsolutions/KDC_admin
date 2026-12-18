@@ -78,7 +78,7 @@ export function PatientReportDetailScreen({ code }: { code: string }) {
     <div>
       <PageHeader
         title={r.name}
-        subtitle={[r.lab, r.branch, date(r.reportedAt ?? r.collectedAt)].filter(Boolean).join(' · ')}
+        subtitle={[r.person, r.lab, r.branch, date(r.reportedAt ?? r.collectedAt)].filter(Boolean).join(' · ')}
         back={{ href: '/my/reports', label: 'Lab reports' }}
         badge={<Badge tone={ready ? 'vital' : 'ink'} dot>{ready ? 'Ready' : 'Processing'}</Badge>}
         actions={

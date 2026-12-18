@@ -27,7 +27,7 @@ export function NewOrderButton() {
       <DialogContent title="New order" description="What would you like to order?" className="max-w-md">
         <DialogBody className="space-y-2.5 pb-5">
           <div className={cn('grid gap-2.5', pharmacyOn && diagnosticsOn && 'grid-cols-2')}>
-            {pharmacyOn ? <OrderCard href="/my/pharmacy" onPick={close} icon={Pill} title="Order medicines" body="Delivered to your door" tone="brand" /> : null}
+            {pharmacyOn ? <OrderCard href="/my/pharmacy" onPick={close} icon={Pill} title="Order medicines" body="From trusted pharmacies" tone="brand" /> : null}
             {diagnosticsOn ? <OrderCard href="/my/lab-tests" onPick={close} icon={FlaskConical} title="Book a test" body="Collected at home" tone="vital" /> : null}
           </div>
           {pharmacyOn ? (

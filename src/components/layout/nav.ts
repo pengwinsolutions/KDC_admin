@@ -1,5 +1,5 @@
 import { can } from '@/store/session.store'
-import { Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, Hospital, LayoutDashboard, Microscope, Percent, Pill, ScrollText, Settings, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
+import { CalendarCheck2, MessagesSquare, UserRoundMinus, UserRoundSearch, AlarmClock, ArrowLeftRight, ClipboardPen, FileWarning, MonitorDot, Timer, UserRoundX, UserSearch,  Ban, CalendarOff, CalendarRange, CalendarX2, IndianRupee, Star, UserPlus, UserX, Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, CalendarDays, Clock4, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Pill, ScrollText, Settings, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
 import type { ComponentType } from 'react'
 
 export interface NavItem {
@@ -9,8 +9,8 @@ export interface NavItem {
   /** labs: home collections unassigned + reports overdue + collection codes locked. pharmacy: partner change requests + documents to review. */
   badge?: 'verification' | 'approvals' | 'support' | 'notifications' | 'labs' | 'pharmacy'
   gold?: boolean
-  /** The permission needed to open it (live mode). None: every admin. */
-  perm?: string
+  /** The permission needed to open it (live mode); of several, any one. None: every admin. */
+  perm?: string | string[]
   /** Hidden from admins who hold this (they have the full page instead). */
   unless?: string
 }
@@ -20,10 +20,67 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard.view' },
     { href: '/reports', label: 'Reports & analytics', icon: BarChart3, perm: 'reports.view' },
   ] },
+  // A hospital's own logins, for its own doctors only: hospital_business, hospital and hospital_audit each open their own groups.
+  { group: 'Hospital', items: [
+    { href: '/hospital/dashboard', label: 'Dashboard', icon: LayoutDashboard, perm: ['hospital_business.edit', 'hospital.edit', 'hospital_audit.view'], unless: 'doctors.view' },
+  ] },
+  { group: 'Appointments', items: [
+    { href: '/hospital/today', label: 'Today', icon: CalendarDays, perm: 'hospital_business.edit', unless: 'doctors.view' },
+    { href: '/hospital/needs-doctor', label: 'Needs a doctor', icon: UserRoundSearch, perm: 'hospital_business.edit', unless: 'doctors.view' },
+    { href: '/hospital/appointments', label: 'All appointments', icon: CalendarClock, perm: 'hospital_business.edit', unless: 'doctors.view' },
+    { href: '/hospital/completed', label: 'Completed', icon: CalendarCheck2, perm: 'hospital_business.edit', unless: 'doctors.view' },
+    { href: '/hospital/cancellations', label: 'Cancellations', icon: CalendarX2, perm: 'hospital_business.edit', unless: 'doctors.view' },
+    { href: '/hospital/patient-no-shows', label: 'No-shows', icon: UserRoundMinus, perm: 'hospital_business.edit', unless: 'doctors.view' },
+  ] },
+  { group: 'Business', items: [
+    { href: '/hospital/reports', label: 'Reports', icon: BarChart3, perm: 'hospital_business.edit', unless: 'doctors.view' },
+    { href: '/hospital/earnings', label: 'Earnings', icon: Wallet, perm: 'hospital_business.edit', unless: 'doctors.view' },
+    { href: '/hospital/payments', label: 'Payments', icon: HandCoins, perm: 'hospital_business.edit', unless: 'doctors.view' },
+    { href: '/hospital/fees', label: 'Doctors & fees', icon: IndianRupee, perm: 'hospital_business.edit', unless: 'doctors.view' },
+  ] },
+  { group: 'Teamwork', items: [
+    { href: '/hospital/requests', label: 'Team requests', icon: MessagesSquare, perm: ['hospital_business.edit', 'hospital.edit'], unless: 'doctors.view' },
+  ] },
+  { group: 'Doctors', items: [
+    { href: '/hospital', label: 'My doctors', icon: Stethoscope, perm: 'hospital.edit', unless: 'doctors.view' },
+    { href: '/hospital/new', label: 'Add doctor', icon: UserPlus, perm: 'hospital.edit', unless: 'doctors.view' },
+    { href: '/hospital/applications', label: 'Applications', icon: ClipboardCheck, perm: 'hospital.edit', unless: 'doctors.view' },
+  ] },
+  { group: 'Availability', items: [
+    { href: '/hospital/schedules', label: 'Schedules', icon: CalendarRange, perm: ['hospital.edit', 'hospital_business.edit'], unless: 'doctors.view' },
+    { href: '/hospital/leave', label: 'Leave & time off', icon: CalendarOff, perm: ['hospital.edit', 'hospital_business.edit'], unless: 'doctors.view' },
+  ] },
+  { group: 'Quality', items: [
+    { href: '/hospital/reviews', label: 'Patient reviews', icon: Star, perm: 'hospital.edit', unless: 'doctors.view' },
+  ] },
+  { group: 'Audit', items: [
+    { href: '/hospital/findings', label: 'Audit findings', icon: ClipboardPen, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+    { href: '/hospital/scorecards', label: 'Doctor scorecards', icon: Gauge, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+    { href: '/hospital/audit', label: 'Working hours', icon: Clock4, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+    { href: '/hospital/consultations', label: 'Consultations', icon: Activity, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+  ] },
+  { group: 'Checks', items: [
+    { href: '/hospital/late', label: 'Joined late', icon: AlarmClock, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+    { href: '/hospital/missed', label: 'Didn’t come', icon: UserX, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+    { href: '/hospital/doctor-cancelled', label: 'Cancelled by doctor', icon: Ban, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+    { href: '/hospital/no-shows', label: 'Patient didn’t come', icon: UserRoundX, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+    { href: '/hospital/short', label: 'Very short', icon: Timer, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+    { href: '/hospital/left-open', label: 'Left open', icon: MonitorDot, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+    { href: '/hospital/no-records', label: 'No notes or prescription', icon: FileWarning, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+    { href: '/hospital/refunds', label: 'Cancellations & refunds', icon: Undo2, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+  ] },
+  { group: 'Records', items: [
+    { href: '/hospital/doctor-activity', label: 'Doctor activity', icon: UserSearch, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+    { href: '/hospital/doctor-changes', label: 'Doctor changes', icon: ArrowLeftRight, perm: ['hospital_audit.view', 'hospital.edit', 'hospital_business.edit'], unless: 'doctors.view' },
+    { href: '/hospital/registrations', label: 'Registrations', icon: BadgeCheck, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
+    { href: '/hospital/activity', label: 'Employee activity', icon: ScrollText, perm: 'hospital_audit.view', unless: 'doctors.view' },
+  ] },
+  { group: 'Team', items: [
+    { href: '/hospital/team', label: 'Employees', icon: Users, perm: 'hospital_team.edit', unless: 'doctors.view' },
+    { href: '/hospital/roles', label: 'Roles & access', icon: ShieldCheck, perm: 'hospital_team.edit', unless: 'doctors.view' },
+  ] },
   { group: 'People', items: [
     { href: '/patients', label: 'Patients', icon: Users, perm: 'patients.view' },
-    // A hospital's own login: the doctors it added.
-    { href: '/hospital', label: 'My doctors', icon: Hospital, perm: 'hospital.edit', unless: 'doctors.view' },
     { href: '/doctors', label: 'Doctors', icon: Stethoscope, perm: 'doctors.view' },
     { href: '/doctors/verification', label: 'Verification queue', icon: ClipboardCheck, badge: 'verification', perm: 'verification.view' },
     { href: '/doctors/approvals', label: 'Approvals', icon: BadgeCheck, badge: 'approvals', perm: 'verification.view' },
@@ -87,7 +144,14 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   ] },
 ]
 
-export const mayOpen = (i: NavItem) => (!i.perm || can(i.perm)) && !(i.unless && can(i.unless))
+export const mayOpen = (i: NavItem) => (!i.perm || [i.perm].flat().some(can)) && !(i.unless && can(i.unless))
+
+/** Whose hospital panel it is, shown under the logo. */
+export function hospitalTeam() {
+  if (can('hospital_team.edit')) return 'Hospital admin'
+  const teams = [['hospital_business.edit', 'Business team'], ['hospital.edit', 'Doctors team'], ['hospital_audit.view', 'Audit team']].filter(([p]) => can(p))
+  return teams.length === 1 ? teams[0][1] : 'KDC+ partner'
+}
 
 /** The groups and items this admin may open. */
 export const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.filter(mayOpen) })).filter((g) => g.items.length)

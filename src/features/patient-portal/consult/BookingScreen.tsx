@@ -16,7 +16,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Clock, Info, Lock, MapPin, ShieldCheck, Sparkles, XCircle } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Info, Lock, MapPin, ShieldCheck, Sparkles, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
 import { ErrorState } from '@/components/data/primitives'
@@ -38,10 +38,11 @@ import {
   type ConsultMode,
   type DoctorDetail,
 } from '@/services/portal/patient-consult'
-import { BOOKABLE_MODES, DateSkeleton, DateStrip, MODE, SlotGrid, SlotSkeleton, addDays, clock, consultMinutes, doctorSpecialty, freeCancelUntil, isMode, longDate, shortDate, slotLabel, todayIst, useCareRules, useLoad, usePlus } from './shared'
+import { BOOKABLE_MODES, DateSkeleton, DateStrip, MODE, SlotGrid, SlotSkeleton, addDays, clock, doctorSpecialty, freeCancelUntil, isMode, longDate, shortDate, slotLabel, todayIst, useCareRules, useLoad, usePlus } from './shared'
 import { NotFound, OpenHolds } from './appointment-ui'
 import { pendingKey } from './pending-reports'
 import { PendingReportsCard } from './visit-reports'
+import { useNow } from '../../pharmacy-portal/order-wave2'
 
 const STEPS = ['Type', 'Date', 'Slot', 'Pay']
 type Step = 'type' | 'date' | 'slot' | 'pay'
@@ -90,6 +91,7 @@ export function BookingScreen({ code }: { code: string }) {
   const sp = useSearchParams()
   const rules = useCareRules()
   const plus = usePlus()
+  const now = useNow()
   const doc = useLoad(() => getDoctor(code), code)
   const d = doc.data
 
@@ -358,7 +360,7 @@ export function BookingScreen({ code }: { code: string }) {
     ...(mode ? [{ label: 'Consultation type', value: MODE[mode].verb }] : []),
     ...(date && !dayProblem ? [{ label: 'Date', value: shortDate(date) }] : []),
     ...(time && !dayProblem && !timeProblem ? [{ label: 'Time', value: clock(time) }] : []),
-    ...(mode ? [{ label: 'Duration', value: `${consultMinutes(mode)} minutes` }] : []),
+    ...(daySlots ? [{ label: 'Duration', value: `${daySlots.slotMinutes} minutes` }] : []),
     ...(mode ? [{ label: 'Consultation fee', value: followUp && !held ? 'Free follow-up' : rupees(listedFee) }, { label: 'Platform fee', value: rupees(bill.platformFee) }] : []),
     ...(bill.discount ? [{ label: bill.label, value: `− ${rupees(bill.discount)}`, tone: 'saving' as const }] : []),
   ]
@@ -431,7 +433,6 @@ export function BookingScreen({ code }: { code: string }) {
                     </div>
                     <div className="mt-4 flex items-center justify-between border-t border-ink-50 pt-3">
                       <span className="flex gap-2">
-                        <Badge><Clock className="size-3" aria-hidden />{consultMinutes(m)} min</Badge>
                         {m === 'clinic' ? <Badge>Physical exam</Badge> : null}
                       </span>
                       <span className="flex items-center gap-1 font-display font-extrabold text-ink-900">
@@ -456,7 +457,7 @@ export function BookingScreen({ code }: { code: string }) {
               const I = MODE[mode].Icon
               return <I className="size-4" aria-hidden />
             })()}
-            {MODE[mode].verb} · {consultMinutes(mode)} min · {rupees(fee)}
+            {MODE[mode].verb}{daySlots ? ` · ${daySlots.slotMinutes} min` : ''} · {rupees(fee)}
             <button type="button" className="ml-auto text-caption font-semibold underline-offset-2 hover:underline" onClick={() => go({ step: 'type' })}>Change</button>
           </p>
         ) : null}
@@ -581,7 +582,7 @@ export function BookingScreen({ code }: { code: string }) {
                 Subscriber rate applied · You save {rupees(bill.discount)} on this booking
               </p>
             ) : null}
-            {free ? null : (
+            {free || new Date(`${date}T${time}:00+05:30`).getTime() - rules.freeCancelMinutes * 60_000 <= now ? null : (
               <p className="flex items-start gap-3 rounded-tile bg-brand-50 px-4 py-3 text-body-sm text-brand-800">
                 <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
                 <span>
