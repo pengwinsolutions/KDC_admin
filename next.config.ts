@@ -27,11 +27,15 @@ export default function config(phase: string): NextConfig {
   if (phase === PHASE_PRODUCTION_BUILD && !process.env.NEXT_PUBLIC_KDC_API_URL && process.env.KDC_ALLOW_DEMO !== '1') {
     throw new Error('NEXT_PUBLIC_KDC_API_URL is not set, so this build would be the demo. Set it, or set KDC_ALLOW_DEMO=1 to build the demo on purpose.')
   }
-  if (phase === PHASE_PRODUCTION_SERVER) {
-    // Normally the export is served by scripts/serve.mjs; if a host runs a Next server instead, it sends the same headers.
+  if (phase === PHASE_PRODUCTION_BUILD || phase === PHASE_PRODUCTION_SERVER) {
+    // Normally the export is served by scripts/serve.mjs. A host that runs `next start` instead (the live one does) sends
+    // the same headers, which Next reads from the build's routes-manifest, so the build must declare them too.
     const pairs = (p: string) => (headersFor(p) as [string, string][]).map(([key, value]) => ({ key, value }))
     return {
       ...nextConfig,
+      // Exported only by `next build`: `next dev` stays a normal dev server, so /patients/<any id> works
+      // there too (a dev server with output: 'export' refuses params generateStaticParams didn't list).
+      ...(phase === PHASE_PRODUCTION_BUILD ? { output: 'export' as const } : {}),
       headers: async () => [
         { source: '/:path*', headers: pairs('/') },
         { source: '/pharmacy-portal/:path*', headers: pairs('/pharmacy-portal') },
@@ -41,7 +45,5 @@ export default function config(phase: string): NextConfig {
       ],
     }
   }
-  // Exported only by `next build`: `next dev` stays a normal dev server, so /patients/<any id> works
-  // there too (a dev server with output: 'export' refuses params generateStaticParams didn't list).
-  return phase === PHASE_PRODUCTION_BUILD ? { ...nextConfig, output: 'export' } : nextConfig
+  return nextConfig
 }

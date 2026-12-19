@@ -161,12 +161,8 @@ export const PROVIDERS: Record<string, ProviderMeta> = {
     title: 'Google Maps',
     purpose: 'Maps and address search in the apps and this panel.',
     docs: 'https://console.cloud.google.com/google/maps-apis/credentials',
-    config: [
-      { name: 'androidKey', label: 'Android key (public)', placeholder: 'AIza…', nullable: true, hint: 'Restrict it to the KDC+ Android apps in Google Cloud.' },
-      { name: 'iosKey', label: 'iOS key (public)', placeholder: 'AIza…', nullable: true },
-      { name: 'webKey', label: 'Web key (public)', placeholder: 'AIza…', nullable: true, hint: 'Restrict it to this panel’s address.' },
-    ],
-    secrets: [{ name: 'serverKey', label: 'Server key', hint: 'Used only by the server (geocoding, distances).' }],
+    config: [],
+    secrets: [{ name: 'serverKey', label: 'Server key', hint: 'Used only by the server. In Google Cloud, restrict it to the API server’s IP address.' }],
   },
   'storage.local': {
     title: 'Local disk',
