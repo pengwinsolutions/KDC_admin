@@ -102,8 +102,40 @@ export interface SupportTicket {
   updatedAt: string
   /** The KDC+ reference the requester quoted (appointment, order, membership…), if any. */
   bookingRef?: string
+  /** The last day to answer a data-rights request (DPDP: 90 days); null for other tickets and finished ones. */
+  dueAt?: string | null
   thread: TicketMessage[]
 }
+
+export type BreachStatus = 'open' | 'contained' | 'closed'
+
+/** A personal data breach in the register (DPDP Act, CERT-In directions). `id` is its code. */
+export interface Breach {
+  id: string
+  title: string
+  description: string
+  occurredAt: string | null
+  discoveredAt: string
+  location: string | null
+  affectedCount: number | null
+  likelyImpact: string | null
+  mitigation: string | null
+  safetySteps: string | null
+  cause: string | null
+  remedialMeasures: string | null
+  status: BreachStatus
+  certInReportedAt: string | null
+  boardIntimatedAt: string | null
+  boardReportedAt: string | null
+  peopleNotifiedAt: string | null
+  peopleNotified: number
+  /** CERT-In: 6 hours after discovery; the Data Protection Board's detailed report: 72 hours. */
+  deadlines: { certIn: string; boardReport: string }
+  createdAt: string
+  updatedAt: string
+}
+/** What can be written; null clears. */
+export type BreachInput = Partial<Omit<Breach, 'id' | 'peopleNotifiedAt' | 'peopleNotified' | 'deadlines' | 'createdAt' | 'updatedAt'>>
 
 export type AdminStatus = 'active' | 'invited' | 'disabled'
 

@@ -49,6 +49,7 @@ import { useSessionStore } from '@/store/session.store'
 import { Avatar, Badge, CardSkeleton, EmptyState, PageHeader, Section, Tile } from './ui/premium'
 import { ConfirmDialog, leaveOk, useUnsavedGuard } from './common'
 import { AddressDialog, MemberDialog, ProfileFields, profileErrors, serverErrors } from './account/forms'
+import { ConsentsSection, NomineeSection } from './account/privacy'
 import { adoptMe } from './account/session'
 
 type Tab = 'personal' | 'family' | 'addresses' | 'settings'
@@ -246,7 +247,7 @@ function PersonalForm({ me, onDone, onDirty }: { me: MeView; onDone: (saved: boo
     onDirty(dirty)
     return () => onDirty(false)
   }, [dirty, onDirty])
-  const local = profileErrors(v)
+  const local = profileErrors(v, initial.dob)
   const save = async () => {
     setTried(true)
     if (Object.values(local).some(Boolean)) return
@@ -603,6 +604,8 @@ function SettingsTab({ mobile }: { mobile?: string }) {
           </div>
         </Section>
       </div>
+      <NomineeSection />
+      <ConsentsSection />
       <DeleteAccountDialog open={deleting} onOpenChange={setDeleting} mobile={mobile} />
       <Dialog open={devices} onOpenChange={setDevices}>{devices ? <SessionsDialog onDone={() => setDevices(false)} /> : null}</Dialog>
       <ConfirmDialog

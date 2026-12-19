@@ -12,7 +12,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
-import { count, dateTime } from '@/lib/format'
+import { nowMs } from '@/lib/clock'
+import { count, date, dateTime } from '@/lib/format'
 import { opts, plainOpts } from '@/lib/options'
 import { act } from '@/lib/task'
 import { cn } from '@/lib/utils'
@@ -35,9 +36,12 @@ const filters: FilterDef[] = [
   { key: 'assigned', label: 'Assignment', options: [{ value: 'yes', label: 'Assigned' }, { value: 'no', label: 'Unassigned' }] },
 ]
 
+/** Data-rights requests must be answered within the legal limit. */
+const DueBadge = ({ t }: { t: SupportTicket }) => (t.dueAt ? <StatusBadge label={`Reply due by ${date(t.dueAt)}`} tone={Date.parse(t.dueAt) < nowMs() ? 'danger' : 'pending'} /> : null)
+
 const columns: Column<SupportTicket>[] = [
   { key: 'id', header: 'Ticket', sortable: true, cell: (t) => <span className="tnum font-medium whitespace-nowrap text-ink-700">{t.id}</span>, csv: (t) => t.id },
-  { key: 'subject', header: 'Subject', sortable: true, cell: (t) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{t.subject}</div><div className="truncate text-caption text-ink-400">{t.requesterType}: {t.requesterName}</div></div>, csv: (t) => t.subject },
+  { key: 'subject', header: 'Subject', sortable: true, cell: (t) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{t.subject}</div><div className="truncate text-caption text-ink-400">{t.requesterType}: {t.requesterName}</div><DueBadge t={t} /></div>, csv: (t) => t.subject },
   { key: 'category', header: 'Category', sortable: true, hideBelow: 'lg', cell: (t) => t.category, csv: (t) => t.category },
   { key: 'priority', header: 'Priority', sortable: true, cell: (t) => <StatusBadge label={t.priority} tone={PRIORITY_TONE[t.priority]} />, csv: (t) => t.priority },
   { key: 'assignee', header: 'Assignee', hideBelow: 'md', cell: (t) => t.assignee ?? <span className="text-ink-300">Unassigned</span>, csv: (t) => t.assignee ?? '' },
@@ -136,7 +140,7 @@ function TicketDrawer({ id, onChanged }: { id: string; onChanged: () => void }) 
   }
 
   return (
-    <SheetContent title={t.subject} description={`${t.id} · ${t.category}`} badge={<StatusBadge status={t.status} />} footer={!canEdit ? undefined :
+    <SheetContent title={t.subject} description={`${t.id} · ${t.category}`} badge={<><StatusBadge status={t.status} /><DueBadge t={t} /></>} footer={!canEdit ? undefined :
       <div className="w-full">
         <Label htmlFor="reply">{internal ? 'Internal note' : 'Reply'}</Label>
         <Textarea id="reply" value={text} onChange={(e) => { setText(e.target.value); setInvalid(false) }} placeholder={internal ? 'Visible to the team only' : `Reply to ${t.requesterName}`} aria-invalid={invalid} />

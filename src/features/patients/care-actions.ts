@@ -10,7 +10,8 @@ import {
   updatePatientMedical,
   updatePatientMember,
 } from '@/services/patients.service'
-import type { PatientAddress, PatientDetail, PatientMedical } from '@/types'
+import { isMinor } from '@/services/portal/patient-account'
+import type { PatientAddress, PatientDetail, PatientMedical, PatientMemberInput } from '@/types'
 
 /**
  * Support's edits to a patient's family, medical details and addresses (e.g. on a call): the same
@@ -22,11 +23,15 @@ const BLOOD = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'].map((v) => ({ v
 const LABELS = [{ value: 'home', label: 'Home' }, { value: 'office', label: 'Office' }, { value: 'other', label: 'Other' }]
 const today = () => new Date().toISOString().slice(0, 10)
 const list = (v: unknown) => String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
+/** Optional here: the server asks for it (an error under this field) when a child's record has no consent yet. */
+const GUARDIAN = { name: 'guardian', label: 'Guardian’s consent', type: 'select' as const, full: true, options: [{ value: 'yes', label: 'Yes, their parent or legal guardian consents' }], placeholder: 'Not recorded', hint: 'Only for someone under 18, once their parent or guardian has agreed to KDC+ storing their health information.' }
+type MemberValues = { relation?: string; name: string; dob: string; gender: string; guardian: string }
+const memberInput = ({ guardian, ...v }: MemberValues): PatientMemberInput => ({ ...v, ...(guardian && isMinor(v.dob) ? { guardianConsent: true } : {}) })
 const PIN = (v: unknown) => (/^[1-9]\d{5}$/.test(String(v)) ? undefined : 'A 6-digit PIN code.')
 const PHONE = (v: unknown) => (/^[6-9]\d{9}$/.test(String(v).replace(/\D/g, '').slice(-10)) ? undefined : 'A 10-digit mobile number.')
 
 export const addMember = (p: PatientDetail, done: () => void) =>
-  openForm<{ relation: string; name: string; dob: string; gender: string }>({
+  openForm<MemberValues>({
     title: `Add a family member · ${p.name}`,
     description: 'They can then be booked for consultations, lab tests and medicines from this account.',
     fields: [
@@ -34,27 +39,29 @@ export const addMember = (p: PatientDetail, done: () => void) =>
       { name: 'name', label: 'Full name', required: true, validate: (v) => (String(v).length < 2 ? 'At least 2 letters.' : undefined) },
       { name: 'dob', label: 'Date of birth', type: 'date', required: true, validate: (v) => (String(v) > today() ? 'Not in the future.' : undefined) },
       { name: 'gender', label: 'Gender', type: 'select', required: true, options: GENDERS },
+      GUARDIAN,
     ],
     submitLabel: 'Add member',
     onSubmit: async (v) => {
-      await act(() => addPatientMember(p.id, v), 'Family member added')
+      await act(() => addPatientMember(p.id, memberInput(v)), 'Family member added')
       done()
     },
   })
 
 export const editMember = (p: PatientDetail, m: PatientMedical, done: () => void) =>
-  openForm<{ relation?: string; name: string; dob: string; gender: string }>({
+  openForm<MemberValues>({
     title: `Edit ${m.name}`,
     fields: [
       ...(m.isSelf ? [] : [{ name: 'relation', label: 'Relation', type: 'select' as const, required: true, options: RELATIONS }]),
       { name: 'name', label: 'Full name', required: true, validate: (v) => (String(v).length < 2 ? 'At least 2 letters.' : undefined) },
       { name: 'dob', label: 'Date of birth', type: 'date', required: true, validate: (v) => (String(v) > today() ? 'Not in the future.' : undefined) },
       { name: 'gender', label: 'Gender', type: 'select', required: true, options: GENDERS },
+      ...(m.isSelf ? [] : [GUARDIAN]),
     ],
     initial: { relation: m.relation.toLowerCase(), name: m.name, dob: m.dob ?? '', gender: m.gender.toLowerCase() },
     submitLabel: 'Save',
     onSubmit: async (v) => {
-      await act(() => updatePatientMember(p.id, m.memberId!, m.isSelf ? { name: v.name, dob: v.dob, gender: v.gender } : v), 'Saved')
+      await act(() => updatePatientMember(p.id, m.memberId!, m.isSelf ? { name: v.name, dob: v.dob, gender: v.gender } : memberInput(v)), 'Saved')
       done()
     },
   })

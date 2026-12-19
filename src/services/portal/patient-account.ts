@@ -44,6 +44,13 @@ export const minDobIst = () => {
   return `${Number(t.slice(0, 4)) - 120}${t.slice(4)}`
 }
 export const dobError = (v: string) => (!v ? 'Select a date of birth' : v > todayIst() ? 'The date of birth can’t be in the future' : v < minDobIst() ? 'Enter a date of birth within the last 120 years' : null)
+/** Under 18 today (IST). */
+export const isMinor = (dob: string) => {
+  const t = todayIst()
+  return dob > `${Number(t.slice(0, 4)) - 18}${t.slice(4)}`
+}
+/** The account holder's date of birth: as `dobError`, and 18 or over (as the server, not asked of one already `saved`). */
+export const holderDobError = (v: string, saved?: string) => dobError(v) ?? (v !== saved && isMinor(v) ? 'KDC+ accounts are for people aged 18 or over. A parent or guardian can add you to theirs.' : null)
 
 /* ---------------------------------------------------------------- profile */
 
@@ -56,11 +63,21 @@ export interface ProfileInput {
   city?: string
 }
 
-/** PATCH /patient/me. `consent` on the first save (profile setup). */
-export function saveProfile(p: ProfileInput, consent = false) {
+export interface ConsentNotice {
+  version: string
+  title: string
+  intro: string
+  items: { data: string; purpose: string }[]
+  rights: string[]
+}
+/** GET /legal/consent-notice: what is stored and why, shown before consent is asked. */
+export const getConsentNotice = () => api.get<ConsentNotice>('/legal/consent-notice')
+
+/** PATCH /patient/me. On the first save (profile setup), with the version of the notice consented to. */
+export function saveProfile(p: ProfileInput, consentNoticeVersion?: string) {
   const body: Record<string, unknown> = { name: p.name.trim(), dob: p.dob, gender: p.gender, bloodGroup: p.bloodGroup || null, email: p.email.trim() || null }
   if (p.city !== undefined) body.city = p.city.trim() || null
-  if (consent) body.consent = true
+  if (consentNoticeVersion) Object.assign(body, { consent: true, consentNoticeVersion })
   return api.patch<MeView>('/patient/me', body)
 }
 
@@ -75,17 +92,19 @@ export interface MemberInput {
   mobile: string
 }
 
-const memberBody = (m: MemberInput, withRelation: boolean) => ({
+const memberBody = (m: MemberInput, withRelation: boolean, guardianConsent: boolean) => ({
   name: m.name.trim(),
   dob: m.dob,
   gender: m.gender,
   bloodGroup: m.bloodGroup || null,
   mobile: m.mobile.trim() ? normalizeMobile(m.mobile) : null,
   ...(withRelation ? { relation: m.relation } : {}),
+  ...(guardianConsent ? { guardianConsent: true } : {}),
 })
 
-export const addMember = (m: MemberInput) => api.post<MemberView>('/patient/members', memberBody(m, true))
-export const updateMember = (id: number, m: MemberInput, isSelf: boolean) => api.patch<MemberView>(`/patient/members/${id}`, memberBody(m, !isSelf))
+/** `guardianConsent`: the account holder ticked the guardian's consent (needed for under 18s). */
+export const addMember = (m: MemberInput, guardianConsent: boolean) => api.post<MemberView>('/patient/members', memberBody(m, true, guardianConsent))
+export const updateMember = (id: number, m: MemberInput, isSelf: boolean, guardianConsent: boolean) => api.patch<MemberView>(`/patient/members/${id}`, memberBody(m, !isSelf, guardianConsent))
 /** 409 with the server's reason while the member has upcoming bookings. */
 export const removeMember = (id: number) => api.del(`/patient/members/${id}`)
 
@@ -204,6 +223,32 @@ export const requestDeletionCode = () => api.post<{ codeLength: number; resendAf
 export const exportMyData = () => api.get<Record<string, unknown>>('/patient/me/export')
 /** Step 2: erases the account and its records, and signs out everywhere. */
 export const deleteAccount = (code: string, reason?: string) => api.post('/patient/me/delete', { code, reason: reason?.trim() || undefined })
+
+export interface ConsentRecord {
+  kind: 'health_data' | 'guardian'
+  memberName: string | null
+  noticeVersion: string | null
+  givenAt: string
+}
+export const listConsents = () => api.get<ConsentRecord[]>('/patient/me/consents')
+
+export interface Nominee {
+  name: string
+  relation: string
+  mobile: string
+  email: string | null
+  updatedAt: string
+}
+export interface NomineeInput {
+  name: string
+  relation: string
+  mobile: string
+  email: string
+}
+export const getNominee = () => api.get<Nominee | null>('/patient/me/nominee')
+export const saveNominee = (n: NomineeInput) =>
+  api.put<Nominee>('/patient/me/nominee', { name: n.name.trim(), relation: n.relation.trim(), mobile: normalizeMobile(n.mobile), email: n.email.trim() || null })
+export const removeNominee = () => api.del('/patient/me/nominee')
 
 /* ---------------------------------------------------------------- records */
 

@@ -9,11 +9,13 @@ import { phoneInput } from '@/lib/phone'
 import { Loader2, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { ApiError, errorText } from '@/lib/api/errors'
 import type { AddressView } from '@/features/patient-portal/shared/pickers'
 import type { MemberView } from '@/services/portal/patient'
+import { cn } from '@/lib/utils'
 import {
   ADDRESS_LABELS,
   BLOOD_GROUPS,
@@ -27,6 +29,8 @@ import {
   displayBlood,
   dobError,
   emailError,
+  holderDobError,
+  isMinor,
   minDobIst,
   mobileError,
   nameError,
@@ -65,8 +69,8 @@ const mergeErrors = (local: Record<string, string | null>, server: Record<string
 
 /* ================================================================ profile */
 
-export function profileErrors(p: ProfileInput) {
-  return { name: nameError(p.name), dob: dobError(p.dob), gender: p.gender ? null : 'Select your gender', email: emailError(p.email) }
+export function profileErrors(p: ProfileInput, savedDob: string) {
+  return { name: nameError(p.name), dob: holderDobError(p.dob, savedDob), gender: p.gender ? null : 'Select your gender', email: emailError(p.email) }
 }
 
 /** Name, date of birth, gender, email (and city when editing). */
@@ -126,8 +130,19 @@ function MemberDialogBody({ member, onClose, onSaved }: { member: MemberView | n
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState(false)
   const isSelf = member?.isSelf ?? false
-  const dirty = !same(v, initial)
-  const local = { name: nameError(v.name), relation: isSelf || v.relation ? null : 'Select a relationship', dob: dobError(v.dob), gender: v.gender ? null : 'Select a gender', mobile: mobileError(v.mobile) }
+  const [guardian, setGuardian] = useState(false)
+  const dobProblem = isSelf ? holderDobError(v.dob, initial.dob) : dobError(v.dob)
+  /** A child's record needs their parent's or guardian's consent, once. */
+  const askGuardian = !isSelf && !dobProblem && isMinor(v.dob) && !member?.guardianConsentAt
+  const dirty = !same(v, initial) || (askGuardian && guardian)
+  const local = {
+    name: nameError(v.name),
+    relation: isSelf || v.relation ? null : 'Select a relationship',
+    dob: dobProblem,
+    gender: v.gender ? null : 'Select a gender',
+    mobile: mobileError(v.mobile),
+    guardianConsent: askGuardian && !guardian ? 'Confirm that you are this child’s parent or legal guardian and consent to KDC+ storing their health information' : null,
+  }
   const errors = mergeErrors(tried ? local : {}, server)
   const set = (k: keyof MemberInput, val: string) => {
     setV((x) => ({ ...x, [k]: val }))
@@ -145,8 +160,8 @@ function MemberDialogBody({ member, onClose, onSaved }: { member: MemberView | n
     if (Object.values(local).some(Boolean)) return
     setBusy(true)
     try {
-      if (member) await updateMember(member.id, v, isSelf)
-      else await addMember(v)
+      if (member) await updateMember(member.id, v, isSelf, askGuardian)
+      else await addMember(v, askGuardian)
       toast.success(member ? 'Family member updated' : 'Family member added')
       onSaved()
     } catch (e) {
@@ -190,6 +205,15 @@ function MemberDialogBody({ member, onClose, onSaved }: { member: MemberView | n
               <ChoiceChips label="Gender" options={GENDER_OPTIONS} value={v.gender} onChange={(g) => set('gender', g)} invalid={Boolean(errors.gender)} />
             </Field>
           </div>
+          {askGuardian ? (
+            <div className={cn('rounded-tile p-4 ring-1 ring-inset', errors.guardianConsent ? 'bg-critical-50/50 ring-critical-200' : 'bg-brand-50/50 ring-brand-100')}>
+              <label htmlFor="mb-guardian" className="flex cursor-pointer items-start gap-3">
+                <Checkbox id="mb-guardian" checked={guardian} onCheckedChange={(c) => { setGuardian(c === true); setServer({}) }} className="mt-0.5" aria-required aria-invalid={Boolean(errors.guardianConsent)} aria-describedby={errors.guardianConsent ? 'mb-guardian-error' : undefined} />
+                <span className="text-body-sm text-ink-700">I am this child&rsquo;s parent or legal guardian and I consent to KDC+ storing their health information for their care.</span>
+              </label>
+              {errors.guardianConsent ? <p id="mb-guardian-error" role="alert" className="mt-2 pl-8 text-caption text-critical-700">{errors.guardianConsent}</p> : null}
+            </div>
+          ) : null}
           <Field id="mb-blood" label="Blood group" hint="Shown to doctors during emergencies.">
             <ChoiceChips label="Blood group" options={BLOOD_OPTIONS} value={v.bloodGroup} onChange={(b) => set('bloodGroup', b)} allowClear />
           </Field>

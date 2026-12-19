@@ -18,6 +18,7 @@ interface ApiTicket {
   createdAt: string
   updatedAt: string
   bookingRef?: string | null
+  dueAt?: string | null
   thread?: { id: number; from: TicketMessage['from']; name: string; text: string; at: string; attachments?: number[] }[]
 }
 
@@ -34,6 +35,7 @@ const toRow = (t: ApiTicket): SupportTicket => ({
   createdAt: t.createdAt,
   updatedAt: t.updatedAt,
   bookingRef: t.bookingRef ?? undefined,
+  dueAt: t.dueAt,
   thread: (t.thread ?? []).map((m) => ({ id: String(m.id), from: m.from, name: m.name, at: m.at, text: m.text, attachments: m.attachments ?? [] })),
 })
 

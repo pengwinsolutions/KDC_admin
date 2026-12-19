@@ -97,6 +97,8 @@ export interface PatientMemberInput {
   name?: string
   dob?: string
   gender?: string
+  /** Their parent or guardian agreed to KDC+ storing the record (under 18s). */
+  guardianConsent?: true
 }
 export interface PatientMedicalInput {
   bloodGroup?: string | null

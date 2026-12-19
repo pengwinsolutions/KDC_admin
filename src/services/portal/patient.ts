@@ -42,6 +42,8 @@ export interface MemberView {
   mobile: string | null
   email: string | null
   records: number
+  /** When a parent or guardian consented to keeping this child's record; null for adults, or not yet. */
+  guardianConsentAt: string | null
 }
 
 export const getMe = () => api.get<MeView>('/patient/me')

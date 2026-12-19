@@ -1,10 +1,16 @@
 import type { ListParams, SupportTicket, TicketPriority, TicketStatus } from '@/types'
-import { nowIso } from '@/lib/clock'
+import { DAY, nowIso } from '@/lib/clock'
 import { actorName, audit, byId, commit, db, query, respond } from './core'
+
+/** As the server: 90 days to answer a data-rights request, until it's resolved or closed. */
+const withDue = (t: SupportTicket): SupportTicket => ({
+  ...t,
+  dueAt: t.category === 'Account & Privacy' && !['resolved', 'closed'].includes(t.status) ? new Date(Date.parse(t.createdAt) + 90 * DAY).toISOString() : null,
+})
 
 /** GET /v1/support/tickets */
 export const listTickets = (params: ListParams) =>
-  respond(() => query(db().tickets, params, {
+  respond(() => query(db().tickets.map(withDue), params, {
     search: ['id', 'subject', 'requesterName', 'assignee'],
     filter: { assigned: (r, v) => (v === 'yes') === Boolean(r.assignee) },
   }))
@@ -18,7 +24,7 @@ export const getSupportStats = () =>
   })
 
 /** GET /v1/support/tickets/:id */
-export const getTicket = (id: string) => respond(() => byId(db().tickets, id))
+export const getTicket = (id: string) => respond(() => withDue(byId(db().tickets, id)))
 
 function patch(id: string, action: string, fn: (t: SupportTicket) => void) {
   return respond(() => {

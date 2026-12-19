@@ -1,4 +1,4 @@
-import type { AdminNotification, AdminUser, Article, AuditEntry, Banner, Campaign, CmsPage, Faq, Role, ScheduledReport, SupportTicket, SystemSettings, TicketMessage } from '@/types'
+import type { AdminNotification, AdminUser, Article, AuditEntry, Banner, Breach, Campaign, CmsPage, Faq, Role, ScheduledReport, SupportTicket, SystemSettings, TicketMessage } from '@/types'
 import { BLUEPRINT_DOCTORS, BLUEPRINT_PATIENTS } from './blueprint'
 import { FIRST_FEMALE, FIRST_MALE, LAST_NAMES, REVIEWERS, SUPPORT_AGENTS } from './reference'
 import { at, mobile, rng } from './random'
@@ -154,6 +154,18 @@ export function generateAudit(): AuditEntry[] {
     const [action, entity] = r.pick(actions)
     return { id: `KDC-AU-${90000 + i}`, at: at(Math.floor(i / 6), r.int(8, 21), r.int(0, 59)), actor: r.pick([...REVIEWERS, 'Anirudh Varma', 'Geeta Menon']), action, entity }
   })
+}
+
+export function generateBreaches(): Breach[] {
+  const base = { occurredAt: null, location: null, affectedCount: null, likelyImpact: null, mitigation: null, safetySteps: null, cause: null, remedialMeasures: null, certInReportedAt: null, boardIntimatedAt: null, boardReportedAt: null, peopleNotifiedAt: null, peopleNotified: 0 }
+  return [
+    { ...base, id: 'KDC-DB-2', title: 'Lab report emailed to the wrong patient', description: 'A partner lab attached another patient’s report to an email. The recipient told support.', discoveredAt: at(0, 8, 30), affectedCount: 1, status: 'open', deadlines: { certIn: at(0, 14, 30), boardReport: at(-3, 8, 30) }, createdAt: at(0, 8, 45), updatedAt: at(0, 8, 45) },
+    {
+      ...base, id: 'KDC-DB-1', title: 'Support laptop lost', description: 'A support laptop was left in a taxi. Its disk is encrypted and its sessions were ended the same day.', occurredAt: at(41, 19), discoveredAt: at(40, 9, 15), location: 'Hyderabad', affectedCount: 0, status: 'closed',
+      likelyImpact: 'None expected: the disk is encrypted.', mitigation: 'Sessions ended and the device wiped remotely.', safetySteps: 'No action is needed.', cause: 'Device lost while travelling.', remedialMeasures: 'Laptops now lock after 2 minutes.',
+      certInReportedAt: at(40, 12, 5), boardIntimatedAt: at(40, 12, 30), boardReportedAt: at(38, 11), deadlines: { certIn: at(40, 15, 15), boardReport: at(37, 9, 15) }, createdAt: at(40, 9, 30), updatedAt: at(38, 11),
+    },
+  ]
 }
 
 export function generateScheduledReports(): ScheduledReport[] {

@@ -57,7 +57,8 @@ interface DataTableProps<T> {
   columns: Column<T>[]
   rowKey: (r: T) => string
   filters?: FilterDef[]
-  searchPlaceholder?: string
+  /** null: no search box (the list's endpoint has no search). */
+  searchPlaceholder?: string | null
   onRowClick?: (r: T) => void
   actions?: (r: T) => RowAction[]
   toolbar?: React.ReactNode
@@ -188,10 +189,12 @@ export function DataTable<T>({ fetcher, columns: allColumns, rowKey, filters, se
   return (
     <section className="@container min-w-0 rounded-[20px] bg-white shadow-tile">
       <div className="flex flex-wrap items-center gap-2 p-3">
-        <div className="relative min-w-[160px] flex-1 basis-44 sm:max-w-xs">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-300" />
-          <Input value={list.search} onChange={(e) => list.setSearch(e.target.value)} placeholder={searchPlaceholder} aria-label="Search" className="pl-9" />
-        </div>
+        {searchPlaceholder !== null ? (
+          <div className="relative min-w-[160px] flex-1 basis-44 sm:max-w-xs">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-300" />
+            <Input value={list.search} onChange={(e) => list.setSearch(e.target.value)} placeholder={searchPlaceholder} aria-label="Search" className="pl-9" />
+          </div>
+        ) : null}
         {basicFilters.map((f) => <FilterControl key={f.key} def={f} value={list.filters[f.key] ?? ''} onChange={(v) => list.setFilter(f.key, v)} />)}
         {advancedFilters.length ? (
           <Button variant="ghost" size="sm" onClick={() => setShowAdvanced((x) => !x)} aria-expanded={showAdvanced || advancedActive} aria-label="More filters" title="More filters">

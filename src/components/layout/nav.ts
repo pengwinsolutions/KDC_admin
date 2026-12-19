@@ -1,5 +1,5 @@
 import { can } from '@/store/session.store'
-import { CalendarCheck2, MessagesSquare, UserRoundMinus, UserRoundSearch, AlarmClock, ArrowLeftRight, ClipboardPen, FileWarning, MonitorDot, Timer, UserRoundX, UserSearch,  Ban, CalendarOff, CalendarRange, CalendarX2, IndianRupee, Star, UserPlus, UserX, Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, CalendarDays, Clock4, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Pill, ScrollText, Settings, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
+import { CalendarCheck2, ShieldAlert, MessagesSquare, UserRoundMinus, UserRoundSearch, AlarmClock, ArrowLeftRight, ClipboardPen, FileWarning, MonitorDot, Timer, UserRoundX, UserSearch,  Ban, CalendarOff, CalendarRange, CalendarX2, IndianRupee, Star, UserPlus, UserX, Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, CalendarDays, Clock4, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Pill, ScrollText, Settings, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
 import type { ComponentType } from 'react'
 
 export interface NavItem {
@@ -141,6 +141,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     { href: '/settings', label: 'System settings', icon: Settings, perm: 'settings.view' },
     // Also a card in Settings; its own page so audit_logs.view works without settings.view.
     { href: '/audit-log', label: 'Audit log', icon: ScrollText, perm: 'audit_logs.view' },
+    { href: '/data-breaches', label: 'Data breaches', icon: ShieldAlert, perm: 'audit_logs.view' },
   ] },
 ]
 

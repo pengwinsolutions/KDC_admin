@@ -21,7 +21,7 @@ const STATUS_TONE: Record<string, Tone> = {
   // Amber: pending and attention.
   pending: 'pending', submitted: 'pending', in_review: 'pending', docs_requested: 'pending', waiting: 'pending', upcoming: 'pending', scheduled: 'pending', placed: 'pending', on_hold: 'pending', expiring: 'pending', open: 'pending', sample_collected: 'pending', invited: 'pending', missing: 'pending', fair: 'pending', paused: 'pending', not_run: 'pending',
   // Blue: moving through the system.
-  in_progress: 'info', live: 'info', processing: 'info', packed: 'info', out_for_delivery: 'info', ready: 'info',
+  in_progress: 'info', contained: 'info', live: 'info', processing: 'info', packed: 'info', out_for_delivery: 'info', ready: 'info',
   // Red: failures and destructive outcomes only.
   failed: 'danger', rejected: 'danger', suspended: 'danger', blocked: 'danger', mismatch: 'danger', dropped: 'danger', poor: 'danger',
   // Neutral: everything that simply stopped.
