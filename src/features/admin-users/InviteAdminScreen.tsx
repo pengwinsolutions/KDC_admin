@@ -1,9 +1,9 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
-import { ArrowLeft, Info, Send, SlidersHorizontal } from 'lucide-react'
+import { ArrowLeft, Info, Send, SlidersHorizontal, UserPlus } from 'lucide-react'
 import { ErrorState, PageHeader, Panel } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
@@ -22,10 +22,10 @@ import { showInvitation } from './shared'
 
 const loadAll = () => Promise.all([listRoles(), canCustomiseAccess(), getPermissionCatalog().catch(() => [] as PermissionModuleDef[])])
 
-/** /admin-users/new: invite a KDC+ team member; a Super Admin can start them with custom access. */
-/** Inviting needs admin_users.edit; a view-only admin who types the URL is told so (the server refuses it too). */
+/** /admin-users/new: create a login for any role, with a password now or by emailed invitation; a Super Admin can start them with custom access. */
+/** Both need admin_users.edit; a view-only admin who types the URL is told so (the server refuses it too). */
 export function InviteAdminScreen() {
-  if (!can('admin_users.edit')) return <NoAccess what="inviting admin users" home="/dashboard" hint="Inviting admins needs edit access to Admin users." />
+  if (!can('admin_users.edit')) return <NoAccess what="creating admin users" home="/dashboard" hint="Creating users needs edit access to Admin users." />
   return <InviteAdminForm />
 }
 
@@ -43,15 +43,19 @@ function InviteAdminForm() {
   return <InviteForm roles={roles} superAdmin={superAdmin} mayCustomise={superAdmin && catalog.length > 0} catalog={catalog} />
 }
 
-type Errors = Partial<Record<'name' | 'email' | 'mobile' | 'roleId' | 'hospital' | 'permissions', string>>
+type Errors = Partial<Record<'name' | 'email' | 'mobile' | 'password' | 'roleId' | 'hospital' | 'permissions', string>>
 
 function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[]; superAdmin: boolean; mayCustomise: boolean; catalog: PermissionModuleDef[] }) {
   const router = useRouter()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [mobile, setMobile] = useState('')
-  const [roleId, setRoleId] = useState('')
-  const [hospital, setHospital] = useState('')
+  const [method, setMethod] = useState<'password' | 'invite'>('password')
+  const [password, setPassword] = useState('')
+  const asked = useSearchParams().get('role')
+  const startRole = roles.find((r) => r.id === asked)
+  const [roleId, setRoleId] = useState(startRole?.id ?? '')
+  const [hospital, setHospital] = useState(startRole?.hospital ?? '')
   const [twoFactor, setTwoFactor] = useState(true)
   const [customise, setCustomise] = useState(false)
   const [picked, setPicked] = useState<Set<string> | null>(null)
@@ -59,6 +63,7 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
 
+  const creating = method === 'password'
   const role = roles.find((r) => r.id === roleId)
   const roleDefaults = useMemo(() => new Set(role?.slugs ?? []), [role])
   const superAdminRole = role?.system === true
@@ -67,7 +72,7 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
   const diff = accessDiff(roleDefaults, access)
   const custom = mayCustomise && customise && !superAdminRole
   const forHospital = isHospitalLogin(custom ? access : roleDefaults)
-  const dirty = !done && Boolean(name || email || mobile || roleId || picked)
+  const dirty = !done && Boolean(name || email || mobile || password || roleId !== (startRole?.id ?? '') || picked)
 
   useEffect(() => {
     if (!dirty) return
@@ -76,8 +81,15 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
+  // A hospital's own role is only for that hospital's logins, so its name is filled in.
+  const chooseRole = (id: string) => {
+    setRoleId(id)
+    const own = roles.find((r) => r.id === id)?.hospital
+    if (own) setHospital(own)
+  }
+
   const leave = (e?: React.MouseEvent) => {
-    if (dirty && !window.confirm('Discard this invitation?')) {
+    if (dirty && !window.confirm('Discard this new user?')) {
       e?.preventDefault()
       return false
     }
@@ -89,17 +101,19 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
     if (busy) return
     const problems: Errors = {}
     if (name.trim().length < 2) problems.name = 'At least 2 characters.'
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) problems.email = 'Enter a valid work email.'
-    if (mobile.trim() && !/^[6-9]\d{9}$/.test(mobile.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, ''))) problems.mobile = 'A 10-digit Indian mobile number, or leave it empty.'
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) problems.email = 'Enter a valid email.'
+    if ((creating || mobile.trim()) && !/^[6-9]\d{9}$/.test(mobile.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, ''))) problems.mobile = creating ? 'Enter a 10-digit Indian mobile number.' : 'A 10-digit Indian mobile number, or leave it empty.'
+    if (creating && password.length < 8) problems.password = 'At least 8 characters.'
     if (!roleId) problems.roleId = 'Choose a role.'
     if (forHospital && hospital.trim().length < 2) problems.hospital = 'Enter the hospital’s name.'
     setErrors(problems)
     if (Object.keys(problems).length) return
     setBusy(true)
     try {
-      const created = await inviteAdminUser({ name: name.trim(), email: email.trim().toLowerCase(), mobile: mobile.trim(), roleId, twoFactor: twoFactor || !superAdmin, ...(forHospital ? { hospital: hospital.trim() } : {}), ...(custom ? { permissions: [...access].sort() } : {}) })
+      const created = await inviteAdminUser({ name: name.trim(), email: email.trim().toLowerCase(), mobile: mobile.trim(), roleId, twoFactor: twoFactor || !superAdmin, ...(forHospital ? { hospital: hospital.trim() } : {}), ...(custom ? { permissions: [...access].sort() } : {}), ...(creating ? { password } : {}) })
       setDone(true)
-      showInvitation(created.invitation, created.email, `Admin invited${custom ? ' with custom access' : ''}. `)
+      if (created.invitation) showInvitation(created.invitation, created.email, `Admin invited${custom ? ' with custom access' : ''}. `)
+      else toast.success(`${created.name} created. They sign in with ${created.mobile} and the password you set.`)
       router.push(`/admin-users/${encodeURIComponent(created.id)}${custom ? '?tab=access' : ''}`)
     } catch (e) {
       const fields: Errors = {}
@@ -120,30 +134,41 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
         <ArrowLeft className="size-4" />
         Admin users &amp; roles
       </Link>
-      <PageHeader title="Invite admin user" description="We email them an invitation when email is set up. They set a password with “Forgot password, or new here?” on the sign-in page." />
+      <PageHeader title="Create user" description="A login for any role: set their password now, or email them an invitation." />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
           <Panel title="1. Profile and role">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
+                <Label htmlFor="invite-method">How they get in</Label>
+                <Select id="invite-method" value={method} onValueChange={(v) => setMethod(v as typeof method)} options={[{ value: 'password', label: 'Create now with a user ID and password' }, { value: 'invite', label: 'Email an invitation (they set their own password)' }]} ariaLabel="How they get in" disabled={busy} />
+              </div>
+              <div className="sm:col-span-2">
                 <Label htmlFor="invite-name">Full name <span className="text-critical-600">*</span></Label>
                 <Input id="invite-name" value={name} maxLength={120} autoComplete="off" onChange={(e) => setName(e.target.value)} aria-invalid={Boolean(errors.name)} disabled={busy} />
                 {err('name')}
               </div>
               <div>
-                <Label htmlFor="invite-email">Work email <span className="text-critical-600">*</span></Label>
+                <Label htmlFor="invite-email">Email ID <span className="text-critical-600">*</span></Label>
                 <Input id="invite-email" type="email" inputMode="email" value={email} maxLength={191} autoComplete="off" onChange={(e) => setEmail(e.target.value)} aria-invalid={Boolean(errors.email)} disabled={busy} />
-                {err('email')}
+                {errors.email ? err('email') : creating ? <p className="mt-1 text-caption text-ink-400">Sign-in codes are emailed here, so it must be a real inbox.</p> : null}
               </div>
               <div>
-                <Label htmlFor="invite-mobile">Mobile</Label>
+                <Label htmlFor="invite-mobile">{creating ? <>User ID (mobile number) <span className="text-critical-600">*</span></> : 'Mobile'}</Label>
                 <Input id="invite-mobile" type="tel" inputMode="tel" className="tnum" placeholder="+91 98765 43210" value={mobile} maxLength={16} onChange={(e) => setMobile(e.target.value)} aria-invalid={Boolean(errors.mobile)} disabled={busy} />
-                {err('mobile')}
+                {errors.mobile ? err('mobile') : creating ? <p className="mt-1 text-caption text-ink-400">They sign in with this number.</p> : null}
               </div>
+              {creating ? (
+                <div className="sm:col-span-2">
+                  <Label htmlFor="invite-password">Password <span className="text-critical-600">*</span></Label>
+                  <Input id="invite-password" value={password} maxLength={128} autoComplete="off" onChange={(e) => setPassword(e.target.value)} aria-invalid={Boolean(errors.password)} disabled={busy} />
+                  {errors.password ? err('password') : <p className="mt-1 text-caption text-ink-400">At least 8 characters. Share it with them; they choose their own at first sign-in.</p>}
+                </div>
+              ) : null}
               <div className="sm:col-span-2">
                 <Label htmlFor="invite-role">Role <span className="text-critical-600">*</span></Label>
-                <Select id="invite-role" value={roleId} onValueChange={setRoleId} options={roles.map((r) => ({ value: r.id, label: roleLabel(r) }))} placeholder="Choose a role" ariaLabel="Role" invalid={Boolean(errors.roleId)} disabled={busy} />
+                <Select id="invite-role" value={roleId} onValueChange={chooseRole} options={roles.map((r) => ({ value: r.id, label: roleLabel(r) }))} placeholder="Choose a role" ariaLabel="Role" invalid={Boolean(errors.roleId)} disabled={busy} />
                 {errors.roleId ? err('roleId') : role ? <p className="mt-1 text-caption text-ink-400">{role.description}</p> : null}
               </div>
               {forHospital ? (
@@ -156,7 +181,7 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
               <label className="flex items-center justify-between gap-3 rounded-chip bg-ink-50/60 px-3 py-2 sm:col-span-2">
                 <span>
                   <span className="block text-body-sm font-medium text-ink-800">Two-step sign-in (email code)</span>
-                  <span className="block text-caption text-ink-400">A code is emailed at every sign-in. {superAdmin ? 'Only a Super Admin can invite without it.' : 'Only a Super Admin can invite without it, so it stays on.'}</span>
+                  <span className="block text-caption text-ink-400">A code is emailed at every sign-in. {superAdmin ? 'Only a Super Admin can turn it off.' : 'Only a Super Admin can turn it off, so it stays on.'}</span>
                 </span>
                 <Switch checked={twoFactor || !superAdmin} onCheckedChange={setTwoFactor} disabled={busy || !superAdmin} aria-label="Two-step sign-in" />
               </label>
@@ -193,14 +218,14 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
         </div>
 
         <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
-          <Panel title="After you invite">
+          <Panel title={creating ? 'After you create' : 'After you invite'}>
             <ul className="list-disc space-y-1.5 pl-4 text-body-sm text-ink-600">
-              <li>They stay “Invited” until they set a password.</li>
+              <li>{creating ? 'They can sign in straight away, and must change the password first.' : 'They stay “Invited” until they set a password.'}</li>
               <li>Their menu shows only what their access allows.</li>
               {mayCustomise ? <li>You can change their access later from their page; custom access applies from their next click.</li> : null}
             </ul>
           </Panel>
-          <p className="flex gap-2 rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-500"><Info className="mt-0.5 size-3.5 shrink-0" />The invitation is recorded in the audit log with your name.</p>
+          <p className="flex gap-2 rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-500"><Info className="mt-0.5 size-3.5 shrink-0" />This is recorded in the audit log with your name.</p>
         </aside>
       </div>
 
@@ -208,7 +233,7 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
         <div className="flex flex-wrap items-center justify-end gap-2 px-4 py-3">
           <span className="mr-auto text-caption text-ink-400">{customise && !superAdminRole && roleId ? `Custom access: ${access.size} permissions` : roleId ? 'Role defaults' : ''}</span>
           <Button type="button" variant="secondary" onClick={() => { if (leave()) router.push('/admin-users') }} disabled={busy}>Cancel</Button>
-          <Button type="submit" disabled={busy}><Send />{busy ? 'Sending…' : 'Send invite'}</Button>
+          <Button type="submit" disabled={busy}>{creating ? <><UserPlus />{busy ? 'Creating…' : 'Create user'}</> : <><Send />{busy ? 'Sending…' : 'Send invite'}</>}</Button>
         </div>
       </div>
     </form>

@@ -3,7 +3,7 @@ import { ApiError } from '@/lib/api/errors'
 import { listQuery, mapPage, pagedList } from '@/lib/api/list'
 import { ACCESS_ACTIONS, groupOf, moduleSlug } from '@/lib/access'
 import type { AccessSource, AdminAccess, AdminStatus, AdminUser, ListParams, Paged, Permission, PermissionModuleDef, Role } from '@/types'
-import type { AdminUserInput, InvitationOutcome } from '../mock/adminUsers.service'
+import type { AdminUserInput, InvitationOutcome, NewHospital } from '../mock/adminUsers.service'
 import { ADMIN_MODULES } from './reference.service'
 
 /**
@@ -85,11 +85,12 @@ export function listAdminUsers(params: ListParams): Promise<Paged<AdminUser>> {
 }
 
 /**
- * POST /admin/admin-users. The server emails the invitation when email is set up;
- * either way they set their password with "Forgot password, or new here?" on the sign-in page.
+ * POST /admin/admin-users. With a password they're active at once (and change it at
+ * first sign-in). Without one the server emails an invitation when email is set up; either way
+ * they set their password with "Forgot password, or new here?" on the sign-in page.
  */
-export async function inviteAdminUser(input: AdminUserInput): Promise<AdminUser & { invitation: InvitationOutcome }> {
-  const row = await api.post<AdminRow & { invitation: InvitationOutcome }>('/admin/admin-users', {
+export async function inviteAdminUser(input: AdminUserInput): Promise<AdminUser & { invitation: InvitationOutcome | null }> {
+  const row = await api.post<AdminRow & { invitation: InvitationOutcome | null }>('/admin/admin-users', {
     name: input.name.trim(),
     email: input.email.trim(),
     ...(input.mobile?.trim() ? { mobile: input.mobile } : {}),
@@ -97,8 +98,14 @@ export async function inviteAdminUser(input: AdminUserInput): Promise<AdminUser 
     ...(input.twoFactor !== undefined ? { twoFactorEnabled: Boolean(input.twoFactor) } : {}),
     ...(input.hospital?.trim() ? { hospital: input.hospital.trim() } : {}),
     ...(input.permissions ? { permissions: input.permissions } : {}),
+    ...(input.password ? { password: input.password } : {}),
   })
   return { ...toAdmin(row), invitation: row.invitation }
+}
+
+/** POST /admin/admin-users/hospital: a hospital and its main login, active at once; they change the password at first sign-in. */
+export async function createHospital(input: NewHospital): Promise<AdminUser> {
+  return toAdmin(await api.post<AdminRow>('/admin/admin-users/hospital', input))
 }
 
 /** GET /admin/admin-users/:id. */

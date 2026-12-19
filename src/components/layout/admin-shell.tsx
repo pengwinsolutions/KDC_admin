@@ -8,6 +8,7 @@ import { loadReference } from '@/services/live/reference.service'
 import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/portal'
 import { kindOf, useSessionStore } from '@/store/session.store'
+import { MustChangePassword } from './portal-shell'
 import { WrongPortal } from './wrong-portal'
 import { ALL_NAV, activeHref, mayOpen, visibleNav } from './nav'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -35,7 +36,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }, [hydrated, session, router, pathname])
 
   useEffect(() => {
-    if (!LIVE || !session || kindOf(session) !== 'admin') return
+    if (!LIVE || !session || kindOf(session) !== 'admin' || session.mustChangePassword) return
     let alive = true
     loadReference().then(
       () => alive && setReference({ email: session.email, error: null }),
@@ -53,6 +54,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (blocked && pathname === '/dashboard' && home && home !== '/dashboard') router.replace(home)
   }, [blocked, pathname, home, router])
+
+  // A password KDC+ set (a new hospital's login): changed first; the server refuses everything else until then.
+  if (hydrated && session && !foreign && session.mustChangePassword) return <MustChangePassword session={session} kind="admin" />
 
   const referenceReady = !LIVE || (reference?.email === session?.email && !reference?.error)
   if (LIVE && session && reference?.email === session.email && reference.error) {

@@ -55,23 +55,24 @@ export function HospitalTeamScreen({ show }: { show: 'employees' | 'roles' }) {
       },
     })
 
-  const employeeForm = (e?: HospitalEmployee) =>
-    openForm<{ name: string; email: string; mobile: string; roleId: string }>({
-      title: e ? `Edit ${e.name ?? e.email}` : 'Add employee',
-      description: e ? `${e.email}: the email can’t be changed (add the new address instead).` : 'They sign in with their email. We send them an invitation to set their own password.',
+  const employeeForm = (e?: HospitalEmployee, role?: HospitalRole) =>
+    openForm<{ name: string; email: string; mobile: string; password: string; roleId: string }>({
+      title: e ? `Edit ${e.name ?? e.email}` : 'Create employee',
+      description: e ? `${e.email}: the email can’t be changed (add the new address instead).` : 'They can sign in straight away with the user ID and password you set here.',
       fields: [
         { name: 'name', label: 'Full name', required: true, full: true },
-        ...(e ? [] : [{ name: 'email', label: 'Work email', type: 'email', required: true } satisfies FormField]),
-        { name: 'mobile', label: 'Mobile', type: 'tel', placeholder: '+91 98765 43210' },
+        ...(e ? [] : [{ name: 'email', label: 'Email ID', type: 'email', required: true, hint: 'Sign-in codes are emailed here, so it must be a real inbox.' } satisfies FormField]),
+        { name: 'mobile', label: e ? 'Mobile' : 'User ID (mobile number)', type: 'tel', required: !e, placeholder: '+91 98765 43210', hint: e ? undefined : 'They sign in with this number.' },
+        ...(e ? [] : [{ name: 'password', label: 'Password', full: true, hint: 'At least 8 characters; they choose their own at first sign-in. Leave it empty to email them an invitation instead.', validate: (v) => (v && String(v).length < 8 ? 'At least 8 characters.' : undefined) } satisfies FormField]),
         { name: 'roleId', label: 'Role', type: 'select', required: true, full: true, options: roles.map((r) => ({ value: String(r.id), label: r.name })) },
       ],
-      initial: e ? { name: e.name ?? '', mobile: e.mobile ?? '', roleId: e.role ? String(e.role.id) : '' } : undefined,
-      submitLabel: e ? 'Save changes' : 'Add employee',
+      initial: e ? { name: e.name ?? '', mobile: e.mobile ?? '', roleId: e.role ? String(e.role.id) : '' } : role ? { roleId: String(role.id) } : undefined,
+      submitLabel: e ? 'Save changes' : 'Create employee',
       onSubmit: async (v) => {
         if (e) await act(() => updateHospitalEmployee(e.id, { name: v.name, mobile: v.mobile || null, ...(Number(v.roleId) !== e.role?.id ? { roleId: Number(v.roleId) } : {}) }), 'Employee updated')
         else {
-          const added = await act(() => addHospitalEmployee({ name: v.name, ...(v.mobile ? { mobile: v.mobile } : {}), email: v.email.toLowerCase(), roleId: Number(v.roleId) }), 'Employee added')
-          showInvitation(added.invitation, v.email)
+          const added = await act(() => addHospitalEmployee({ name: v.name, ...(v.mobile ? { mobile: v.mobile } : {}), email: v.email.toLowerCase(), roleId: Number(v.roleId), ...(v.password ? { password: v.password } : {}) }), v.password ? `${v.name} created. They sign in with ${v.mobile} and the password you set.` : 'Employee added')
+          if (added.invitation) showInvitation(added.invitation, v.email)
         }
         reload()
       },
@@ -102,7 +103,7 @@ export function HospitalTeamScreen({ show }: { show: 'employees' | 'roles' }) {
       <PageHeader
         title={show === 'employees' ? 'Employees' : 'Roles & access'}
         description={show === 'employees' ? `Who can sign in for ${data?.hospital ?? 'your hospital'}. Everyone here sees only your hospital.` : 'What each role can open. The ready-made roles are KDC+’s; create your own for any other mix.'}
-        actions={show === 'employees' ? <Button onClick={() => employeeForm()} disabled={!data}><UserPlus />Add employee</Button> : <Button onClick={() => roleForm()} disabled={!data}><KeyRound />Create role</Button>}
+        actions={show === 'employees' ? <Button onClick={() => employeeForm()} disabled={!data}><UserPlus />Create employee</Button> : <Button onClick={() => roleForm()} disabled={!data}><KeyRound />Create role</Button>}
       />
       {show === 'employees' ? (
       <Panel flush>
@@ -136,14 +137,17 @@ export function HospitalTeamScreen({ show }: { show: 'employees' | 'roles' }) {
           onRetry={reload}
           emptyTitle="No roles yet"
           caption="Roles"
-          actions={(r) =>
-            r.own ? (
-              <div className="flex justify-end gap-1">
-                <Button variant="ghost" size="sm" onClick={() => roleForm(r)}><Pencil />Edit</Button>
-                <Button variant="ghost" size="sm" onClick={() => removeRole(r)}><Trash2 />Delete</Button>
-              </div>
-            ) : <span className="block text-right text-caption text-ink-400">Ready-made</span>
-          }
+          actions={(r) => (
+            <div className="flex items-center justify-end gap-1">
+              <Button variant="ghost" size="sm" aria-label={`Create a ${r.name} employee`} onClick={() => employeeForm(undefined, r)}><UserPlus />Create employee</Button>
+              {r.own ? (
+                <>
+                  <Button variant="ghost" size="sm" onClick={() => roleForm(r)}><Pencil />Edit</Button>
+                  <Button variant="ghost" size="sm" onClick={() => removeRole(r)}><Trash2 />Delete</Button>
+                </>
+              ) : <span className="text-caption text-ink-400">Ready-made</span>}
+            </div>
+          )}
         />
       </Panel>
       )}

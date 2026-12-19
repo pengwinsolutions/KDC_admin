@@ -21,8 +21,8 @@ export const listAdminUsers = (params: ListParams) =>
 /** GET /v1/admin-users/:id */
 export const getAdminUser = (id: string) => respond(() => withSource(byId(db().adminUsers, id)))
 
-/** `permissions`: start with custom access (Super Admin only). */
-export type AdminUserInput = Pick<AdminUser, 'name' | 'email' | 'mobile' | 'roleId'> & { twoFactor?: boolean; hospital?: string; renameHospital?: boolean; permissions?: string[] }
+/** `permissions`: start with custom access (Super Admin only). `password`: create the account now instead of inviting. */
+export type AdminUserInput = Pick<AdminUser, 'name' | 'email' | 'mobile' | 'roleId'> & { twoFactor?: boolean; hospital?: string; renameHospital?: boolean; permissions?: string[]; password?: string }
 
 /** Whether the invitation email went out; when not, why (they can still use "Forgot password, or new here?"). */
 export interface InvitationOutcome {
@@ -32,16 +32,39 @@ export interface InvitationOutcome {
 
 /** POST /v1/admin-users */
 export const inviteAdminUser = (input: AdminUserInput) =>
-  respond(() => {
+  respond((): AdminUser & { invitation: InvitationOutcome | null } => {
     const d = db()
     if (d.adminUsers.some((u) => u.email === input.email)) throw new ApiError('An admin with this email already exists.', 409)
     if (input.permissions && !isSuperAdmin()) throw new ApiError('Only a Super Admin can choose an admin’s access.', 403)
-    const { permissions, ...fields } = input
-    const row: DemoAdmin = { ...fields, id: nextId('KDC-AD-', d.adminUsers), status: 'invited', twoFactor: input.twoFactor ?? true, ...(permissions ? { customPermissions: [...permissions].sort() } : {}) }
+    const { permissions, password, ...fields } = input
+    const row: DemoAdmin = { ...fields, id: nextId('KDC-AD-', d.adminUsers), status: password ? 'active' : 'invited', twoFactor: input.twoFactor ?? true, ...(permissions ? { customPermissions: [...permissions].sort() } : {}) }
     d.adminUsers.unshift(row)
     commit('adminUsers')
-    audit('Invited admin user', row.id)
-    return { ...withSource(row), invitation: DEMO_INVITATION }
+    audit(password ? 'Created admin user' : 'Invited admin user', row.id)
+    return { ...withSource(row), invitation: password ? null : DEMO_INVITATION }
+  })
+
+export interface NewHospital {
+  hospital: string
+  /** The manager. */
+  name: string
+  /** The user ID they sign in with: their 10-digit mobile number. */
+  mobile: string
+  password: string
+  email: string
+}
+
+/** POST /v1/admin-users/hospital */
+export const createHospital = ({ hospital, name, mobile, email }: NewHospital) =>
+  respond(() => {
+    const d = db()
+    if (d.adminUsers.some((u) => u.hospital?.toLowerCase() === hospital.toLowerCase())) throw new ApiError(`Another hospital is already called ${hospital}`, 409)
+    if (d.adminUsers.some((u) => u.email === email || u.mobile === mobile)) throw new ApiError('An admin with this user ID (mobile) or email already exists', 409)
+    const row: DemoAdmin = { name, mobile, email, hospital, roleId: 'hospital', id: nextId('KDC-AD-', d.adminUsers), status: 'active', twoFactor: true }
+    d.adminUsers.unshift(row)
+    commit('adminUsers')
+    audit('Created hospital', row.id)
+    return withSource(row)
   })
 
 /** Demo build: nothing is emailed. */

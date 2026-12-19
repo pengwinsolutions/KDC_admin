@@ -55,9 +55,9 @@ async function getJson<T>(path: string, accessToken: string): Promise<T> {
 
 /** KDC+ team: name, email, role and permissions (GET /me). */
 async function adminProfile(accessToken: string): Promise<AdminSession> {
-  const me = await getJson<{ name: string | null; email: string; accountType: string; permissions: string[]; roles: { name: string }[] }>('/me', accessToken)
+  const me = await getJson<{ name: string | null; email: string; accountType: string; permissions: string[]; roles: { name: string }[]; passwordChangeRequired?: boolean }>('/me', accessToken)
   if (me.accountType !== 'admin') throw new ApiError('This isn’t a KDC+ team account.', 403)
-  return { kind: 'admin', email: me.email, name: me.name ?? me.email, role: me.roles[0]?.name ?? 'Admin', signedInAt: new Date().toISOString(), permissions: me.permissions }
+  return { kind: 'admin', email: me.email, name: me.name ?? me.email, role: me.roles[0]?.name ?? 'Admin', signedInAt: new Date().toISOString(), permissions: me.permissions, ...(me.passwordChangeRequired ? { mustChangePassword: true } : {}) }
 }
 
 interface PharmacyMe {

@@ -3,7 +3,7 @@ import { LIVE } from '@/lib/api/config'
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ExternalLink, KeyRound, Pencil, Plus, Power, RotateCcw, Save, Send, ShieldCheck, SlidersHorizontal, Trash2, UserPlus } from 'lucide-react'
+import { ExternalLink, Hospital, KeyRound, Pencil, Plus, Power, RotateCcw, Save, Send, ShieldCheck, SlidersHorizontal, Trash2, UserPlus } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { EmptyState, ErrorState, PageHeader, Panel, PersonCell, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -16,7 +16,7 @@ import { roleLabel } from '@/lib/access'
 import { opts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
-import { createRole, deleteAdminUser, deleteRole, getPermissionCatalog, getRoleCounts, listAdminUsers, listRoles, saveRolePermissions, setAdminStatus, updateAdminUser, updateRole, type AdminUserInput } from '@/services/adminUsers.service'
+import { createHospital, createRole, deleteAdminUser, deleteRole, getPermissionCatalog, getRoleCounts, listAdminUsers, listRoles, saveRolePermissions, setAdminStatus, updateAdminUser, updateRole, type AdminUserInput, type NewHospital } from '@/services/adminUsers.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { AdminUser, Role } from '@/types'
@@ -68,6 +68,24 @@ export function AdminUsersScreen() {
       },
     })
 
+  const newHospital = () =>
+    openForm<NewHospital>({
+      title: 'New hospital',
+      description: 'Creates the hospital and its manager’s login. They can sign in straight away.',
+      fields: [
+        { name: 'hospital', label: 'Hospital name', required: true, full: true, placeholder: 'CareWell Hospital' },
+        { name: 'name', label: 'Manager name', required: true, full: true },
+        { name: 'mobile', label: 'User ID (mobile number)', type: 'tel', required: true, placeholder: '98765 43210', hint: 'They sign in with this number.' },
+        { name: 'password', label: 'Password', required: true, hint: 'At least 8 characters. They choose their own at first sign-in.', validate: (v) => (String(v).length < 8 ? 'At least 8 characters.' : undefined) },
+        { name: 'email', label: 'Email ID', type: 'email', required: true, full: true, hint: 'Sign-in codes are emailed here, so it must be a real inbox.' },
+      ],
+      submitLabel: 'Create hospital',
+      onSubmit: async (v) => {
+        await act(() => createHospital(v), (u) => `${v.hospital} created. ${u.name} signs in with ${u.mobile} and the password you set.`)
+        reload()
+      },
+    })
+
   const columns: Column<AdminUser>[] = [
     { key: 'name', header: 'Name', sortable: true, cell: (u) => <PersonCell name={u.name} sub={u.email} />, csv: (u) => u.name },
     { key: 'roleId', header: 'Role', sortable: !LIVE, cell: (u) => roleName(u.roleId), csv: (u) => roleName(u.roleId) },
@@ -93,7 +111,7 @@ export function AdminUsersScreen() {
 
   return (
     <>
-      <PageHeader title="Admin users & roles" description="Who can use this console, what each role can do, and anyone with hand-picked access." actions={canEdit ? <Button asChild><Link href="/admin-users/new"><UserPlus />Invite admin</Link></Button> : undefined} />
+      <PageHeader title="Admin users & roles" description="Who can use this console, what each role can do, and anyone with hand-picked access." actions={canEdit ? <><Button variant="secondary" onClick={newHospital}><Hospital />New hospital</Button><Button asChild><Link href="/admin-users/new"><UserPlus />Create user</Link></Button></> : undefined} />
       <Tabs defaultValue="users">
         <TabsList>
           <TabsTrigger value="users">Users</TabsTrigger>
@@ -122,18 +140,19 @@ function RolesPanel({ roles, onChanged, activeId, setActiveId }: { roles: Role[]
     })
 
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-[280px_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-[340px_minmax(0,1fr)]">
       <Panel title="Roles" flush actions={can('admin_users.edit') ? <Button variant="ghost" size="sm" onClick={addRole}><Plus />New</Button> : undefined}>
         <ul className="p-2">
           {roles.map((r) => (
-            <li key={r.id}>
-              <button type="button" onClick={() => setActiveId(r.id)} aria-current={r.id === active?.id} className={cn('flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left', r.id === active?.id ? 'bg-brand-50' : 'hover:bg-ink-50')}>
+            <li key={r.id} className={cn('flex items-center rounded-[10px]', r.id === active?.id ? 'bg-brand-50' : 'hover:bg-ink-50')}>
+              <button type="button" onClick={() => setActiveId(r.id)} aria-current={r.id === active?.id} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-3 py-2 text-left">
                 <KeyRound className="size-4 shrink-0 text-ink-300" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body-sm font-medium text-ink-800">{roleLabel(r)}</span>
                   <span className="tnum block text-caption text-ink-400">{counts.data?.[r.id] ?? 0} users</span>
                 </span>
               </button>
+              {can('admin_users.edit') ? <Button asChild variant="ghost" size="sm"><Link href={`/admin-users/new?role=${encodeURIComponent(r.id)}`} aria-label={`Create a ${roleLabel(r)} user`}><UserPlus />Create</Link></Button> : null}
             </li>
           ))}
         </ul>

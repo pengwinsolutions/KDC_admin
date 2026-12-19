@@ -214,7 +214,7 @@ function PortalTopbar({ config }: { config: PortalConfig }) {
 }
 
 /** The forced change-password step; once changed, the portal opens as usual (this tab keeps its session). */
-function MustChangePassword({ session, kind }: { session: Session; kind: PortalConfig['kind'] }) {
+export function MustChangePassword({ session, kind }: { session: Session; kind: PortalConfig['kind'] | 'admin' }) {
   const router = useRouter()
   const signOut = useSessionStore((s) => s.signOut)
   const changed = () => {

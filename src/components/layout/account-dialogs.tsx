@@ -37,13 +37,19 @@ const JOURNEY = {
     { t: 'Secure your account', d: 'Replace the temporary password you were given.' },
     { t: 'Your health, in one place', d: 'Consultations, prescriptions, lab reports and orders.' },
   ],
+  admin: [
+    { t: 'Secure your account', d: 'Replace the temporary password you were given.' },
+    { t: 'Open your panel', d: 'Your menu shows what your access allows.' },
+  ],
 } as const
+
+const PORTAL_NAME = { pharmacy: 'Partner portal', patient: 'Patient portal', admin: 'KDC+ panel' } as const
 
 /**
  * First sign-in with a temporary password: a branded welcome on the left (what happens
  * next) and the change-password form on the right. Nothing else opens until it's done.
  */
-export function ForcedPasswordChange({ email, name, audience = 'pharmacy', onChanged, onSignOut }: { email?: string; name?: string; audience?: 'pharmacy' | 'patient'; onChanged: () => void; onSignOut: () => void }) {
+export function ForcedPasswordChange({ email, name, audience = 'pharmacy', onChanged, onSignOut }: { email?: string; name?: string; audience?: keyof typeof JOURNEY; onChanged: () => void; onSignOut: () => void }) {
   const first = name?.trim().split(/\s+/)[0]
   const steps = JOURNEY[audience]
   return (
@@ -52,7 +58,7 @@ export function ForcedPasswordChange({ email, name, audience = 'pharmacy', onCha
         <div aria-hidden className="pointer-events-none absolute -right-24 -bottom-24 size-[420px] rounded-full bg-[radial-gradient(circle,rgba(42,132,236,0.35),transparent_65%)]" />
         <div className="flex items-center gap-2.5">
           <span className="grid h-10 place-items-center rounded-[12px] bg-white px-3 shadow-[0_6px_16px_-6px_rgba(0,0,0,0.5)]"><Logo /></span>
-          <span className="text-[13px] font-semibold text-white/80">{audience === 'pharmacy' ? 'Partner portal' : 'Patient portal'}</span>
+          <span className="text-[13px] font-semibold text-white/80">{PORTAL_NAME[audience]}</span>
         </div>
         <div className="relative my-auto max-w-md py-10">
           <p className="text-caption font-semibold tracking-[0.14em] text-sky-300 uppercase">Welcome{first ? `, ${first}` : ''}</p>
@@ -77,7 +83,7 @@ export function ForcedPasswordChange({ email, name, audience = 'pharmacy', onCha
       <section className="flex flex-col items-center justify-center bg-ink-50/60 px-4 py-10 sm:px-8">
         <div className="mb-6 flex items-center gap-2.5 lg:hidden">
           <span className="grid h-10 place-items-center rounded-[12px] bg-white px-3 shadow-tile"><Logo /></span>
-          <span className="text-[13px] font-semibold text-ink-500">{audience === 'pharmacy' ? 'Partner portal' : 'Patient portal'}</span>
+          <span className="text-[13px] font-semibold text-ink-500">{PORTAL_NAME[audience]}</span>
         </div>
         <div className="w-full max-w-[440px] overflow-hidden rounded-card bg-white shadow-lift ring-1 ring-ink-100/70" role="region" aria-labelledby="forced-password-title">
           <div className="h-1 bg-[linear-gradient(90deg,var(--color-brand-600),#7c3aed,#0891b2)]" />
