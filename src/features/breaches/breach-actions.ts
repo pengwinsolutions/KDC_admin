@@ -4,7 +4,7 @@ import { opts } from '@/lib/options'
 import { act } from '@/lib/task'
 import { createBreach, notifyBreach, updateBreach } from '@/services/breaches.service'
 import { confirmAction, openForm, type FieldValue, type FormField } from '@/store/overlay.store'
-import type { Breach, BreachInput } from '@/types'
+import type { Breach, BreachAudience, BreachInput } from '@/types'
 
 /** The three reports the law asks for; two have a fixed deadline. */
 export const REPORTS = [
@@ -104,14 +104,14 @@ export const clearReported = (b: Breach, r: Report, done: () => void) =>
 const MAX_CODES = 1000
 const codesOf = (v: FieldValue) => [...new Set(String(v).toUpperCase().split(/[\s,;]+/).filter(Boolean))]
 
-export const notifyPatients = (b: Breach, done: () => void) =>
-  openForm<{ audience: string; codes: string }>({
-    title: 'Notify affected patients?',
-    description: 'Each patient gets an in-app notification, a push and an email with what happened, its likely impact, what was done and what they should do. This can’t be undone. Nobody is told twice.',
+export const notifyPeople = (b: Breach, done: () => void) =>
+  openForm<{ audience: BreachAudience; codes: string }>({
+    title: 'Notify affected people?',
+    description: 'Each person gets an in-app notification, a push and an email with what happened, its likely impact, what was done and what they should do. This can’t be undone. Nobody is told twice.',
     fields: [
-      { name: 'audience', label: 'Who to notify', type: 'select', required: true, full: true, options: [{ value: 'listed', label: 'Only the patients listed below' }, { value: 'all', label: 'Every KDC+ patient' }] },
+      { name: 'audience', label: 'Who to notify', type: 'select', required: true, full: true, options: [{ value: 'listed', label: 'Only the patients listed below' }, { value: 'all', label: 'Every KDC+ patient' }, { value: 'doctors', label: 'All doctors' }, { value: 'agents', label: 'All agents' }] },
       {
-        name: 'codes', label: 'Patient codes', type: 'textarea', full: true, placeholder: 'KP…', hint: 'Separated by commas, spaces or new lines. Not used for every patient.',
+        name: 'codes', label: 'Patient codes', type: 'textarea', full: true, placeholder: 'KP…', hint: 'Separated by commas, spaces or new lines. Used only for the patients listed.',
         validate: (v, all) => {
           if (all.audience !== 'listed') return undefined
           const n = codesOf(v).length
@@ -119,9 +119,9 @@ export const notifyPatients = (b: Breach, done: () => void) =>
         },
       },
     ],
-    submitLabel: 'Notify patients',
+    submitLabel: 'Notify',
     onSubmit: async (v) => {
-      await act(() => notifyBreach(b.id, v.audience === 'all' ? undefined : codesOf(v.codes)), (r) => `${count(r.peopleNotified)} ${r.peopleNotified === 1 ? 'patient' : 'patients'} notified so far`)
+      await act(() => notifyBreach(b.id, v.audience, v.audience === 'listed' ? codesOf(v.codes) : undefined), (r) => `${count(r.peopleNotified)} ${r.peopleNotified === 1 ? 'person' : 'people'} notified so far`)
       done()
     },
   })

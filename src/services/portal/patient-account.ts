@@ -5,7 +5,8 @@
  */
 import { api } from '@/lib/api/http'
 import type { AddressView } from '@/features/patient-portal/shared/pickers'
-import type { MeView, MemberView } from './patient'
+import type { IdentityDocument } from '@/types'
+import { listMembers, type MeView, type MemberView } from './patient'
 
 const enc = encodeURIComponent
 
@@ -232,6 +233,28 @@ export interface ConsentRecord {
 }
 export const listConsents = () => api.get<ConsentRecord[]>('/patient/me/consents')
 
+export interface IdentityCheckView {
+  status: 'none' | 'pending' | 'approved' | 'rejected'
+  document: IdentityDocument | null
+  rejectReason: string | null
+  submittedAt: string | null
+  reviewedAt: string | null
+  /** A child can't be added without an approved check. */
+  required: boolean
+  /** There is a child in the family and no approved check. */
+  needed: boolean
+}
+export const getIdentityCheck = () => api.get<IdentityCheckView>('/patient/me/identity-check')
+/** The server takes an ID only as a PDF, JPG or PNG, within its general upload rules. */
+export const getIdentityRules = async (): Promise<UploadRules> => {
+  const r = await getUploadRules()
+  return { ...r, types: r.types.filter((t) => ['application/pdf', 'image/jpeg', 'image/png'].includes(t)) }
+}
+export async function submitIdentity(document: IdentityDocument, file: File) {
+  const f = await api.upload(file, 'identity_document')
+  return api.post<IdentityCheckView>('/patient/me/identity-check', { document, fileId: f.id })
+}
+
 export interface Nominee {
   name: string
   relation: string
@@ -282,6 +305,11 @@ export interface RecordAccess {
 }
 /** GET /patient/members/:id/record-access */
 export const getRecordAccess = (memberId: number) => api.get<RecordAccess>(`/patient/members/${memberId}/record-access`)
+/** The doctors who can see anyone's records in the family now. */
+export async function listSharing() {
+  const members = await listMembers()
+  return (await Promise.all(members.map(async (member) => (await getRecordAccess(member.id)).grants.filter((g) => g.active).map((g) => ({ ...g, member }))))).flat()
+}
 /** DELETE /patient/record-access/:id: the doctor stops seeing the record (a new booking with them shares it again). */
 export const revokeRecordAccess = (grantId: number) => api.del(`/patient/record-access/${grantId}`)
 

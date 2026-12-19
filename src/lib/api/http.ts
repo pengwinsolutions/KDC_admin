@@ -16,6 +16,8 @@ interface Options {
   raw?: boolean
   /** Extra request headers, e.g. an Idempotency-Key so a retried payment returns the same one. */
   headers?: Record<string, string>
+  /** For the few calls the server takes minutes over (a backup). */
+  timeoutMs?: number
 }
 
 const TIMEOUT_MS = 30_000
@@ -40,7 +42,7 @@ function onSessionEnded() {
 
 async function send(method: string, path: string, opts: Options, token: string | null): Promise<Response> {
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? TIMEOUT_MS)
   try {
     // A FormData body (uploads) sets its own multipart content type.
     const form = typeof FormData !== 'undefined' && opts.body instanceof FormData
@@ -144,8 +146,8 @@ export const api = {
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, { body: body ?? {} }),
   del: <T>(path: string, body?: unknown) => request<T>('DELETE', path, { body }),
   /** A file from the backend (CSV, PDF…), as a Blob with its suggested name. */
-  async file(path: string, query?: Query): Promise<{ blob: Blob; name: string | null }> {
-    const res = await request<Response>('GET', path, { query, raw: true })
+  async file(path: string, query?: Query, timeoutMs?: number): Promise<{ blob: Blob; name: string | null }> {
+    const res = await request<Response>('GET', path, { query, raw: true, timeoutMs })
     const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? null
     return { blob: inert(await res.blob()), name }
   },

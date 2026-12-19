@@ -5,7 +5,7 @@ import type { AuditEntry, ExtraSettings, ListParams, Paged, SystemSettings } fro
 
 /**
  * The panel's one SystemSettings record is assembled from the server's sections
- * (general, auth, notifications, healthcare, uploads). Saving a panel section patches the
+ * (general, auth, notifications, healthcare, uploads, privacy). Saving a panel section patches the
  * server sections it maps to; the server validates each section as a whole.
  * Integrations (secrets) are not part of this record and are never sent back.
  */
@@ -30,9 +30,9 @@ interface Sections {
 /**
  * The rest of the server's settings, each shown as stored: [section, dotted path], plus a list item
  * for settings that are lists (each item is one switch: on = in the list). How: 'number' for selects
- * that hold numbers, 'nullable' for text where blank means none.
+ * that hold numbers, 'nullable' for text where blank means none, 'nullable-number' for both.
  */
-type ServerPath = readonly [section: keyof Sections | 'uploads', path: string, item?: string, how?: 'number' | 'nullable']
+type ServerPath = readonly [section: keyof Sections | 'privacy', path: string, item?: string, how?: 'number' | 'nullable' | 'nullable-number']
 export const EXTRA_PATHS: Record<keyof ExtraSettings, ServerPath> = {
   appName: ['general', 'appName'],
   websiteUrl: ['general', 'websiteUrl'],
@@ -97,6 +97,20 @@ export const EXTRA_PATHS: Record<keyof ExtraSettings, ServerPath> = {
   uploadHeic: ['uploads', 'allowedTypes', 'image/heic'],
   uploadWebp: ['uploads', 'allowedTypes', 'image/webp'],
   uploadPdf: ['uploads', 'allowedTypes', 'application/pdf'],
+  officerName: ['privacy', 'grievanceOfficer.name', undefined, 'nullable'],
+  officerEmail: ['privacy', 'grievanceOfficer.email', undefined, 'nullable'],
+  officerPhone: ['privacy', 'grievanceOfficer.phone', undefined, 'nullable'],
+  cin: ['privacy', 'cin', undefined, 'nullable'],
+  jurisdictionCity: ['privacy', 'jurisdictionCity', undefined, 'nullable'],
+  guardianIdRequired: ['privacy', 'guardianIdRequired'],
+  deletedAccountDays: ['privacy', 'retention.deletedAccountDays'],
+  clinicalYears: ['privacy', 'retention.clinicalYears', undefined, 'nullable-number'],
+  retentionApprovedOn: ['privacy', 'retention.approvedOn', undefined, 'nullable'],
+  backupsEnabled: ['privacy', 'backups.enabled'],
+  backupKeepDays: ['privacy', 'backups.keepDays'],
+  incidentLead: ['privacy', 'breachPlan.incidentLead', undefined, 'nullable'],
+  breachPlanApprovedOn: ['privacy', 'breachPlan.approvedOn', undefined, 'nullable'],
+  breachPlanRehearsedOn: ['privacy', 'breachPlan.rehearsedOn', undefined, 'nullable'],
 }
 
 const dig = (root: unknown, path: string): unknown => path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], root)
@@ -110,9 +124,9 @@ function setPath(into: Record<string, unknown>, path: string, value: unknown) {
 
 export function readExtra(sections: Record<string, unknown>): ExtraSettings {
   const out: Record<string, unknown> = {}
-  for (const [field, [section, path, item]] of Object.entries(EXTRA_PATHS)) {
+  for (const [field, [section, path, item, how]] of Object.entries(EXTRA_PATHS)) {
     const value = dig(sections[section], path)
-    out[field] = item ? Array.isArray(value) && value.includes(item) : typeof value === 'number' && field === 'payoutWeekday' ? String(value) : (value ?? '')
+    out[field] = item ? Array.isArray(value) && value.includes(item) : typeof value === 'number' && how ? String(value) : (value ?? '')
   }
   return out as unknown as ExtraSettings
 }
@@ -130,7 +144,7 @@ export function extraPatches(input: Partial<SystemSettings>, add: (section: stri
       continue
     }
     const patch: Record<string, unknown> = {}
-    setPath(patch, path, how === 'number' ? Number(value) : how === 'nullable' && !String(value).trim() ? null : value)
+    setPath(patch, path, how?.startsWith('nullable') && !String(value).trim() ? null : how?.endsWith('number') ? Number(value) : value)
     add(section, patch)
   }
   for (const { section, path, items } of lists.values()) {
@@ -233,6 +247,9 @@ export async function updateSettings(input: Partial<SystemSettings>, section: st
 
   if (has(input, 'storageProvider')) add('uploads', { storageProvider: input.storageProvider })
   extraPatches(input, (section, patch) => add(section as keyof Sections, patch))
+  // No name: no Grievance Officer, rather than one with empty details.
+  const privacy = (patches as Record<string, { grievanceOfficer?: { name: string | null } | null } | undefined>).privacy
+  if (privacy?.grievanceOfficer && !privacy.grievanceOfficer.name) privacy.grievanceOfficer = null
 
   if (!Object.keys(patches).length) throw new ApiError(`Nothing in “${section}” can be saved on the server.`, 422)
   for (const [name, patch] of Object.entries(patches)) await api.patch(`/admin/settings/${name}`, patch)

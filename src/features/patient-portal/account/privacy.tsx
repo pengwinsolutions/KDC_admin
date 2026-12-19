@@ -1,7 +1,7 @@
 'use client'
-/** Settings: the patient's nominee and the consents on record (DPDP Act). */
-import { useState } from 'react'
-import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
+/** Settings: the guardian's ID check, who sees the family's records, the nominee and the consents on record (DPDP Act). */
+import { useRef, useState } from 'react'
+import { FileUp, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
@@ -10,8 +10,9 @@ import { useResource } from '@/hooks/useResource'
 import { errorText } from '@/lib/api/errors'
 import { date } from '@/lib/format'
 import { phoneInput } from '@/lib/phone'
-import { emailError, formatMobile, getNominee, listConsents, mobileError, nameError, removeNominee, saveNominee, type Nominee, type NomineeInput } from '@/services/portal/patient-account'
-import { ConfirmDialog, Field, discardOk } from '../common'
+import { DEFAULT_UPLOADS, acceptFor, emailError, formatMobile, getIdentityCheck, getIdentityRules, getNominee, listConsents, listSharing, mobileError, nameError, removeNominee, revokeRecordAccess, saveNominee, submitIdentity, typesLabel, uploadError, type Nominee, type NomineeInput } from '@/services/portal/patient-account'
+import { IDENTITY_DOCUMENTS, type IdentityDocument } from '@/types'
+import { ChoiceChips, ConfirmDialog, Field, discardOk } from '../common'
 import { Section } from '../ui/premium'
 import { serverErrors } from './forms'
 
@@ -19,6 +20,123 @@ const LoadError = ({ message, onRetry }: { message: string; onRetry: () => void 
   <p className="text-body-sm text-critical-700" role="alert">{message} <button type="button" className="font-semibold underline" onClick={onRetry}>Try again</button></p>
 )
 const Loading = () => <div className="h-10 animate-pulse rounded bg-ink-50" />
+
+const DOCUMENT_OPTIONS = Object.entries(IDENTITY_DOCUMENTS).map(([value, label]) => ({ value, label }))
+
+/** The guardian's ID: shown once it is asked for (a child in the family, or children can't be added without it) or sent. */
+export function IdentitySection() {
+  const check = useResource(getIdentityCheck)
+  const c = check.data
+  if (!check.error && (!c || (c.status === 'none' && !c.needed && !c.required))) return null
+  return (
+    <Section title="Verify your ID" description="We check that the person consenting for a child is an adult. Send a photo or PDF of one ID. We delete it as soon as it is checked.">
+      {check.error || !c ? (
+        <LoadError message={check.error ?? ''} onRetry={check.reload} />
+      ) : c.status === 'approved' ? (
+        <p className="text-body-sm text-ink-700">Your ID is verified{c.reviewedAt ? ` (${date(c.reviewedAt)})` : ''}. We have deleted the copy you sent.</p>
+      ) : c.status === 'pending' ? (
+        <p className="text-body-sm text-ink-700">We are checking your {c.document ? IDENTITY_DOCUMENTS[c.document] : 'ID'}{c.submittedAt ? `, sent ${date(c.submittedAt)}` : ''}. We will let you know.</p>
+      ) : (
+        <>
+          {c.status === 'rejected' ? <p className="mb-4 rounded-chip bg-critical-50 px-3 py-2 text-body-sm text-critical-700">We could not accept your ID{c.rejectReason ? `: ${c.rejectReason}` : '.'} Please send another.</p> : null}
+          {c.required ? <p className="mb-4 text-body-sm text-ink-700">You can add a child once your ID is approved.</p> : null}
+          <IdentityForm onSent={check.reload} />
+        </>
+      )}
+    </Section>
+  )
+}
+
+function IdentityForm({ onSent }: { onSent: () => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [document, setDocument] = useState('')
+  const [file, setFile] = useState<File | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const rules = useResource(getIdentityRules).data ?? { ...DEFAULT_UPLOADS, types: ['application/pdf', 'image/jpeg', 'image/png'] }
+  const choose = (f: File | undefined) => {
+    if (!f) return
+    const wrong = uploadError(f, rules)
+    setError(wrong)
+    if (!wrong) setFile(f)
+  }
+  const send = async () => {
+    if (!document) return setError('Choose which ID you are sending')
+    if (!file) return setError('Choose a file')
+    setBusy(true)
+    setError(null)
+    try {
+      await submitIdentity(document as IdentityDocument, file)
+      toast.success('We will check your ID and let you know')
+      onSent()
+    } catch (e) {
+      setError(errorText(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="mb-1.5 text-body-sm font-medium text-ink-700">Which ID?</p>
+        <ChoiceChips label="Which ID?" options={DOCUMENT_OPTIONS} value={document} onChange={setDocument} />
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button variant="secondary" onClick={() => input.current?.click()} disabled={busy}><FileUp />{file ? 'Choose another file' : 'Choose a file'}</Button>
+        <span className="min-w-0 text-caption break-all text-ink-500">{file ? file.name : `${typesLabel(rules)}, up to ${rules.maxMb} MB`}</span>
+        <input ref={input} type="file" accept={acceptFor(rules)} className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => choose(e.target.files?.[0])} />
+      </div>
+      {error ? <p className="text-caption text-critical-700" role="alert">{error}</p> : null}
+      <Button className="shadow-cta" onClick={() => void send()} disabled={busy}>{busy ? <Loader2 className="animate-spin" /> : null}Send for checking</Button>
+    </div>
+  )
+}
+
+export function SharingSection() {
+  const sharing = useResource(listSharing)
+  const [stopping, setStopping] = useState<Awaited<ReturnType<typeof listSharing>>[number] | null>(null)
+  const whose = stopping?.member.isSelf ? 'your' : `${stopping?.member.name}’s`
+  return (
+    <Section title="Data sharing" description="Doctors who can see your family’s records now. Booking a doctor shares the records with them for a limited time.">
+      {sharing.error ? (
+        <LoadError message={sharing.error} onRetry={sharing.reload} />
+      ) : !sharing.data ? (
+        <Loading />
+      ) : sharing.data.length ? (
+        <ul className="divide-y divide-ink-50">
+          {sharing.data.map((g) => (
+            <li key={g.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-body-sm font-semibold text-ink-800">{g.doctor.name}</p>
+                <p className="tnum text-caption text-ink-500">{g.member.isSelf ? 'Your records' : `${g.member.name}’s records`} · until {date(g.expiresAt)}</p>
+              </div>
+              <Button variant="destructive-soft" size="sm" aria-label={`Stop ${g.doctor.name}’s access to ${g.member.isSelf ? 'your' : `${g.member.name}’s`} records`} onClick={() => setStopping(g)}>Stop access</Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-body-sm text-ink-500">No doctor can see your family’s records right now.</p>
+      )}
+      <ConfirmDialog
+        open={stopping !== null}
+        onOpenChange={(o) => !o && setStopping(null)}
+        title={`Stop ${stopping?.doctor.name ?? 'this doctor'}’s access?`}
+        body={`They will no longer see ${whose} records. Booking them again shares the records again.`}
+        confirmLabel="Stop access"
+        onConfirm={async () => {
+          if (!stopping) return
+          try {
+            await revokeRecordAccess(stopping.id)
+            toast.success('Access stopped')
+            setStopping(null)
+            sharing.reload()
+          } catch (e) {
+            toast.error(errorText(e))
+          }
+        }}
+      />
+    </Section>
+  )
+}
 
 export function NomineeSection() {
   const nominee = useResource(getNominee)

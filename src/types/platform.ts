@@ -134,8 +134,77 @@ export interface Breach {
   createdAt: string
   updatedAt: string
 }
+/** Who is told about a breach: every patient, the patients listed, every doctor or every agent. */
+export type BreachAudience = 'all' | 'listed' | 'doctors' | 'agents'
 /** What can be written; null clears. */
 export type BreachInput = Partial<Omit<Breach, 'id' | 'peopleNotifiedAt' | 'peopleNotified' | 'deadlines' | 'createdAt' | 'updatedAt'>>
+
+export type IdentityDocument = 'aadhaar_masked' | 'pan' | 'passport' | 'driving_licence' | 'voter_id'
+export const IDENTITY_DOCUMENTS: Record<IdentityDocument, string> = { aadhaar_masked: 'Aadhaar (first 8 digits hidden)', pan: 'PAN card', passport: 'Passport', driving_licence: 'Driving licence', voter_id: 'Voter ID' }
+
+/** A guardian's ID, sent to show that an adult consents for a child. The file is deleted once decided. */
+export interface IdentityCheck {
+  id: number
+  name: string | null
+  patientCode: string
+  dob: string | null
+  document: IdentityDocument
+  status: 'pending' | 'approved' | 'rejected'
+  rejectReason: string | null
+  hasFile: boolean
+  submittedAt: string
+  reviewedAt: string | null
+}
+
+export interface PrivacyChecklist {
+  items: { key: string; label: string; done: boolean; detail: string | null }[]
+  pendingIdentityChecks: number
+}
+
+/** A company that handles patients' data for KDC+. Dates are YYYY-MM-DD. */
+export interface DataProcessor {
+  id: number
+  name: string
+  purpose: string
+  dataShared: string
+  countries: string | null
+  inUse: boolean
+  contractSignedOn: string | null
+  contractEndsOn: string | null
+  contractReference: string | null
+  updatedAt: string
+  /** Worked out by the server from the two dates. */
+  contract: 'missing' | 'ended' | 'signed'
+}
+export type ProcessorInput = Omit<DataProcessor, 'id' | 'updatedAt' | 'contract'>
+
+export interface BackupRun {
+  id: number
+  status: 'running' | 'ok' | 'failed'
+  sizeBytes: number | null
+  tableCount: number | null
+  rowCount: number | null
+  error: string | null
+  startedAt: string
+  finishedAt: string | null
+  verifiedAt: string | null
+  /** The file can be downloaded. */
+  available: boolean
+}
+
+/** A deleted account whose details are still kept for lawful requests. */
+export interface RetainedAccount {
+  userId: number
+  deletedAt: string
+  eraseAfter: string
+}
+export interface OpenedAccount extends RetainedAccount {
+  name: string | null
+  mobile: string | null
+  email: string | null
+  createdAt: string
+  signIns: { ip: string | null; userAgent: string | null; at: string; lastUsedAt: string | null }[]
+}
 
 export type AdminStatus = 'active' | 'invited' | 'disabled'
 
@@ -295,6 +364,21 @@ export interface ExtraSettings {
   uploadHeic: boolean
   uploadWebp: boolean
   uploadPdf: boolean
+  officerName: string
+  officerEmail: string
+  officerPhone: string
+  cin: string
+  jurisdictionCity: string
+  guardianIdRequired: boolean
+  deletedAccountDays: number
+  /** Blank: kept for good. */
+  clinicalYears: string
+  retentionApprovedOn: string
+  backupsEnabled: boolean
+  backupKeepDays: number
+  incidentLead: string
+  breachPlanApprovedOn: string
+  breachPlanRehearsedOn: string
 }
 
 export interface AuditEntry {

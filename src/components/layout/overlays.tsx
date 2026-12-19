@@ -132,8 +132,11 @@ function FormBody({ options, onClose }: { options: FormOptions; onClose: () => v
               return (
                 <div key={f.name} className={cn(f.full && 'sm:col-span-2')}>
                   {f.type === 'switch' ? (
-                    <label htmlFor={id} className="flex h-full min-h-14 cursor-pointer items-center justify-between gap-3 rounded-chip px-3 ring-1 ring-ink-100 ring-inset">
-                      <span className="text-body-sm text-ink-700">{f.label}</span>
+                    <label htmlFor={id} className="flex h-full min-h-14 cursor-pointer items-center justify-between gap-3 rounded-chip px-3 py-2 ring-1 ring-ink-100 ring-inset">
+                      <span className="text-body-sm text-ink-700">
+                        {f.label}
+                        {f.hint ? <span className="mt-0.5 block text-caption text-ink-400">{f.hint}</span> : null}
+                      </span>
                       <Switch id={id} checked={Boolean(values[f.name])} onCheckedChange={(v) => set(f.name, v)} />
                     </label>
                   ) : (

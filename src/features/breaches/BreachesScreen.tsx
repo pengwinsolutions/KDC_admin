@@ -14,7 +14,7 @@ import { opts } from '@/lib/options'
 import { getBreach, listBreaches } from '@/services/breaches.service'
 import { can } from '@/store/session.store'
 import type { Breach } from '@/types'
-import { REPORTS, clearReported, markReported, notifyPatients, openBreachForm } from './breach-actions'
+import { REPORTS, clearReported, markReported, notifyPeople, openBreachForm } from './breach-actions'
 
 const filters: FilterDef[] = [{ key: 'status', label: 'Statuses', options: opts(['open', 'contained', 'closed']) }]
 
@@ -72,7 +72,7 @@ function BreachDrawer({ id, onChanged }: { id: string; onChanged: () => void }) 
   }
   const canEdit = can('audit_logs.edit')
   const canNotify = can('audit_logs.approve')
-  // The message to patients is made of these (the server refuses without them).
+  // The message to people is made of these (the server refuses without them).
   const missing = [!b.description && 'description', !b.likelyImpact && 'likely impact', !b.mitigation && 'what was done', !b.safetySteps && 'safety steps'].filter(Boolean)
   const text = ([
     ['What happened', b.description],
@@ -90,9 +90,9 @@ function BreachDrawer({ id, onChanged }: { id: string; onChanged: () => void }) 
       badge={<StatusBadge status={b.status} />}
       footer={canEdit || canNotify ? (
         <>
-          {canNotify && missing.length ? <p className="mr-auto text-caption text-ink-500">To notify patients, first fill in: {missing.join(', ')}.</p> : null}
+          {canNotify && missing.length ? <p className="mr-auto text-caption text-ink-500">To notify people, first fill in: {missing.join(', ')}.</p> : null}
           {canEdit ? <Button variant="secondary" onClick={() => openBreachForm(b, after)}><Pencil />Edit</Button> : null}
-          {canNotify ? <Button onClick={() => notifyPatients(b, after)} disabled={missing.length > 0}><BellRing />Notify affected patients</Button> : null}
+          {canNotify ? <Button onClick={() => notifyPeople(b, after)} disabled={missing.length > 0}><BellRing />Notify affected people</Button> : null}
         </>
       ) : undefined}
     >
@@ -124,7 +124,7 @@ function BreachDrawer({ id, onChanged }: { id: string; onChanged: () => void }) 
           ['Happened', b.occurredAt ? dateTime(b.occurredAt) : 'Not known'],
           ['Location', b.location ?? '—'],
           ['People affected', b.affectedCount === null ? 'Not known' : count(b.affectedCount)],
-          ['Patients notified', b.peopleNotifiedAt ? `${count(b.peopleNotified)}, last on ${dateTime(b.peopleNotifiedAt)}` : 'Not yet'],
+          ['People notified', b.peopleNotifiedAt ? `${count(b.peopleNotified)}, last on ${dateTime(b.peopleNotifiedAt)}` : 'Not yet'],
           ['Recorded', dateTime(b.createdAt)],
         ]}
       />

@@ -145,6 +145,8 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   homeCollectionFee: 0, labVisitDiscount: 50, agentCashAlertAbove: 10000, diagnosticsCommission: 15,
   verificationSlaHours: 48, verifyRegistration: true, verifyQualification: true, verifyPhoto: true, verifyGovernmentId: true,
   maxFileSizeMb: 10, uploadJpeg: true, uploadPng: true, uploadHeic: true, uploadWebp: false, uploadPdf: true,
+  officerName: '', officerEmail: '', officerPhone: '', cin: '', jurisdictionCity: 'Hyderabad', guardianIdRequired: false, deletedAccountDays: 0, clinicalYears: '', retentionApprovedOn: '',
+  backupsEnabled: true, backupKeepDays: 30, incidentLead: '', breachPlanApprovedOn: '', breachPlanRehearsedOn: '',
 }
 
 export function generateAudit(): AuditEntry[] {

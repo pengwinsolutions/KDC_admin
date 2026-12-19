@@ -1,5 +1,6 @@
-import type { Breach, BreachInput, ListParams } from '@/types'
+import type { Breach, BreachAudience, BreachInput, ListParams } from '@/types'
 import { nowIso } from '@/lib/clock'
+import { listAgents } from './agents.service'
 import { ApiError, audit, byId, commit, db, nextId, query, respond } from './core'
 
 const hoursAfter = (iso: string, h: number) => new Date(Date.parse(iso) + h * 3_600_000).toISOString()
@@ -36,12 +37,14 @@ export const updateBreach = (id: string, input: BreachInput) =>
     return write(row, input, 'Updated data breach')
   })
 
-export const notifyBreach = (id: string, patientCodes?: string[]) =>
-  respond(() => {
+export const notifyBreach = async (id: string, audience: BreachAudience, patientCodes?: string[]) => {
+  const agents = audience === 'agents' ? (await listAgents({ page: 1, pageSize: 1 })).total : 0
+  return respond(() => {
     const row = byId(db().breaches, id)
-    const told = patientCodes ? db().patients.filter((p) => patientCodes.includes(p.id)).length : db().patients.length
+    const told = audience === 'agents' ? agents : audience === 'doctors' ? db().doctors.length : audience === 'all' ? db().patients.length : db().patients.filter((p) => patientCodes?.includes(p.id)).length
     row.peopleNotifiedAt = nowIso()
     // shortcut: the demo keeps no list of who was told, so repeats count the larger audience; the server counts people.
     row.peopleNotified = Math.max(row.peopleNotified, told)
-    return write(row, {}, 'Notified patients of data breach')
+    return write(row, {}, 'Notified people of data breach')
   })
+}

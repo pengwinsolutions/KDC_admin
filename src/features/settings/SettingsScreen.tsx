@@ -1,6 +1,6 @@
 'use client'
 import { LIVE } from '@/lib/api/config'
-import { BadgeCheck, Bell, Bot, Building2, CalendarClock, KeyRound, Pill, ChevronRight, CreditCard, Database, FlaskConical, FlaskRound, HardDrive, Landmark, Mail, MapPin, MessageSquare, Pencil, RotateCcw, ScrollText, ShieldCheck, Smartphone, Stethoscope, ToggleRight, Video, Wallet, type LucideIcon } from 'lucide-react'
+import { BadgeCheck, Bell, Bot, Building2, CalendarClock, KeyRound, LockKeyhole, Pill, ChevronRight, CreditCard, Database, FlaskConical, FlaskRound, HardDrive, Landmark, Mail, MapPin, MessageSquare, Pencil, RotateCcw, ScrollText, ShieldCheck, Smartphone, Stethoscope, ToggleRight, Video, Wallet, type LucideIcon } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ErrorState, KV, PageHeader, Panel, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { useResource } from '@/hooks/useResource'
-import { dateTime, rupee } from '@/lib/format'
+import { nowIso } from '@/lib/clock'
+import { date, dateTime, rupee, toDateInput } from '@/lib/format'
 import { GSTIN_STRICT } from '@/lib/india'
 import { plainOpts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
@@ -46,7 +47,7 @@ const onOff = (v: boolean) => (v ? 'On' : 'Off')
 const rowsFrom = (fields: FormField[]) => (s: SystemSettings): [string, React.ReactNode][] =>
   fields.map((f) => {
     const v = (s as unknown as Record<string, unknown>)[f.name]
-    return [f.label, f.type === 'switch' ? onOff(Boolean(v)) : f.type === 'select' ? (f.options?.find((o) => o.value === String(v))?.label ?? String(v)) : v === '' || v == null ? '—' : String(v)]
+    return [f.label, f.type === 'switch' ? onOff(Boolean(v)) : f.type === 'select' ? (f.options?.find((o) => o.value === String(v))?.label ?? String(v)) : v === '' || v == null ? '—' : f.type === 'date' ? date(String(v)) : String(v)]
   })
 const int = (name: string, label: string, min: number, max?: number, hint?: string): FormField => ({ name, label, type: 'number', required: true, min, max, hint })
 const sw = (name: string, label: string): FormField => ({ name, label, type: 'switch', full: true })
@@ -116,6 +117,25 @@ const FINANCE_EXTRA: FormField[] = [
 const UPLOAD_FIELDS: FormField[] = [
   int('maxFileSizeMb', 'Largest file (MB)', 1, 50),
   sw('uploadPdf', 'Allow PDF'), sw('uploadJpeg', 'Allow JPEG'), sw('uploadPng', 'Allow PNG'), sw('uploadHeic', 'Allow HEIC (iPhone photos)'), sw('uploadWebp', 'Allow WebP'),
+]
+/** Blank, or at least two characters (the server's rule). */
+const optionalText = (v: unknown) => (String(v).trim().length === 1 ? 'At least 2 characters.' : undefined)
+const day = (name: string, label: string): FormField => ({ name, label, type: 'date', validate: (v) => (String(v) > toDateInput(nowIso()) ? 'Not in the future.' : undefined) })
+const PRIVACY_FIELDS: FormField[] = [
+  { name: 'officerName', label: 'Grievance Officer: name', hint: 'Shown to patients. Leave the name, email and phone blank if nobody is appointed.', validate: (v, all) => (!v && (all.officerEmail || all.officerPhone) ? 'Enter the name too, or clear all three.' : optionalText(v)) },
+  { name: 'officerEmail', label: 'Grievance Officer: email', type: 'email', validate: (v, all) => (!v && (all.officerName || all.officerPhone) ? 'Enter the email too, or clear all three.' : undefined) },
+  { name: 'officerPhone', label: 'Grievance Officer: phone', hint: 'Optional.', validate: (v) => (!v || /^[+\d][\d\s-]{6,19}$/.test(String(v).trim()) ? undefined : 'Enter a phone number: digits, spaces or dashes, optionally starting with +.') },
+  { name: 'cin', label: 'Company registration number (CIN)', placeholder: 'U85110TG2024PTC123456', validate: (v) => (!v || /^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/.test(String(v).trim()) ? undefined : 'Enter the 21-character CIN in capitals, e.g. U85110TG2024PTC123456.') },
+  { name: 'jurisdictionCity', label: 'Court city', hint: 'The city whose courts hear disputes, shown on the legal pages.', validate: optionalText },
+  { ...sw('guardianIdRequired', 'Require guardian ID'), hint: 'On: patients can’t add a child until staff approve their ID.' },
+  int('deletedAccountDays', 'Keep deleted account details for (days)', 0, 3650, 'Name, contact details and sign-ins, for lawful requests. 0 keeps none.'),
+  { name: 'clinicalYears', label: 'Keep clinical records of deleted accounts for (years)', placeholder: 'Keep', hint: 'After this many years their consultation notes, prescriptions and lab reports are erased for good. Blank keeps them.', validate: (v) => (!v || (/^\d+$/.test(String(v).trim()) && Number(v) >= 3 && Number(v) <= 30) ? undefined : 'A whole number from 3 to 30, or blank.') },
+  day('retentionApprovedOn', 'Retention periods approved on'),
+  { ...sw('backupsEnabled', 'Back up the database every day'), hint: 'Off: no new backups are made unless someone starts one.' },
+  int('backupKeepDays', 'Keep backups for (days)', 7, 365, 'Older backups are deleted, but never the last good one.'),
+  { name: 'incidentLead', label: 'Breach procedure: who leads it', validate: optionalText },
+  day('breachPlanApprovedOn', 'Breach procedure approved on'),
+  day('breachPlanRehearsedOn', 'Breach procedure last rehearsed on'),
 ]
 
 const STORAGE_OPTIONS = [
@@ -210,6 +230,10 @@ const SECTIONS: Section[] = [
     ],
     rows: (s) => [['New uploads go to', STORAGE_OPTIONS.find((o) => o.value === s.storageProvider)?.label ?? s.storageProvider], ...rowsFrom(UPLOAD_FIELDS)(s)],
   },
+  {
+    id: 'privacy', title: 'Privacy and legal', description: 'Grievance Officer, guardian ID, how long data is kept, backups and the breach procedure.', icon: LockKeyhole,
+    fields: PRIVACY_FIELDS, rows: rowsFrom(PRIVACY_FIELDS),
+  },
 ]
 
 /* ------------------------------------------------------------------ cards */
@@ -236,7 +260,7 @@ const INTEGRATION_CARDS: (CardDef & { category: Integration['category'] })[] = [
   { id: 'ai', category: 'ai', title: 'AI assistant', description: 'Anthropic Claude: the chat assistant in the patient app.', icon: Bot, tint: 'from-orange-400 to-rose-500' },
 ]
 
-const CONFIG_TINTS: Record<string, string> = { general: 'from-blue-500 to-blue-600', booking: 'from-cyan-500 to-cyan-600', finance: 'from-indigo-500 to-indigo-600', security: 'from-violet-500 to-violet-600', notifications: 'from-fuchsia-500 to-fuchsia-600', uploads: 'from-slate-500 to-slate-700', consultations: 'from-teal-500 to-teal-600', 'pharmacy-labs': 'from-emerald-500 to-emerald-600', onboarding: 'from-amber-500 to-amber-600', 'sign-in': 'from-rose-500 to-rose-600', apps: 'from-sky-500 to-sky-600' }
+const CONFIG_TINTS: Record<string, string> = { general: 'from-blue-500 to-blue-600', booking: 'from-cyan-500 to-cyan-600', finance: 'from-indigo-500 to-indigo-600', security: 'from-violet-500 to-violet-600', notifications: 'from-fuchsia-500 to-fuchsia-600', uploads: 'from-slate-500 to-slate-700', consultations: 'from-teal-500 to-teal-600', 'pharmacy-labs': 'from-emerald-500 to-emerald-600', onboarding: 'from-amber-500 to-amber-600', 'sign-in': 'from-rose-500 to-rose-600', apps: 'from-sky-500 to-sky-600', privacy: 'from-ink-500 to-ink-700' }
 
 /** ?tab= links from before the cards (e.g. a "payments aren't set up" notice) open the matching card. */
 const LEGACY_TABS: Record<string, CardId> = { integrations: 'payments', features: 'features', audit: 'audit', demo: 'demo', config: '' }

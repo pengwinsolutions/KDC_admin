@@ -78,6 +78,8 @@ export function noticeHref(type: string | undefined, code: string | null | undef
       return code?.startsWith('KDC-PST') ? '/pharmacy/settlements' : '/finance/payouts'
     case 'campaign':
       return c ? `/notifications/campaigns/${c}` : '/notifications/campaigns'
+    case 'account':
+      return event === 'admin.identity_check_submitted' ? '/privacy?tab=ids' : event === 'admin.backup_failed' ? '/privacy?tab=backups' : undefined
     default:
       return undefined
   }

@@ -49,7 +49,7 @@ import { useSessionStore } from '@/store/session.store'
 import { Avatar, Badge, CardSkeleton, EmptyState, PageHeader, Section, Tile } from './ui/premium'
 import { ConfirmDialog, leaveOk, useUnsavedGuard } from './common'
 import { AddressDialog, MemberDialog, ProfileFields, profileErrors, serverErrors } from './account/forms'
-import { ConsentsSection, NomineeSection } from './account/privacy'
+import { ConsentsSection, IdentitySection, NomineeSection, SharingSection } from './account/privacy'
 import { adoptMe } from './account/session'
 
 type Tab = 'personal' | 'family' | 'addresses' | 'settings'
@@ -604,6 +604,8 @@ function SettingsTab({ mobile }: { mobile?: string }) {
           </div>
         </Section>
       </div>
+      <IdentitySection />
+      <SharingSection />
       <NomineeSection />
       <ConsentsSection />
       <DeleteAccountDialog open={deleting} onOpenChange={setDeleting} mobile={mobile} />
@@ -690,7 +692,7 @@ function DeleteAccountDialog({ open, onOpenChange, mobile }: { open: boolean; on
       <DialogContent title={step === 'confirm' ? 'Delete your account?' : 'Confirm account deletion'}>
         <DialogBody className="space-y-4 pb-3 text-body-sm text-ink-600">
           {step === 'confirm' ? (
-            <p>This permanently erases your profile, family members, medical records and uploaded files from KDC+. We will send a code to confirm. It cannot be undone.</p>
+            <p>This permanently erases your profile, family members, medical records and uploaded files from KDC+. We will send a code to confirm. It cannot be undone. Records the law requires us to keep stay for a limited time.</p>
           ) : (
             <>
               <p>Enter the {codeLength}-digit code we sent to <span className="tnum font-semibold text-ink-800">{formatMobile(mobile)}</span>.</p>
