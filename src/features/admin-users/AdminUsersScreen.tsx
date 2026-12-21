@@ -3,7 +3,7 @@ import { LIVE } from '@/lib/api/config'
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ExternalLink, Hospital, KeyRound, Pencil, Plus, Power, RotateCcw, Save, Send, ShieldCheck, SlidersHorizontal, Trash2, UserPlus } from 'lucide-react'
+import { ExternalLink, Hospital, Pencil, Plus, Power, RotateCcw, Save, Send, ShieldCheck, SlidersHorizontal, Trash2, UserPlus } from 'lucide-react'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { EmptyState, ErrorState, PageHeader, Panel, PersonCell, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
@@ -124,6 +124,19 @@ export function AdminUsersScreen() {
   )
 }
 
+/** Name and description; the ticks are in the role's matrix. */
+const editRole = (role: Role, onChanged: () => void) =>
+  openForm<{ name: string; description: string }>({
+    title: `Edit ${role.name}`,
+    fields: [
+      { name: 'name', label: 'Role name', required: true, full: true },
+      { name: 'description', label: 'Description', type: 'textarea', full: true, hint: 'What it can open is ticked in the table beside the list.' },
+    ],
+    initial: { name: role.name, description: role.description },
+    submitLabel: 'Save changes',
+    onSubmit: async (v) => { await act(() => updateRole(role.id, v.name, v.description), 'Role updated'); onChanged() },
+  })
+
 function RolesPanel({ roles, onChanged, activeId, setActiveId }: { roles: Role[]; onChanged: () => void; activeId: Role['id'] | ''; setActiveId: (id: Role['id']) => void }) {
   const counts = useResource(getRoleCounts)
   const active = roles.find((r) => r.id === activeId) ?? roles[0]
@@ -141,18 +154,18 @@ function RolesPanel({ roles, onChanged, activeId, setActiveId }: { roles: Role[]
     })
 
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-[340px_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-[380px_minmax(0,1fr)]">
       <Panel title="Roles" flush actions={can('admin_users.edit') ? <Button variant="ghost" size="sm" onClick={addRole}><Plus />New</Button> : undefined}>
         <ul className="p-2">
           {roles.map((r) => (
             <li key={r.id} className={cn('flex items-center rounded-[10px]', r.id === active?.id ? 'bg-brand-50' : 'hover:bg-ink-50')}>
               <button type="button" onClick={() => setActiveId(r.id)} aria-current={r.id === active?.id} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-3 py-2 text-left">
-                <KeyRound className="size-4 shrink-0 text-ink-300" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body-sm font-medium text-ink-800">{roleLabel(r)}</span>
                   <span className="tnum block text-caption text-ink-400">{counts.data?.[r.id] ?? 0} users</span>
                 </span>
               </button>
+              {can('admin_users.edit') && !r.system ? <Button variant="ghost" size="sm" aria-label={`Edit ${roleLabel(r)}`} onClick={() => { setActiveId(r.id); editRole(r, onChanged) }}><Pencil />Edit</Button> : null}
               {can('admin_users.edit') ? <Button asChild variant="ghost" size="sm"><Link href={`/admin-users/new?role=${encodeURIComponent(r.id)}`} aria-label={`Create a ${roleLabel(r)} user`}><UserPlus />Create</Link></Button> : null}
             </li>
           ))}
@@ -171,25 +184,13 @@ function PermissionMatrix({ role, onChanged }: { role: Role; onChanged: () => vo
   const locked = Boolean(role.system)
   const readOnly = locked || !can('admin_users.edit')
 
-  const editDetails = () =>
-    openForm<{ name: string; description: string }>({
-      title: `Edit ${role.name}`,
-      fields: [
-        { name: 'name', label: 'Role name', required: true, full: true },
-        { name: 'description', label: 'Description', type: 'textarea', required: true, full: true },
-      ],
-      initial: { name: role.name, description: role.description },
-      submitLabel: 'Save changes',
-      onSubmit: async (v) => { await act(() => updateRole(role.id, v.name, v.description), 'Role updated'); onChanged() },
-    })
-
   return (
     <Panel
       title={role.name}
       description={role.description}
       actions={locked ? <StatusBadge label="System role, locked" tone="neutral" /> : readOnly ? undefined : (
         <div className="flex gap-2">
-          <Button variant="ghost" size="sm" onClick={editDetails}><Pencil />Edit details</Button>
+          <Button variant="ghost" size="sm" onClick={() => editRole(role, onChanged)}><Pencil />Edit details</Button>
           <Button variant="destructive-soft" size="sm" onClick={() => confirmAction({ title: `Remove ${role.name}?`, confirmLabel: 'Remove role', destructive: true, onConfirm: async () => { await act(() => deleteRole(role.id), 'Role removed'); onChanged() } })}><Trash2 />Remove role</Button>
         </div>
       )}
