@@ -131,12 +131,13 @@ function RolesPanel({ roles, onChanged, activeId, setActiveId }: { roles: Role[]
   const addRole = () =>
     openForm<{ name: string; description: string }>({
       title: 'New role',
+      description: 'It opens next, so you can tick what it allows.',
       fields: [
         { name: 'name', label: 'Role name', required: true, full: true },
         { name: 'description', label: 'Description', type: 'textarea', required: true, full: true },
       ],
       submitLabel: 'Create role',
-      onSubmit: async (v) => { await act(() => createRole(v.name, v.description), 'Role created'); onChanged() },
+      onSubmit: async (v) => { setActiveId((await act(() => createRole(v.name, v.description), 'Role created. Now tick what it allows and save.')).id); onChanged() },
     })
 
   return (

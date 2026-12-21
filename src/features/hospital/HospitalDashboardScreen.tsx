@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { Activity, ArrowRight, CalendarDays, CheckCircle2, ClipboardCheck, ClipboardList, Clock4, FileWarning, Hospital, MessagesSquare, Stethoscope, UserPlus, UserRoundSearch, UserX, Wallet } from 'lucide-react'
+import { Activity, ArrowRight, CalendarDays, CheckCircle2, ClipboardCheck, ClipboardList, Clock4, FileWarning, Hospital, MessagesSquare, Stethoscope, UserPlus, UserRoundSearch, Users, UserX, Wallet } from 'lucide-react'
 import { PageHeader, Panel, PersonCell, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
 import { SimpleTable, type SimpleColumn } from '@/components/data/simple-table'
 import { Button } from '@/components/ui/button'
@@ -48,7 +48,7 @@ const Heading = ({ children }: { children: React.ReactNode }) => <h2 className="
 export function HospitalDashboardScreen() {
   return (
     <>
-      <PageHeader title="Dashboard" description="Your hospital today, and what needs attention." actions={can('hospital.edit') ? <Button asChild><Link href="/hospital/new"><UserPlus />Add doctor</Link></Button> : undefined} />
+      <PageHeader title="Dashboard" description="Your hospital today, and what needs attention." actions={<>{can('hospital_team.edit') ? <Button asChild variant="secondary"><Link href="/hospital/roles"><Users />Create team login</Link></Button> : null}{can('hospital.edit') ? <Button asChild><Link href="/hospital/new"><UserPlus />Add doctor</Link></Button> : null}</>} />
       <div className="space-y-6">
         {can('hospital_business.edit') ? <Business /> : null}
         {can('hospital.edit') ? <Doctors /> : null}

@@ -24,6 +24,10 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Hospital', items: [
     { href: '/hospital/dashboard', label: 'Dashboard', icon: LayoutDashboard, perm: ['hospital_business.edit', 'hospital.edit', 'hospital_audit.view'], unless: 'doctors.view' },
   ] },
+  { group: 'Team', items: [
+    { href: '/hospital/team', label: 'Employees', icon: Users, perm: 'hospital_team.edit', unless: 'doctors.view' },
+    { href: '/hospital/roles', label: 'Roles & access', icon: ShieldCheck, perm: 'hospital_team.edit', unless: 'doctors.view' },
+  ] },
   { group: 'Appointments', items: [
     { href: '/hospital/today', label: 'Today', icon: CalendarDays, perm: 'hospital_business.edit', unless: 'doctors.view' },
     { href: '/hospital/needs-doctor', label: 'Needs a doctor', icon: UserRoundSearch, perm: 'hospital_business.edit', unless: 'doctors.view' },
@@ -74,10 +78,6 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     { href: '/hospital/doctor-changes', label: 'Doctor changes', icon: ArrowLeftRight, perm: ['hospital_audit.view', 'hospital.edit', 'hospital_business.edit'], unless: 'doctors.view' },
     { href: '/hospital/registrations', label: 'Registrations', icon: BadgeCheck, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
     { href: '/hospital/activity', label: 'Employee activity', icon: ScrollText, perm: 'hospital_audit.view', unless: 'doctors.view' },
-  ] },
-  { group: 'Team', items: [
-    { href: '/hospital/team', label: 'Employees', icon: Users, perm: 'hospital_team.edit', unless: 'doctors.view' },
-    { href: '/hospital/roles', label: 'Roles & access', icon: ShieldCheck, perm: 'hospital_team.edit', unless: 'doctors.view' },
   ] },
   { group: 'People', items: [
     { href: '/patients', label: 'Patients', icon: Users, perm: 'patients.view' },

@@ -22,7 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <TopProgress />
         {children}
-        <Toaster position="bottom-right" richColors closeButton toastOptions={{ style: { borderRadius: 14, fontFamily: 'var(--font-sans)' } }} />
+        <Toaster position="top-center" richColors closeButton toastOptions={{ style: { borderRadius: 14, fontFamily: 'var(--font-sans)' } }} />
       </body>
     </html>
   )
