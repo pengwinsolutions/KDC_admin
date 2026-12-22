@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Activity as ActivityIcon, AlertTriangle, ArrowLeft, Ban, Bell, ChevronRight, Copy, Crown, ExternalLink, FileText, FlaskConical, History, MapPin, Pencil, Pill, Pin, PinOff, RotateCcw, ShieldCheck, Smartphone, StickyNote, Trash2, UserRound, Users, Plus, Video, Wallet } from 'lucide-react'
+import { Activity as ActivityIcon, AlertTriangle, ArrowLeft, Ban, Bell, ChevronRight, Copy, Crown, ExternalLink, FileText, FlaskConical, Gift, History, MapPin, Pencil, Pill, Pin, PinOff, RotateCcw, ShieldCheck, Smartphone, StickyNote, Trash2, UserRound, Users, Plus, Video, Wallet } from 'lucide-react'
 import { EmptyState, ErrorState, InfoCard, KV, Panel, SectionTitle, StatTile, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -21,6 +21,7 @@ import { addPatientNote, getPatient, getPatientActivity, getPatientTimeline, lis
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { PatientDetail, PatientDocument, PatientNote, PatientTimelineEntry, PharmacyOrder } from '@/types'
+import { giveSubscription } from '../membership/give'
 import { OrderLines } from '../pharmacy/OrderLines'
 import { addAddress, addMember, editAddress, editMedical, editMember, makeDefaultAddress, removeAddress, removeMember } from './care-actions'
 import { changeMobileForm, editHref, reactivatePatient, sendPatientNotification, suspendPatient } from './patient-actions'
@@ -216,6 +217,7 @@ export function PatientDetailScreen({ id }: { id: string }) {
           </TabsContent>
 
           <TabsContent value="membership">
+            {can('membership.edit') && !p.isMember && p.status !== 'suspended' ? <Button className="mb-4" onClick={() => void giveSubscription(p, reload)}><Gift />Give subscription</Button> : null}
             <Membership p={p} activity={a?.membership ?? null} />
           </TabsContent>
 
@@ -396,7 +398,7 @@ function Membership({ p, activity }: { p: PatientDetail; activity: { planName: s
           ['Since', date(m?.startedAt ?? activity?.startedAt)],
           ['Renews', date(m?.renewsAt ?? activity?.renewsAt)],
           ['Auto-renew', m ? (m.autoRenew ? 'On' : 'Off') : '—'],
-          ...(activity ? ([['Discount', `${activity.discount}%`], ['Paid', rupee(activity.pricePaid)]] as [string, React.ReactNode][]) : []),
+          ...(activity ? ([['Discount', `${activity.discount}%`], ['Paid', activity.pricePaid ? rupee(activity.pricePaid) : 'Free, given by KDC+']] as [string, React.ReactNode][]) : []),
           ...(saved !== null ? ([['Saved so far', rupee(saved)]] as [string, React.ReactNode][]) : []),
         ]}
       />

@@ -380,7 +380,7 @@ function Manage({ m, plans, reload }: { m: MembershipView; plans: PlanView[]; re
         tone="gold"
         eyebrow={`KDC+ Plus · ${m.plan?.name ?? ''}`}
         title={<span className="tnum">{rupees(saved)} saved</span>}
-        subtitle={`Since ${date(m.startedAt)}, across ${entries.length} bills — ${saved >= paid ? `already ${rupees(saved - paid)} more than the ${rupees(paid)} you paid.` : `${rupees(paid - saved)} away from paying for itself.`}`}
+        subtitle={`Since ${date(m.startedAt)}, across ${entries.length} bills — ${!paid ? 'a gift from KDC+.' : saved >= paid ? `already ${rupees(saved - paid)} more than the ${rupees(paid)} you paid.` : `${rupees(paid - saved)} away from paying for itself.`}`}
         aside={
           <div className="w-full rounded-tile bg-white/10 p-4 ring-1 ring-inset ring-white/15 sm:w-72">
             <div className="flex items-center justify-between">

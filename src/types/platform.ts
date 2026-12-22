@@ -232,6 +232,8 @@ export interface Role {
   /** The hospital that made this role for its own team; none for KDC+'s roles. */
   hospital?: string
   system?: boolean
+  /** Not offered for new logins; people who hold it keep it. */
+  retired?: boolean
   permissions: Record<string, Permission[]>
   /** Every permission slug the role grants (`patients.view`…), including modules the role matrix doesn't show. */
   slugs?: string[]

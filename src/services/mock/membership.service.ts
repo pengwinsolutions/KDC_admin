@@ -26,6 +26,20 @@ export const getMembershipStats = () =>
     }
   })
 
+/** POST /v1/membership/members */
+export const grantMember = (patientId: string, planId: string, reason: string): Promise<void> =>
+  respond(() => {
+    const { members, plans, patients } = db()
+    const patient = byId(patients, patientId)
+    const plan = byId(plans, planId)
+    if (members.some((m) => m.patientId === patientId && (m.status === 'active' || m.status === 'expiring'))) throw new ApiError('This patient already has KDC+ Plus. Extend their subscription instead.', 409)
+    const id = `KDC-MB-${Date.now()}`
+    members.unshift({ id, patientId, name: patient.name, mobile: patient.mobile, city: patient.city, planId, planName: plan.name, pricePaid: 0, discount: plan.discount, startedAt: nowIso(), renewsAt: new Date(nowMs() + plan.months * 30 * DAY).toISOString(), status: 'active', autoRenew: true, saved: { consultations: 0, pharmacy: 0, diagnostics: 0 } })
+    commit('members')
+    syncPatient(patientId, true)
+    audit(`Gave a subscription: ${reason}`, id)
+  })
+
 /** POST /v1/membership/members/:id/extend */
 export const extendMember = (id: string, months: number) =>
   respond(() => {

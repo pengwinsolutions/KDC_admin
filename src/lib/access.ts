@@ -49,6 +49,9 @@ export const isHospitalLogin = (slugs: Iterable<string>) => {
 /** A role's name; with the hospital's, for one a hospital made for its own team. */
 export const roleLabel = (r: Pick<Role, 'name' | 'hospital'>) => (r.hospital ? `${r.name} (${r.hospital})` : r.name)
 
+/** The roles to offer: not the retired ones, except the one this person already holds. */
+export const offeredRoles = (roles: Role[], heldId?: string) => roles.filter((r) => !r.retired || r.id === heldId)
+
 /** Panel module name ("Admin users") ↔ permission module slug ("admin_users"). */
 export const moduleSlug = (name: string) => name.trim().toLowerCase().replace(/\s+/g, '_')
 

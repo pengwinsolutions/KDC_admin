@@ -11,12 +11,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useResource } from '@/hooks/useResource'
-import { accessDiff, isHospitalLogin, permissionLabel, roleLabel } from '@/lib/access'
+import { accessDiff, isHospitalLogin, offeredRoles, permissionLabel, roleLabel } from '@/lib/access'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { dateTime } from '@/lib/format'
 import { act, fire } from '@/lib/task'
-import { getAdminAccess, getAdminUser, getPermissionCatalog, listRoles, resetAdminAccess, setAdminAccess, setAdminStatus, updateAdminUser } from '@/services/adminUsers.service'
-import { can } from '@/store/session.store'
+import { canCustomiseAccess, getAdminAccess, getAdminUser, getPermissionCatalog, listRoles, resetAdminAccess, setAdminAccess, setAdminStatus, updateAdminUser } from '@/services/adminUsers.service'
+import { can, useSessionStore } from '@/store/session.store'
 import { confirmAction } from '@/store/overlay.store'
 import type { AdminAccess, AdminUser, PermissionModuleDef, Role } from '@/types'
 import { usePatientUrl } from '../patients/shared'
@@ -30,8 +30,9 @@ const DISCARD = 'Discard your unsaved changes?'
 export function AdminUserScreen({ id }: { id: string }) {
   const url = usePatientUrl()
   const tab: Tab = url.get('tab') === 'access' ? 'access' : 'profile'
-  const fetcher = useCallback(() => Promise.all([getAdminUser(id), listRoles(), getAdminAccess(id), getPermissionCatalog()]), [id])
+  const fetcher = useCallback(() => Promise.all([getAdminUser(id), listRoles(), getAdminAccess(id), getPermissionCatalog(), canCustomiseAccess()]), [id])
   const res = useResource(fetcher, id)
+  const me = useSessionStore((s) => s.session?.email)
   const [dirty, setDirty] = useState<Record<Tab, boolean>>({ profile: false, access: false })
   const anyDirty = dirty.profile || dirty.access
   const markProfile = useCallback((d: boolean) => setDirty((x) => (x.profile === d ? x : { ...x, profile: d })), [])
@@ -62,8 +63,9 @@ export function AdminUserScreen({ id }: { id: string }) {
         <Skeleton className="h-96 w-full" />
       </div>
     )
-  const [user, roles, access, catalog] = res.data
+  const [user, roles, access, catalog, superAdmin] = res.data
   const canEdit = can('admin_users.edit')
+  const mayChangeEmail = canEdit && superAdmin && user.email !== me
 
   return (
     <>
@@ -89,7 +91,7 @@ export function AdminUserScreen({ id }: { id: string }) {
           <TabsTrigger value="access">Access</TabsTrigger>
         </TabsList>
         <TabsContent value="profile">
-          <ProfileSection key={`${user.id}:${user.roleId}:${user.name}:${user.mobile}:${user.hospital}:${user.twoFactor}`} user={user} roles={roles} access={access} readOnly={!canEdit} onDirty={markProfile} onSaved={res.reload} />
+          <ProfileSection key={`${user.id}:${user.roleId}:${user.name}:${user.email}:${user.mobile}:${user.hospital}:${user.twoFactor}`} user={user} roles={roles} access={access} readOnly={!canEdit} mayChangeEmail={mayChangeEmail} onDirty={markProfile} onSaved={res.reload} />
         </TabsContent>
         <TabsContent value="access">
           <AccessSection key={`${access.source}:${access.permissions.join()}`} userId={user.id} name={user.name} access={access} catalog={catalog} onDirty={markAccess} onSaved={res.reload} />
@@ -116,6 +118,7 @@ function StatusAction({ user, onChanged }: { user: AdminUser; onChanged: () => v
 
 interface ProfileValues {
   name: string
+  email: string
   mobile: string
   roleId: string
   hospital: string
@@ -123,8 +126,8 @@ interface ProfileValues {
   twoFactor: boolean
 }
 
-function ProfileSection({ user, roles, access, readOnly, onDirty, onSaved }: { user: AdminUser; roles: Role[]; access: AdminAccess; readOnly: boolean; onDirty: (d: boolean) => void; onSaved: () => void }) {
-  const initial = useMemo<ProfileValues>(() => ({ name: user.name, mobile: user.mobile, roleId: user.roleId, hospital: user.hospital ?? '', renameHospital: false, twoFactor: user.twoFactor }), [user])
+function ProfileSection({ user, roles, access, readOnly, mayChangeEmail, onDirty, onSaved }: { user: AdminUser; roles: Role[]; access: AdminAccess; readOnly: boolean; mayChangeEmail: boolean; onDirty: (d: boolean) => void; onSaved: () => void }) {
+  const initial = useMemo<ProfileValues>(() => ({ name: user.name, email: user.email, mobile: user.mobile, roleId: user.roleId, hospital: user.hospital ?? '', renameHospital: false, twoFactor: user.twoFactor }), [user])
   const [v, setV] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -144,7 +147,7 @@ function ProfileSection({ user, roles, access, readOnly, onDirty, onSaved }: { u
     if (forHospital && v.hospital.trim().length < 2) return setError('Enter the hospital’s name.')
     setBusy(true)
     try {
-      await updateAdminUser(user.id, { name: v.name.trim(), mobile: v.mobile.trim(), roleId: v.roleId !== initial.roleId ? v.roleId : undefined, hospital: v.hospital !== initial.hospital ? v.hospital : undefined, renameHospital: v.renameHospital, twoFactor: v.twoFactor !== initial.twoFactor ? v.twoFactor : undefined })
+      await updateAdminUser(user.id, { name: v.name.trim(), email: v.email.trim() !== initial.email ? v.email : undefined, mobile: v.mobile.trim(), roleId: v.roleId !== initial.roleId ? v.roleId : undefined, hospital: v.hospital !== initial.hospital ? v.hospital : undefined, renameHospital: v.renameHospital, twoFactor: v.twoFactor !== initial.twoFactor ? v.twoFactor : undefined })
       toast.success('Profile saved')
       onDirty(false)
       onSaved()
@@ -169,9 +172,9 @@ function ProfileSection({ user, roles, access, readOnly, onDirty, onSaved }: { u
               <Input id="admin-name" value={v.name} maxLength={120} onChange={(e) => set('name', e.target.value)} disabled={readOnly || busy} />
             </div>
             <div>
-              <Label>Work email <Lock className="ml-1 inline size-3 text-ink-300" aria-label="Read-only" /></Label>
-              <Input value={user.email} disabled readOnly />
-              <p className="mt-1 text-caption text-ink-400">Their sign-in; invite a new address to change it.</p>
+              <Label htmlFor="admin-email">Work email {mayChangeEmail ? null : <Lock className="ml-1 inline size-3 text-ink-300" aria-label="Read-only" />}</Label>
+              <Input id="admin-email" type="email" autoComplete="off" value={v.email} maxLength={254} onChange={(e) => set('email', e.target.value)} disabled={!mayChangeEmail || busy} />
+              <p className="mt-1 text-caption text-ink-400">{mayChangeEmail ? 'Sign-in codes go here. Changing it signs them out.' : 'Sign-in codes go here. Only another Super Admin can change it.'}</p>
             </div>
             <div>
               <Label htmlFor="admin-mobile">Mobile</Label>
@@ -179,7 +182,7 @@ function ProfileSection({ user, roles, access, readOnly, onDirty, onSaved }: { u
             </div>
             <div className="sm:col-span-2">
               <Label htmlFor="admin-role">Role</Label>
-              <Select id="admin-role" value={v.roleId} onValueChange={(x) => set('roleId', x)} options={roles.map((r) => ({ value: r.id, label: roleLabel(r) }))} ariaLabel="Role" disabled={readOnly || busy} />
+              <Select id="admin-role" value={v.roleId} onValueChange={(x) => set('roleId', x)} options={offeredRoles(roles, initial.roleId).map((r) => ({ value: r.id, label: roleLabel(r) }))} ariaLabel="Role" disabled={readOnly || busy} />
               <p className="mt-1 text-caption text-ink-400">With custom access, the role is kept for reference and for “Reset to role defaults”.</p>
             </div>
             {forHospital ? (

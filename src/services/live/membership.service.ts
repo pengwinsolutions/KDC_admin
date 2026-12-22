@@ -84,6 +84,11 @@ export async function getMembershipStats() {
   return { ...s, byPlan: plans.map((p) => ({ code: p.code, name: p.name, members: s.byPlan[p.code] ?? 0 })) }
 }
 
+/** POST /admin/members: a free plan for a patient (their account id). */
+export async function grantMember(patientId: string, planId: string, reason: string): Promise<void> {
+  await api.post('/admin/members', { patientUserId: Number(patientId), planCode: planId, reason })
+}
+
 /** POST /admin/members/:code/extend. Only a running membership can be extended (the demo also revived cancelled ones). */
 export async function extendMember(id: string, months: number): Promise<Member> {
   await api.post(`/admin/members/${encodeURIComponent(id)}/extend`, { months: Number(months) })
@@ -123,9 +128,12 @@ const headlineOf = (caps: Record<BenefitArea, number>) => Math.max(0, ...Object.
 /** A changed value as people read it: an empty tag is "none", not "null". */
 const shown = (v: unknown): string => (v === null || v === undefined || v === '' ? 'none' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v))
 
+// A deleted plan is stored as the page shows it: these only repeat its price and discounts.
+const DERIVED = new Set(['code', 'discounts', 'perMonth', 'gstPct', 'gst', 'totalWithGst'])
+
 const changeText = (changes: unknown): string => {
   if (!changes || typeof changes !== 'object') return 'Updated'
-  const parts = Object.entries(changes as Record<string, unknown>).map(([k, v]) => {
+  const parts = Object.entries(changes as Record<string, unknown>).filter(([k]) => !DERIVED.has(k)).map(([k, v]) => {
     const label = k === 'discountPct' ? 'consultation discount' : k === 'pharmacyPct' ? 'pharmacy discount' : k === 'diagnosticsPct' ? 'lab tests discount' : k === 'isBest' ? 'best value' : k
     if (v && typeof v === 'object' && 'from' in v && 'to' in v) return `${label} ${shown((v as { from: unknown }).from)} → ${shown((v as { to: unknown }).to)}`
     return `${label} ${shown(v)}`

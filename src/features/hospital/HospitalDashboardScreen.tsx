@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { Activity, ArrowRight, CalendarDays, CheckCircle2, ClipboardCheck, ClipboardList, Clock4, FileWarning, Hospital, MessagesSquare, Stethoscope, UserPlus, UserRoundSearch, Users, UserX, Wallet } from 'lucide-react'
 import { PageHeader, Panel, PersonCell, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
 import { SimpleTable, type SimpleColumn } from '@/components/data/simple-table'
+import { hospitalTeam } from '@/components/layout/nav'
 import { Button } from '@/components/ui/button'
 import { nextStep } from '@/features/doctors/HospitalDoctorsScreen'
 import { MODE_LABEL } from '@/features/doctors/shared'
@@ -10,7 +11,7 @@ import { today } from '@/features/labs/shared'
 import { useResource } from '@/hooks/useResource'
 import { count, rupee, time } from '@/lib/format'
 import { listAppointments } from '@/services/appointments.service'
-import { getFindingCounts, getHospitalAudit, getHospitalBusiness, getHospitalWeek, getNeedsDoctor } from '@/services/hospital.service'
+import { getFindingCounts, getHospitalAudit, getHospitalBusiness, getHospitalWeek, getNeedsDoctor, type AuditRow } from '@/services/hospital.service'
 import { listHospitalDoctors, type HospitalDoctor } from '@/services/verification.service'
 import { can } from '@/store/session.store'
 import type { Appointment } from '@/types'
@@ -41,14 +42,33 @@ const applications: SimpleColumn<HospitalDoctor>[] = [
   { key: 'next', header: 'What’s next', hideBelow: 'md', cell: nextStep },
 ]
 
+const problems = (d: AuditRow) => d.late + d.missed + d.cancelledByDoctor + d.short + d.unclosed + d.withoutRecords
+const toCheck: SimpleColumn<AuditRow>[] = [
+  { key: 'name', header: 'Doctor', cell: (d) => <PersonCell name={d.name} sub={d.specialty ?? undefined} /> },
+  { key: 'problems', header: 'Problems', align: 'right', cell: (d) => count(problems(d)) },
+  { key: 'late', header: 'Late', align: 'right', hideBelow: 'md', cell: (d) => count(d.late) },
+  { key: 'missed', header: 'Didn’t come', align: 'right', cell: (d) => count(d.missed) },
+  { key: 'cancelled', header: 'Cancelled', align: 'right', hideBelow: 'md', cell: (d) => count(d.cancelledByDoctor) },
+  { key: 'records', header: 'No records', align: 'right', cell: (d) => count(d.withoutRecords) },
+  { key: 'findings', header: 'Open findings', align: 'right', hideBelow: 'md', cell: (d) => count(d.openFindings) },
+]
+
+/** What each team is for; the hospital's main login, or a mix of teams, gets the general one. */
+const PURPOSE: Record<string, [title: string, description: string]> = {
+  'Business team': ['Business dashboard', 'Run the day: appointments, visits that need a doctor, earnings and payments.'],
+  'Doctors team': ['Doctors dashboard', 'Look after the doctors: applications, schedules, and answers to Business and Audit.'],
+  'Audit team': ['Audit dashboard', 'Check the doctors’ work: punctuality, missed visits, missing records and findings. No patient names are shown.'],
+}
+
 const More = ({ href, children }: { href: string; children: React.ReactNode }) => <Button asChild variant="ghost" size="sm"><Link href={href}>{children}<ArrowRight /></Link></Button>
 const Heading = ({ children }: { children: React.ReactNode }) => <h2 className="mb-3 font-display text-[18px] font-bold text-ink-900">{children}</h2>
 
 /** /hospital/dashboard: today at a glance. Each part is only for the employees who may open its pages. */
 export function HospitalDashboardScreen() {
+  const [title, description] = PURPOSE[hospitalTeam()] ?? ['Dashboard', 'Your hospital today, and what needs attention.']
   return (
     <>
-      <PageHeader title="Dashboard" description="Your hospital today, and what needs attention." actions={<>{can('hospital_team.edit') ? <Button asChild variant="secondary"><Link href="/hospital/roles"><Users />Create team login</Link></Button> : null}{can('hospital.edit') ? <Button asChild><Link href="/hospital/new"><UserPlus />Add doctor</Link></Button> : null}</>} />
+      <PageHeader title={title} description={description} actions={<>{can('hospital_team.edit') ? <Button asChild variant="secondary"><Link href="/hospital/roles"><Users />Create team login</Link></Button> : null}{can('hospital.edit') ? <Button asChild><Link href="/hospital/new"><UserPlus />Add doctor</Link></Button> : null}</>} />
       <div className="space-y-6">
         {can('hospital_business.edit') ? <Business /> : null}
         {can('hospital.edit') ? <Doctors /> : null}
@@ -133,6 +153,11 @@ function Audit() {
             </>
           ) : null}
         </StatRow>
+      )}
+      {res.error ? null : (
+        <Panel title="Doctors to check" description="Most problems first, counting very short and left-open visits too." actions={<More href="/hospital/scorecards">All scorecards</More>} flush>
+          <SimpleTable rows={rows?.filter(problems).sort((a, b) => problems(b) - problems(a)).slice(0, 6) ?? null} columns={toCheck} rowKey={(d) => d.code} loading={res.loading} emptyTitle="Nothing to check in the last 7 days" caption="Doctors to check" />
+        </Panel>
       )}
     </section>
   )

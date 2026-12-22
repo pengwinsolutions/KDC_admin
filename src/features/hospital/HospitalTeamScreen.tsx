@@ -57,8 +57,8 @@ export function HospitalTeamScreen({ show }: { show: 'employees' | 'roles' }) {
 
   const employeeForm = (e?: HospitalEmployee, role?: HospitalRole) =>
     openForm<{ name: string; email: string; mobile: string; password: string; roleId: string }>({
-      title: e ? `Edit ${e.name ?? e.email}` : 'Create employee',
-      description: e ? `${e.email}: the email can’t be changed (add the new address instead).` : 'They can sign in straight away with the user ID and password you set here.',
+      title: e ? `Edit ${e.name ?? e.email}` : role ? `Create ${role.name} login` : 'Create employee',
+      description: e ? `${e.email}: the email can’t be changed (add the new address instead).` : `${role?.description ? `${role.description.replace(/\.$/, '')}. ` : ''}They can sign in straight away with the user ID and password you set here.`,
       fields: [
         { name: 'name', label: 'Full name', required: true, full: true },
         ...(e ? [] : [{ name: 'email', label: 'Email ID', type: 'email', required: true, hint: 'Sign-in codes are emailed here, so it must be a real inbox.' } satisfies FormField]),

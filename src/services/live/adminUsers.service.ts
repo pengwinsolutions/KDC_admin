@@ -33,6 +33,7 @@ interface RoleRow {
   name: string
   description: string
   isSystem: boolean
+  retired?: boolean
   hospital?: string
   permissions: string[]
   userCount: number
@@ -65,7 +66,7 @@ function toRole(r: RoleRow, modules: string[]): Role {
     const granted = ACTIONS.filter((a) => r.permissions.includes(`${slug}.${a}`))
     if (granted.length) permissions[name] = granted
   }
-  return { id: String(r.id), name: r.name, description: r.description, hospital: r.hospital || undefined, system: r.isSystem, permissions, slugs: [...r.permissions].sort() }
+  return { id: String(r.id), name: r.name, description: r.description, hospital: r.hospital || undefined, system: r.isSystem, retired: r.retired, permissions, slugs: [...r.permissions].sort() }
 }
 
 /** GET /admin/admin-users. Role and status columns can't be sorted on the server. */
@@ -118,15 +119,12 @@ export function resendInvite(id: string): Promise<InvitationOutcome> {
   return api.post<InvitationOutcome>(`/admin/admin-users/${encodeURIComponent(id)}/resend-invite`)
 }
 
-/** PATCH /admin/admin-users/:id: name, mobile, role and two-step sign-in. The email can't be changed. */
+/** PATCH /admin/admin-users/:id: name, mobile, role and two-step sign-in; the email by a Super Admin, for someone else (it signs them out). */
 export async function updateAdminUser(id: string, input: Partial<AdminUserInput>): Promise<AdminUser> {
-  if (input.email !== undefined) {
-    const current = await api.get<AdminRow>(`/admin/admin-users/${encodeURIComponent(id)}`)
-    if ((current.email ?? '').toLowerCase() !== input.email.trim().toLowerCase()) throw new ApiError('An admin’s email can’t be changed. Invite the new address instead.', 422)
-  }
   return toAdmin(
     await api.patch<AdminRow>(`/admin/admin-users/${encodeURIComponent(id)}`, {
       ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+      ...(input.email !== undefined ? { email: input.email.trim() } : {}),
       ...(input.mobile !== undefined ? { mobile: input.mobile.trim() || null } : {}),
       ...(input.roleId ? { roleIds: [Number(input.roleId)] } : {}),
       ...(input.twoFactor !== undefined ? { twoFactorEnabled: Boolean(input.twoFactor) } : {}),

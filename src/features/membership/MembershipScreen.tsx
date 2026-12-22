@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { useState } from 'react'
-import { Ban, CalendarPlus, Crown, Eye, Gem, PiggyBank, RefreshCw, Repeat, TimerReset } from 'lucide-react'
+import { Ban, CalendarPlus, Crown, Eye, Gem, Gift, PiggyBank, RefreshCw, Repeat, TimerReset } from 'lucide-react'
 import { RankedBars } from '@/components/charts/kit'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { KV, PageHeader, Panel, PersonCell, SectionTitle, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
@@ -17,6 +17,7 @@ import { cancelMember, extendMember, getMembershipStats, listMembers, setAutoRen
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { Member } from '@/types'
+import { findAndGive } from './give'
 
 /** Plans come from the server (with the stats), so a new or renamed plan shows up here. */
 const filtersFor = (plans: { code: string; name: string }[]): FilterDef[] => [
@@ -32,7 +33,7 @@ const columns: Column<Member>[] = [
   { key: 'discount', header: 'Rate', sortable: true, align: 'right', hideBelow: 'md', cell: (m) => `${m.discount}%`, csv: (m) => m.discount },
   { key: 'startedAt', header: 'Since', sortable: true, hideBelow: 'lg', cell: (m) => <span className="whitespace-nowrap">{date(m.startedAt)}</span>, csv: (m) => date(m.startedAt) },
   { key: 'renewsAt', header: 'Renews', sortable: true, hideBelow: 'md', cell: (m) => <span className="whitespace-nowrap">{date(m.renewsAt)}</span>, csv: (m) => date(m.renewsAt) },
-  { key: 'pricePaid', header: 'Paid', sortable: true, align: 'right', hideBelow: 'lg', cell: (m) => rupee(m.pricePaid), csv: (m) => m.pricePaid },
+  { key: 'pricePaid', header: 'Paid', sortable: true, align: 'right', hideBelow: 'lg', cell: (m) => (m.pricePaid ? rupee(m.pricePaid) : 'Free'), csv: (m) => m.pricePaid },
   { key: 'saved', header: 'Saved', align: 'right', hideBelow: 'xl', cell: (m) => rupee(totalSaved(m)), csv: totalSaved },
   { key: 'autoRenew', header: 'Auto-renew', hideBelow: 'lg', cell: (m) => (m.autoRenew ? 'On' : 'Off'), csv: (m) => (m.autoRenew ? 'On' : 'Off') },
   { key: 'status', header: 'Status', sortable: true, cell: (m) => <StatusBadge status={m.status} />, csv: (m) => m.status },
@@ -74,7 +75,7 @@ export function MembershipScreen() {
   const s = stats.data
   return (
     <>
-      <PageHeader title="KDC+ Plus subscribers" description="Everyone on a paid subscription plan." actions={<Button variant="gold" asChild><Link href="/subscriptions/plans"><Gem />Manage plans</Link></Button>} />
+      <PageHeader title="KDC+ Plus subscribers" description="Everyone on a subscription plan, bought or given by KDC+." actions={<><Button variant="gold" asChild><Link href="/subscriptions/plans"><Gem />Manage plans</Link></Button>{canEdit && can('patients.view') ? <Button onClick={() => findAndGive(refresh)}><Gift />Give subscription</Button> : null}</>} />
       <StatRow loading={!s}>
         {s ? (
           <>
@@ -98,7 +99,7 @@ export function MembershipScreen() {
             <Button variant="destructive-soft" onClick={() => cancel(selected)}><Ban />Cancel</Button>
             <Button onClick={() => extend(selected)}><CalendarPlus />Extend</Button>
           </> : undefined}>
-            <KV items={[['Plan', selected.planName], ['Subscriber rate', `${selected.discount}%`], ['Price paid', rupee(selected.pricePaid)], ['Mobile', selected.mobile], ['City', selected.city], ['Since', date(selected.startedAt)], ['Renews', date(selected.renewsAt)], ['Auto-renew', selected.autoRenew ? 'On' : 'Off']]} />
+            <KV items={[['Plan', selected.planName], ['Subscriber rate', `${selected.discount}%`], ['Price paid', selected.pricePaid ? rupee(selected.pricePaid) : 'Free, given by KDC+'], ['Mobile', selected.mobile], ['City', selected.city], ['Since', date(selected.startedAt)], ['Renews', date(selected.renewsAt)], ['Auto-renew', selected.autoRenew ? 'On' : 'Off']]} />
             {selected.cancelReason ? <p className="mt-3 rounded-chip bg-ink-50 px-3 py-2 text-caption text-ink-600">Cancelled: {selected.cancelReason}</p> : null}
             <SectionTitle>Savings to date</SectionTitle>
             <dl className="tnum space-y-1 text-body-sm">

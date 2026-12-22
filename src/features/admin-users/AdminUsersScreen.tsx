@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
 import { dateTime } from '@/lib/format'
-import { roleLabel } from '@/lib/access'
+import { offeredRoles, roleLabel } from '@/lib/access'
 import { opts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
@@ -35,13 +35,13 @@ export function AdminUsersScreen() {
   if (rolesError) return <Panel><ErrorState message={rolesError} onRetry={reloadRoles} /></Panel>
   if (!roles) return <Skeleton className="h-96 rounded-card" />
 
-  const roleOptions = roles.map((r) => ({ value: r.id, label: roleLabel(r) }))
+  const asOptions = (list: Role[]) => list.map((r) => ({ value: r.id, label: roleLabel(r) }))
   const roleName = (id: string) => {
     const role = roles.find((r) => r.id === id)
     return role ? roleLabel(role) : id
   }
   const filters: FilterDef[] = [
-    { key: 'roleId', label: 'Roles', options: roleOptions },
+    { key: 'roleId', label: 'Roles', options: asOptions(roles) },
     { key: 'status', label: 'Statuses', options: opts(['active', 'invited', 'disabled']) },
   ]
 
@@ -49,11 +49,11 @@ export function AdminUsersScreen() {
   const form = (u: AdminUser) =>
     openForm<AdminUserInput>({
       title: `Edit ${u.name}`,
-      description: `${u.email}: the email can’t be changed (invite the new address instead).`,
+      description: `${u.email}: open their page to change the email.`,
       fields: [
         { name: 'name', label: 'Full name', required: true, full: true },
         { name: 'mobile', label: 'Mobile', type: 'tel', placeholder: '+91 98765 43210' },
-        { name: 'roleId', label: 'Role', type: 'select', required: true, full: true, options: roleOptions },
+        { name: 'roleId', label: 'Role', type: 'select', required: true, full: true, options: asOptions(offeredRoles(roles, u.roleId)) },
         { name: 'twoFactor', label: 'Two-step sign-in (email code)', type: 'switch', full: true, hint: 'A code is emailed at every sign-in. Only a Super Admin, or the admin themself, can turn it off.' },
       ],
       initial: { ...u },
@@ -118,7 +118,7 @@ export function AdminUsersScreen() {
           <TabsTrigger value="roles">Roles & permissions</TabsTrigger>
         </TabsList>
         <TabsContent value="users"><DataTable fetcher={listAdminUsers} columns={columns} onRowClick={(u) => router.push(page(u))} rowKey={(u) => u.id} filters={filters} searchPlaceholder="Search name or email" actions={actions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-admin-users" emptyTitle="No admin users" /></TabsContent>
-        <TabsContent value="roles"><RolesPanel key={signal} roles={roles} onChanged={reload} activeId={roleId} setActiveId={setRoleId} /></TabsContent>
+        <TabsContent value="roles"><RolesPanel key={signal} roles={offeredRoles(roles)} onChanged={reload} activeId={roleId} setActiveId={setRoleId} /></TabsContent>
       </Tabs>
     </>
   )

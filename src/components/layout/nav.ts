@@ -75,7 +75,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Records', items: [
     { href: '/hospital/doctor-activity', label: 'Doctor activity', icon: UserSearch, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
-    { href: '/hospital/doctor-changes', label: 'Doctor changes', icon: ArrowLeftRight, perm: ['hospital_audit.view', 'hospital.edit', 'hospital_business.edit'], unless: 'doctors.view' },
+    { href: '/hospital/doctor-changes', label: 'Doctor changes', icon: ArrowLeftRight, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
     { href: '/hospital/registrations', label: 'Registrations', icon: BadgeCheck, perm: ['hospital_audit.view', 'hospital.edit'], unless: 'doctors.view' },
     { href: '/hospital/activity', label: 'Employee activity', icon: ScrollText, perm: 'hospital_audit.view', unless: 'doctors.view' },
   ] },
@@ -146,7 +146,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   ] },
 ]
 
-export const mayOpen = (i: NavItem) => (!i.perm || [i.perm].flat().some(can)) && !(i.unless && can(i.unless))
+const opens = (i: NavItem, has: (perm: string) => boolean) => (!i.perm || [i.perm].flat().some(has)) && !(i.unless && has(i.unless))
+export const mayOpen = (i: NavItem) => opens(i, can)
 
 /** Whose hospital panel it is, shown under the logo. */
 export function hospitalTeam() {
@@ -156,7 +157,7 @@ export function hospitalTeam() {
 }
 
 /** The groups and items this admin may open. */
-export const visibleNav = () => NAV.map((g) => ({ ...g, items: g.items.filter(mayOpen) })).filter((g) => g.items.length)
+export const visibleNav = (has: (perm: string) => boolean = can) => NAV.map((g) => ({ ...g, items: g.items.filter((i) => opens(i, has)) })).filter((g) => g.items.length)
 
 export const ALL_NAV = NAV.flatMap((g) => g.items.map((i) => ({ ...i, group: g.group })))
 

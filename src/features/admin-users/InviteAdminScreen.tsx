@@ -10,9 +10,10 @@ import { Input, Label } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { visibleNav } from '@/components/layout/nav'
 import { NoAccess } from '@/components/layout/no-access'
 import { useResource } from '@/hooks/useResource'
-import { accessDiff, isHospitalLogin, roleLabel } from '@/lib/access'
+import { accessDiff, isHospitalLogin, offeredRoles, roleLabel } from '@/lib/access'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { canCustomiseAccess, getPermissionCatalog, inviteAdminUser, listRoles } from '@/services/adminUsers.service'
 import { can } from '@/store/session.store'
@@ -40,7 +41,7 @@ function InviteAdminForm() {
       </div>
     )
   const [roles, superAdmin, catalog] = res.data
-  return <InviteForm roles={roles} superAdmin={superAdmin} mayCustomise={superAdmin && catalog.length > 0} catalog={catalog} />
+  return <InviteForm roles={offeredRoles(roles)} superAdmin={superAdmin} mayCustomise={superAdmin && catalog.length > 0} catalog={catalog} />
 }
 
 type Errors = Partial<Record<'name' | 'email' | 'mobile' | 'password' | 'roleId' | 'hospital' | 'permissions', string>>
@@ -81,9 +82,12 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
+  const fixed = (k: keyof Errors) => setErrors((x) => ({ ...x, [k]: undefined }))
+
   // A hospital's own role is only for that hospital's logins, so its name is filled in.
   const chooseRole = (id: string) => {
     setRoleId(id)
+    fixed('roleId')
     const own = roles.find((r) => r.id === id)?.hospital
     if (own) setHospital(own)
   }
@@ -118,7 +122,7 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
     } catch (e) {
       const fields: Errors = {}
       if (e instanceof ApiError) for (const [k, m] of Object.entries(e.fields)) if (m?.[0]) fields[(k === 'roleIds' ? 'roleId' : k) as keyof Errors] = m[0]
-      if (e instanceof ApiError && e.status === 409) fields.email = e.message
+      if (e instanceof ApiError && e.status === 409) fields[/mobile/i.test(e.message) ? 'mobile' : 'email'] = e.message
       setErrors(fields)
       toast.error(errorText(e))
     } finally {
@@ -146,23 +150,23 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
               </div>
               <div className="sm:col-span-2">
                 <Label htmlFor="invite-name">Full name <span className="text-critical-600">*</span></Label>
-                <Input id="invite-name" value={name} maxLength={120} autoComplete="off" onChange={(e) => setName(e.target.value)} aria-invalid={Boolean(errors.name)} disabled={busy} />
+                <Input id="invite-name" value={name} maxLength={120} autoComplete="off" onChange={(e) => { setName(e.target.value); fixed('name') }} aria-invalid={Boolean(errors.name)} disabled={busy} />
                 {err('name')}
               </div>
               <div>
                 <Label htmlFor="invite-email">Email ID <span className="text-critical-600">*</span></Label>
-                <Input id="invite-email" type="email" inputMode="email" value={email} maxLength={191} autoComplete="off" onChange={(e) => setEmail(e.target.value)} aria-invalid={Boolean(errors.email)} disabled={busy} />
+                <Input id="invite-email" type="email" inputMode="email" value={email} maxLength={191} autoComplete="off" onChange={(e) => { setEmail(e.target.value); fixed('email') }} aria-invalid={Boolean(errors.email)} disabled={busy} />
                 {errors.email ? err('email') : creating ? <p className="mt-1 text-caption text-ink-400">Sign-in codes are emailed here, so it must be a real inbox.</p> : null}
               </div>
               <div>
                 <Label htmlFor="invite-mobile">{creating ? <>User ID (mobile number) <span className="text-critical-600">*</span></> : 'Mobile'}</Label>
-                <Input id="invite-mobile" type="tel" inputMode="tel" className="tnum" placeholder="+91 98765 43210" value={mobile} maxLength={16} onChange={(e) => setMobile(e.target.value)} aria-invalid={Boolean(errors.mobile)} disabled={busy} />
+                <Input id="invite-mobile" type="tel" inputMode="tel" className="tnum" placeholder="+91 98765 43210" value={mobile} maxLength={16} onChange={(e) => { setMobile(e.target.value); fixed('mobile') }} aria-invalid={Boolean(errors.mobile)} disabled={busy} />
                 {errors.mobile ? err('mobile') : creating ? <p className="mt-1 text-caption text-ink-400">They sign in with this number.</p> : null}
               </div>
               {creating ? (
                 <div className="sm:col-span-2">
                   <Label htmlFor="invite-password">Password <span className="text-critical-600">*</span></Label>
-                  <Input id="invite-password" value={password} maxLength={128} autoComplete="off" onChange={(e) => setPassword(e.target.value)} aria-invalid={Boolean(errors.password)} disabled={busy} />
+                  <Input id="invite-password" value={password} maxLength={128} autoComplete="off" onChange={(e) => { setPassword(e.target.value); fixed('password') }} aria-invalid={Boolean(errors.password)} disabled={busy} />
                   {errors.password ? err('password') : <p className="mt-1 text-caption text-ink-400">At least 8 characters. Share it with them; they choose their own at first sign-in.</p>}
                 </div>
               ) : null}
@@ -174,7 +178,7 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
               {forHospital ? (
                 <div className="sm:col-span-2">
                   <Label htmlFor="invite-hospital">Hospital name <span className="text-critical-600">*</span></Label>
-                  <Input id="invite-hospital" value={hospital} maxLength={160} autoComplete="off" placeholder="CareWell Hospital" onChange={(e) => setHospital(e.target.value)} aria-invalid={Boolean(errors.hospital)} disabled={busy} />
+                  <Input id="invite-hospital" value={hospital} maxLength={160} autoComplete="off" placeholder="CareWell Hospital" onChange={(e) => { setHospital(e.target.value); fixed('hospital') }} aria-invalid={Boolean(errors.hospital)} disabled={busy} />
                   {errors.hospital ? err('hospital') : <p className="mt-1 text-caption text-ink-400">It sees only the doctors this hospital’s logins add. Logins with the same hospital name share its doctors, so spell it the same for every team.</p>}
                 </div>
               ) : null}
@@ -218,6 +222,19 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
         </div>
 
         <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
+          {role ? (
+            <Panel title="What this login is for" description={role.description}>
+              <p className="mb-2 text-caption font-medium text-ink-500">Their menu:</p>
+              <dl className="space-y-2 text-body-sm">
+                {visibleNav((p) => (custom ? access : roleDefaults).has(p)).map((g) => (
+                  <div key={g.group}>
+                    <dt className="font-medium text-ink-800">{g.group}</dt>
+                    <dd className="text-ink-500">{g.items.map((i) => i.label).join(', ')}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Panel>
+          ) : null}
           <Panel title={creating ? 'After you create' : 'After you invite'}>
             <ul className="list-disc space-y-1.5 pl-4 text-body-sm text-ink-600">
               <li>{creating ? 'They can sign in straight away, and must change the password first.' : 'They stay “Invited” until they set a password.'}</li>

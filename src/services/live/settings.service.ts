@@ -1,6 +1,7 @@
 import { api } from '@/lib/api/http'
 import { ApiError } from '@/lib/api/errors'
 import { allPages, listQuery, mapPage, pagedList } from '@/lib/api/list'
+import { can } from '@/store/session.store'
 import type { AuditEntry, ExtraSettings, ListParams, Paged, SystemSettings } from '@/types'
 
 /**
@@ -284,6 +285,7 @@ export function listAudit(params: ListParams): Promise<Paged<AuditEntry>> {
  * without it the filter is simply not offered.
  */
 export async function listAuditActors(): Promise<{ value: string; label: string }[]> {
+  if (!can('admin_users.view')) return []
   try {
     const all = await allPages((page, limit) => api.get<Paged<{ id: number; name: string | null; email: string | null }>>('/admin/admin-users', { page, limit }))
     return all.rows.map((u) => ({ value: String(u.id), label: u.name ?? u.email ?? `User ${u.id}` })).sort((a, b) => a.label.localeCompare(b.label))
