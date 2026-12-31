@@ -30,7 +30,7 @@ export const getPaymentStats = () =>
 export const getTransaction = (id: string) => respond(() => byId(db().transactions, id))
 
 /** POST /v1/payments/:id/refund */
-export const refundTransaction = (id: string, reason: string, opts: { reverseDoctorEarning?: boolean; amount?: number } = {}) =>
+export const refundTransaction = (id: string, reason: string, opts: { reverseDoctorEarning?: boolean; amount?: number; refundedSoFar?: number } = {}) =>
   respond(() => {
     const row = byId(db().transactions, id)
     if (row.status !== 'paid' && row.status !== 'partially_refunded') throw new ApiError('Only paid transactions can be refunded.', 409)

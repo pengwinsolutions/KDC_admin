@@ -12,7 +12,7 @@ import { date } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { createPharmacyLogin, invitePharmacyStaff, listPartnerInventory, listPartnerMovements, listPharmacyStaff, resendPharmacyInvite, resetPharmacyLogin, revokePharmacyInvite, setPharmacyStaffAccess, setPharmacyStaffBlocked, signOutPharmacyStaff, updatePharmacyStaffProfile, type PartnerPharmacy } from '@/services/pharmacy.service'
 import { getCompliance, getStoreProfile } from '@/services/pharmacy-partner.service'
-import { can } from '@/store/session.store'
+import { can, managesPharmacies } from '@/store/session.store'
 import type { ListParams, Pharmacy } from '@/types'
 import { NeedsServer, inventoryColumns, inventoryFilters, movementColumns, movementFilters } from '../inventory/shared'
 import { FinanceProfileTab } from '../pharmacy-finance/FinanceProfileTab'
@@ -101,7 +101,8 @@ export function PartnerTabs({ partner: initial, tab, onTab, onPartnerChange, onS
 function DetailsTab({ partner: p }: { partner: PartnerPharmacy }) {
   const fetchStaff = useCallback(() => listPharmacyStaff(p.id), [p.id])
   const staff = useResource(fetchStaff, p.id)
-  const canManage = can('pharmacy.edit')
+  // As the server: approvers and operations manage portal logins; a Pharmacy Employee only sees them.
+  const canManage = managesPharmacies()
   const hasOwner = Boolean(staff.data?.some((s) => s.role === 'owner' && s.status !== 'blocked'))
   const staffActions: StaffActions = {
     invite: (input) => invitePharmacyStaff(p.id, input),

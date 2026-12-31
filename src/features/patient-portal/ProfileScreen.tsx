@@ -23,7 +23,7 @@ import { saveBlob } from '@/lib/api/http'
 import { signOutLive } from '@/lib/api/session'
 import { LIVE } from '@/lib/api/config'
 import { date } from '@/lib/format'
-import { LOGIN } from '@/lib/portal'
+import { LOGIN, safeNext } from '@/lib/portal'
 import { cn } from '@/lib/utils'
 import { addressText, listAddresses, type AddressView } from '@/features/patient-portal/shared/pickers'
 import { getMe, listMembers, type MeView, type MemberView } from '@/services/portal/patient'
@@ -81,8 +81,7 @@ export function PatientProfileScreen() {
     router.replace(t === 'personal' ? pathname : `${pathname}?tab=${t}`, { scroll: false })
   }
   /** Only a page of the portal: never another site (no open redirect). */
-  const nextParam = params.get('next')
-  const next = nextParam && nextParam.startsWith('/my/') && !nextParam.startsWith('//') && !nextParam.includes('\\') ? nextParam : null
+  const next = safeNext(params.get('next'), 'patient')
   /** After adding from a booking picker: straight back to it (`next`), or offer the way back. */
   const fromPicker = Boolean(add)
   const doneAdding = (what: string) => {

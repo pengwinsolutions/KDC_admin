@@ -54,7 +54,8 @@ export function safeNext(next: string | null | undefined, kind: PortalKind): str
   } catch {
     return null
   }
-  if (url.origin !== 'http://kdc.invalid') return null
+  // "/x/..//evil.com" comes out as "//evil.com", another site.
+  if (url.origin !== 'http://kdc.invalid' || url.pathname.startsWith('//')) return null
   if (isPublicPath(url.pathname) || portalOfPath(url.pathname) !== kind) return null
   return url.pathname + url.search + url.hash
 }

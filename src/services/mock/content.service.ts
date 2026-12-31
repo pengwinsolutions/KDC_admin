@@ -1,4 +1,5 @@
 import type { Article, Banner, CmsPage, Faq, ListParams, PublishStatus } from '@/types'
+import { ApiError } from '@/lib/api/errors'
 import { nowIso } from '@/lib/clock'
 import { audit, byId, commit, db, nextId, query, respond } from './core'
 
@@ -35,7 +36,7 @@ function upsert<T extends { id: string }>(collection: Exclude<Collection, 'pages
 export type BannerInput = Omit<Banner, 'id' | 'clicks'>
 export type ArticleInput = Omit<Article, 'id' | 'reads' | 'updatedAt'> & { /** Live only: the article text (paragraphs separated by a blank line). */ body?: string }
 export type FaqInput = Omit<Faq, 'id' | 'updatedAt'>
-export type PageInput = Omit<CmsPage, 'id' | 'updatedAt'>
+export type PageInput = Omit<CmsPage, 'id' | 'updatedAt'> & { create?: boolean }
 
 /** POST /v1/content/banners, PATCH /v1/content/banners/:id */
 export const saveBanner = (id: string | null, input: BannerInput) => respond(() => upsert<Banner>('banners', id, input, id ? {} : { clicks: 0 }))
@@ -45,12 +46,13 @@ export const saveArticle = (id: string | null, input: ArticleInput) => respond((
 export const saveFaq = (id: string | null, input: FaqInput) => respond(() => upsert<Faq>('faqs', id, input, { updatedAt: nowIso() }))
 
 /** PUT /v1/content/pages: one page per slug and app; saving the same pair replaces it. */
-export const savePage = (input: PageInput) =>
+export const savePage = ({ create, ...input }: PageInput) =>
   respond(() => {
     const d = db()
     const id = `${input.slug}:${input.audience}`
     const page: CmsPage = { ...input, id, updatedAt: nowIso() }
     const at = d.pages.findIndex((p) => p.id === id)
+    if (create && at >= 0) throw new ApiError('A page with this address already exists for this app. Edit that page instead.', 409)
     if (at >= 0) d.pages[at] = page
     else d.pages.unshift(page)
     commit('pages')

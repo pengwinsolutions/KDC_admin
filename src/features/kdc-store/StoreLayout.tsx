@@ -9,6 +9,7 @@ import { useResource } from '@/hooks/useResource'
 import { LIVE } from '@/lib/api/config'
 import { cn } from '@/lib/utils'
 import { getStore, type StoreInfo } from '@/services/portal/store'
+import { managesPharmacies } from '@/store/session.store'
 import { NeedsServer } from '../inventory/shared'
 import { ADMIN_STORE_SCOPE, StoreScopeProvider, useStoreCaps } from '../pharmacy-portal/store-scope'
 // Wave 3: the store's delivery flow (dispatch / reattempt / deliver dialogs, as the portal shell hosts them).
@@ -80,11 +81,11 @@ function Gate({ children }: { children: React.ReactNode }) {
   }
   const store = res.data
   if (!store) {
-    if (caps.operate) return <StoreSetupScreen onDone={res.reload} />
+    if (caps.operate && managesPharmacies()) return <StoreSetupScreen onDone={res.reload} />
     return (
       <>
         <PageHeader title="KDC+ Store" description="KDC+’s own pharmacy." />
-        <p className="rounded-card bg-white p-5 text-body-sm text-ink-600 shadow-tile" role="status">The KDC+ Store isn’t set up yet. Someone with permission to edit the pharmacy (pharmacy.edit) can set it up with its seller details.</p>
+        <p className="rounded-card bg-white p-5 text-body-sm text-ink-600 shadow-tile" role="status">The KDC+ Store isn’t set up yet. A Pharmacy Admin can set it up with its seller details.</p>
       </>
     )
   }

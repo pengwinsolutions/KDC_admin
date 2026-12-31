@@ -122,7 +122,7 @@ export function ContentScreen() {
       submitLabel: pg ? 'Save page' : 'Create page',
       onSubmit: async ({ text, ...v }) => {
         const sections = textToSections(text).filter((x) => x.body)
-        await act(() => savePage({ slug: pg?.slug ?? v.slug!, audience: pg?.audience ?? v.audience ?? 'all', title: v.title, status: v.status, sections }), pg ? 'Page updated' : 'Page created')
+        await act(() => savePage({ slug: pg?.slug ?? v.slug!, audience: pg?.audience ?? v.audience ?? 'all', title: v.title, status: v.status, sections, ...(pg ? {} : { create: true }) }), pg ? 'Page updated' : 'Page created')
         reload()
       },
     })

@@ -11,6 +11,7 @@ import { act } from '@/lib/task'
 import { cn } from '@/lib/utils'
 import { onboardPharmacy, type OnboardResult } from '@/services/pharmacy.service'
 import { CITIES } from '@/services/reference.service'
+import { managesPharmacies } from '@/store/session.store'
 import { passwordProblems } from '../auth/PasswordStrength'
 import { generatePassword } from './StaffManager'
 import { mobileDigits } from './StaffList'
@@ -171,9 +172,9 @@ function OnboardForm({ onClose, onCreated }: { onClose: () => void; onCreated: (
           {general ? <p role="alert" className="rounded-chip bg-critical-50 px-3 py-2 text-caption text-critical-700">{general}</p> : null}
         </DialogBody>
         <DialogFooter className="flex-wrap">
-          <Link href="/pharmacy/partners/new" className="mr-auto inline-flex items-center gap-1 text-caption text-ink-500 hover:text-ink-800" onClick={(e) => { if (dirty && !window.confirm('Discard this pharmacy and open the full form?')) e.preventDefault() }}>
+          {managesPharmacies() ? <Link href="/pharmacy/partners/new" className="mr-auto inline-flex items-center gap-1 text-caption text-ink-500 hover:text-ink-800" onClick={(e) => { if (dirty && !window.confirm('Discard this pharmacy and open the full form?')) e.preventDefault() }}>
             Enter every detail yourself instead<ArrowRight className="size-3.5" />
-          </Link>
+          </Link> : null}
           <Button type="button" variant="secondary" onClick={close} disabled={busy}>Cancel</Button>
           <Button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create pharmacy & login'}</Button>
         </DialogFooter>

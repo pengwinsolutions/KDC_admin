@@ -17,7 +17,7 @@ import { CITIES } from '@/services/reference.service'
 import { adminMarkNotCollected, adminRecordFailedDelivery, adminReturnToStore, advanceOrder, assignOrder, cancelOrder, getOrder, getPharmacy, getPharmacyStats, listOrders, listPharmacies, nextOrderStatus, opsOf, orderProofFile, rejectPrescription, resetDeliveryCode, updateOrderPrescriber, updatePharmacy, verifyPrescription } from '@/services/pharmacy.service'
 import { FAILURE_REASONS, NOT_COLLECTED_REASONS, declineLabel, type FailureReason, type NotCollectedReason } from '@/services/portal/delivery'
 import { confirmAction, openForm, type FieldValue } from '@/store/overlay.store'
-import { can } from '@/store/session.store'
+import { can, managesPharmacies } from '@/store/session.store'
 import type { Pharmacy, PharmacyOrder } from '@/types'
 import { OrderLines } from './OrderLines'
 import { AdminOrderChanges, AdminOrderDocuments, PrescriptionFiles } from './OrderSheetExtras'
@@ -479,7 +479,7 @@ export function PharmacyScreen() {
     ...(canEdit ? [
     { label: 'Edit partner', icon: Pencil, onSelect: () => router.push(editHref(p.id)) },
     // Onboarding partners go live by approval (the review panel), not by switching them on here.
-    ...(isOnboardingStatus(p.status) ? [] : [p.status === 'active'
+    ...(isOnboardingStatus(p.status) || !managesPharmacies() ? [] : [p.status === 'active'
       ? { label: 'Deactivate', icon: Store, onSelect: () => confirmAction({ title: `Deactivate ${p.name}?`, description: 'The partner stops receiving new orders until activated again.', confirmLabel: 'Deactivate', destructive: true, onConfirm: async () => { await act(() => updatePharmacy(p.id, { status: 'inactive' }), 'Partner deactivated'); reload() } }) }
       : { label: 'Activate', icon: Store, onSelect: () => fire(() => updatePharmacy(p.id, { status: 'active' }), 'Partner updated', reload) }]),
     ] : []),

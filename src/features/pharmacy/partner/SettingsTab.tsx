@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { updatePharmacy, type PartnerPharmacy } from '@/services/pharmacy.service'
 import { clearStoreHours, getHolidays, getServiceArea, getStoreHours, getStoreProfile, hoursRows, pauseStore, resumeStore, saveHolidays, saveServiceArea, saveStoreHours, type StoreProfile, type WeekDay } from '@/services/pharmacy-partner.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
-import { can } from '@/store/session.store'
+import { can, managesPharmacies } from '@/store/session.store'
 import { Chip, StoreStatusPill, clock } from './shared'
 
 /** A bordered block that reads the same in the partner sheet and on the full page. */
@@ -65,7 +65,7 @@ export function SettingsTab({ partner, onPartnerChange, onChanged }: { partner: 
       <StatusCard profile={p} active={partner.status === 'active'} edit={edit} onChange={reload} />
       <div className="grid gap-3 lg:grid-cols-2">
         <ContactCard partner={partner} profile={p} edit={edit} onSaved={(x) => { onPartnerChange(x); profile.reload() }} />
-        <PharmacistCard partner={partner} edit={edit} onSaved={(x) => { onPartnerChange(x); profile.reload() }} />
+        <PharmacistCard partner={partner} edit={managesPharmacies()} onSaved={(x) => { onPartnerChange(x); profile.reload() }} />
       </div>
       <HoursCard code={code} edit={edit} onSaved={reload} />
       <div className="grid gap-3 lg:grid-cols-2">

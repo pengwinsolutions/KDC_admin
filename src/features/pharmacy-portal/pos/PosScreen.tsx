@@ -242,6 +242,8 @@ function NewBill({ pos, onSold }: { pos: typeof PORTAL_POS; onSold: () => void }
         setErrors(f)
         // A refused bill made nothing: the next attempt can reuse its key.
       }
+      // An earlier bill was saved under this key and the cart changed since: charging again is a new bill.
+      if (e instanceof ApiError && e.status === 409) key.current = newKey()
       toast.error(errorText(e))
     } finally {
       setBusy(false)

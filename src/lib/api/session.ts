@@ -55,9 +55,9 @@ async function getJson<T>(path: string, accessToken: string): Promise<T> {
 
 /** KDC+ team: name, email, role and permissions (GET /me). */
 async function adminProfile(accessToken: string): Promise<AdminSession> {
-  const me = await getJson<{ name: string | null; email: string; accountType: string; permissions: string[]; roles: { name: string }[]; passwordChangeRequired?: boolean }>('/me', accessToken)
+  const me = await getJson<{ id: number; name: string | null; email: string; accountType: string; permissions: string[]; roles: { name: string }[]; passwordChangeRequired?: boolean }>('/me', accessToken)
   if (me.accountType !== 'admin') throw new ApiError('This isn’t a KDC+ team account.', 403)
-  return { kind: 'admin', email: me.email, name: me.name ?? me.email, role: me.roles[0]?.name ?? 'Admin', signedInAt: new Date().toISOString(), permissions: me.permissions, ...(me.passwordChangeRequired ? { mustChangePassword: true } : {}) }
+  return { kind: 'admin', userId: me.id, email: me.email, name: me.name ?? me.email, role: me.roles[0]?.name ?? 'Admin', signedInAt: new Date().toISOString(), permissions: me.permissions, ...(me.passwordChangeRequired ? { mustChangePassword: true } : {}) }
 }
 
 interface PharmacyMe {
@@ -73,6 +73,7 @@ async function pharmacyProfile(accessToken: string): Promise<AdminSession> {
   const me = await getJson<PharmacyMe>('/pharmacy-portal/me', accessToken)
   return {
     kind: 'pharmacy',
+    userId: me.user.id,
     email: me.user.email,
     name: me.user.name ?? me.user.email,
     role: me.role === 'owner' ? 'Owner' : 'Staff',
@@ -187,6 +188,26 @@ export async function acceptInvitation(token: string, password: string): Promise
   await adopt(await auth<TokenPair>('pharmacy/invitations/accept', { token, password, acceptTerms: true }), 'pharmacy')
 }
 
+/** This tab's session in that portal, on screen or parked. */
+const sessionIn = (kind: AccountKind) => {
+  const s = useSessionStore.getState()
+  return s.portal === kind ? s.session : (s.others[kind]?.session ?? null)
+}
+
+/**
+ * The cookie is shared by every tab. If someone else signed in from another one, this tab would
+ * carry on under their account with the first person's name and data on screen: start it again instead.
+ */
+async function sameAccount(kind: AccountKind, accessToken: string): Promise<void> {
+  const shown = sessionIn(kind)
+  if (!shown) return
+  const who = await profile(accessToken, kind)
+  const id = (s: AdminSession) => s.userId ?? s.mobile
+  if (id(who) === id(shown)) return
+  window.location.reload()
+  throw new ApiError('Another account signed in on this browser. Reloading…', 409)
+}
+
 const refreshing: Partial<Record<AccountKind, Promise<string | null>>> = {}
 
 /**
@@ -201,6 +222,7 @@ export function refreshAccess(kind: AccountKind = current()): Promise<string | n
     const run = async () => {
       try {
         const r = await session<SessionReply>(kind, 'refresh')
+        await sameAccount(kind, r.accessToken)
         useSessionStore.getState().setAccessToken(r.accessToken, kind)
         return r.accessToken
       } catch (e) {

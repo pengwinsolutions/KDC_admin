@@ -13,7 +13,7 @@ import { Switch } from '@/components/ui/switch'
 import { visibleNav } from '@/components/layout/nav'
 import { NoAccess } from '@/components/layout/no-access'
 import { useResource } from '@/hooks/useResource'
-import { accessDiff, isHospitalLogin, offeredRoles, roleLabel } from '@/lib/access'
+import { accessDiff, isHospitalLogin, roleLabel } from '@/lib/access'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { canCustomiseAccess, getPermissionCatalog, inviteAdminUser, listRoles } from '@/services/adminUsers.service'
 import { can } from '@/store/session.store'
@@ -24,7 +24,7 @@ import { showInvitation } from './shared'
 const loadAll = () => Promise.all([listRoles(), canCustomiseAccess(), getPermissionCatalog().catch(() => [] as PermissionModuleDef[])])
 
 /** /admin-users/new: create a login for any role, with a password now or by emailed invitation; a Super Admin can start them with custom access. */
-/** Both need admin_users.edit; a view-only admin who types the URL is told so (the server refuses it too). */
+/** Super Admins only (the server refuses anyone else); pharmacy and hospital managers add employees on their team pages. */
 export function InviteAdminScreen() {
   if (!can('admin_users.edit')) return <NoAccess what="creating admin users" home="/dashboard" hint="Creating users needs edit access to Admin users." />
   return <InviteAdminForm />
@@ -41,7 +41,8 @@ function InviteAdminForm() {
       </div>
     )
   const [roles, superAdmin, catalog] = res.data
-  return <InviteForm roles={offeredRoles(roles)} superAdmin={superAdmin} mayCustomise={superAdmin && catalog.length > 0} catalog={catalog} />
+  if (!superAdmin) return <NoAccess what="creating admin users" home="/dashboard" hint="Only a Super Admin can create admin users." />
+  return <InviteForm roles={roles} superAdmin={superAdmin} mayCustomise={superAdmin && catalog.length > 0} catalog={catalog} />
 }
 
 type Errors = Partial<Record<'name' | 'email' | 'mobile' | 'password' | 'roleId' | 'hospital' | 'permissions', string>>
@@ -173,7 +174,7 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
               <div className="sm:col-span-2">
                 <Label htmlFor="invite-role">Role <span className="text-critical-600">*</span></Label>
                 <Select id="invite-role" value={roleId} onValueChange={chooseRole} options={roles.map((r) => ({ value: r.id, label: roleLabel(r) }))} placeholder="Choose a role" ariaLabel="Role" invalid={Boolean(errors.roleId)} disabled={busy} />
-                {errors.roleId ? err('roleId') : role ? <p className="mt-1 text-caption text-ink-400">{role.description}</p> : null}
+                {errors.roleId ? err('roleId') : <p className="mt-1 text-caption text-ink-400">{role?.description ?? 'Pick the smallest role that covers their job. Super Admin and Admin open almost everything.'}</p>}
               </div>
               {forHospital ? (
                 <div className="sm:col-span-2">

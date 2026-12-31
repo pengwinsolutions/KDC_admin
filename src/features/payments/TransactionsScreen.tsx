@@ -48,7 +48,7 @@ export function TransactionsScreen() {
       submitLabel: 'Refund',
       onSubmit: async ({ amount, reason, reverseDoctorEarning }) => {
         const value = Number(amount)
-        await act(() => refundTransaction(t.id, reason, { reverseDoctorEarning: consultation && Boolean(reverseDoctorEarning), ...(value < left ? { amount: value } : {}) }), value < left ? `Refund of ${rupee(value)} issued` : 'Refund issued')
+        await act(() => refundTransaction(t.id, reason, { refundedSoFar: t.refundedAmount ?? 0, reverseDoctorEarning: consultation && Boolean(reverseDoctorEarning), ...(value < left ? { amount: value } : {}) }), value < left ? `Refund of ${rupee(value)} issued` : 'Refund issued')
         refresh()
       },
     })

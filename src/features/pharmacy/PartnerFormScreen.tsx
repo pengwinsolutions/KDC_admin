@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils'
 import { createPharmacy, getPharmacy, updatePharmacy, type PartnerPharmacy, type PharmacyInput } from '@/services/pharmacy.service'
 import { CITIES } from '@/services/reference.service'
 import { isOnboardingStatus } from './partner/OnboardingReview'
-import { can } from '@/store/session.store'
+import { can, managesPharmacies } from '@/store/session.store'
 import type { Pharmacy } from '@/types'
 
 const KEYS = ['name', 'legalName', 'gstin', 'licence', 'dlValidUntil', 'invoicePrefix', 'pharmacistName', 'pharmacistRegNo', 'phone', 'email', 'lat', 'lng', 'addressLine', 'locality', 'city', 'pincode', 'state', 'coverageKm', 'commissionPct', 'nearExpiryDays', 'minShelfLifeDays', 'defaultReorderLevel', 'status'] as const
@@ -25,6 +25,9 @@ type Key = (typeof KEYS)[number]
 type Values = Record<Key, string>
 
 const DEFAULTS: Partial<Values> = { coverageKm: '5', commissionPct: '8', nearExpiryDays: '90', minShelfLifeDays: '30', defaultReorderLevel: '10', status: 'active' }
+
+/** Only who manages pharmacies changes these (the server refuses anyone else). */
+const TERMS: readonly Key[] = ['status', 'commissionPct', 'name', 'legalName', 'addressLine', 'locality', 'city', 'pincode', 'gstin', 'state', 'invoicePrefix', 'licence', 'dlValidUntil', 'pharmacistName', 'pharmacistRegNo']
 
 function fromPartner(p: Pharmacy | null): Values {
   const v = Object.fromEntries(KEYS.map((k) => [k, DEFAULTS[k] ?? ''])) as Values
@@ -101,7 +104,9 @@ const READINESS: { label: string; done: (v: Values) => boolean }[] = [
 function PartnerForm({ partner }: { partner: Pharmacy | null }) {
   const router = useRouter()
   const editing = Boolean(partner)
-  const readOnly = !can('pharmacy.edit')
+  const manages = managesPharmacies()
+  const readOnly = !can('pharmacy.edit') || (!partner && !manages)
+  const locked = (k: Key) => !manages && TERMS.includes(k)
   const initial = useMemo(() => fromPartner(partner), [partner])
   const [v, setV] = useState<Values>(initial)
   const [errors, setErrors] = useState<Partial<Record<Key, string>>>({})
@@ -120,6 +125,7 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
   }, [dirty])
 
   const set = (k: Key, value: string) => {
+    if (locked(k)) return
     setV((x) => ({ ...x, [k]: value }))
     setErrors((e) => ({ ...e, [k]: undefined }))
     setGeneral(null)
@@ -172,7 +178,7 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
     return (
       <div className={cn(span && 'sm:col-span-2 lg:col-span-3')}>
         <Label htmlFor={id}>{label}{required ? <span className="text-critical-600"> *</span> : null}</Label>
-        <Input id={id} value={v[k]} onChange={onChange ?? ((e) => set(k, e.target.value))} disabled={readOnly || busy} aria-invalid={Boolean(err)} aria-describedby={err ? `${id}-err` : hint ? `${id}-hint` : undefined} className={className} {...rest} />
+        <Input id={id} value={v[k]} onChange={onChange ?? ((e) => set(k, e.target.value))} disabled={readOnly || busy || locked(k)} aria-invalid={Boolean(err)} aria-describedby={err ? `${id}-err` : hint ? `${id}-hint` : undefined} className={className} {...rest} />
         {err ? <p id={`${id}-err`} className="mt-1 text-caption text-critical-700">{err}</p> : hint ? <p id={`${id}-hint`} className="mt-1 text-caption text-ink-400">{hint}</p> : null}
       </div>
     )
@@ -180,7 +186,7 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
   const select = (k: Key, label: string, options: { value: string; label: string }[], opts: { required?: boolean; hint?: string; placeholder?: string } = {}) => (
     <div>
       <Label htmlFor={`partner-${k}`}>{label}{opts.required ? <span className="text-critical-600"> *</span> : null}</Label>
-      <Select id={`partner-${k}`} value={v[k]} onValueChange={(x) => set(k, x)} options={options} placeholder={opts.placeholder ?? 'Choose'} ariaLabel={label} invalid={Boolean(errors[k])} disabled={readOnly || busy} />
+      <Select id={`partner-${k}`} value={v[k]} onValueChange={(x) => set(k, x)} options={options} placeholder={opts.placeholder ?? 'Choose'} ariaLabel={label} invalid={Boolean(errors[k])} disabled={readOnly || busy || locked(k)} />
       {errors[k] ? <p className="mt-1 text-caption text-critical-700">{errors[k]}</p> : opts.hint ? <p className="mt-1 text-caption text-ink-400">{opts.hint}</p> : null}
     </div>
   )
@@ -199,7 +205,9 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
         description={partner ? `${partner.id} · seller details, delivery area and stock rules.` : 'The partner is the seller on its medicine invoices. Enter its legal and licence details as registered.'}
       />
       {readOnly ? (
-        <p className="mb-4 flex items-center gap-2 rounded-chip bg-ink-50 px-3 py-2 text-body-sm text-ink-600"><Lock className="size-4" />You can view this partner. Editing needs the Pharmacy edit permission.</p>
+        <p className="mb-4 flex items-center gap-2 rounded-chip bg-ink-50 px-3 py-2 text-body-sm text-ink-600"><Lock className="size-4" />{partner ? 'You can view this partner. Editing needs the Pharmacy edit permission.' : 'Only a Pharmacy Admin adds a live pharmacy. Use Onboard pharmacy instead.'}</p>
+      ) : !manages ? (
+        <p className="mb-4 flex items-center gap-2 rounded-chip bg-ink-50 px-3 py-2 text-body-sm text-ink-600"><Lock className="size-4" />Name, address, status, licence, tax, pharmacist and commission details are locked: ask a Pharmacy Admin to change them.</p>
       ) : null}
       {general ? <p role="alert" className="mb-4 rounded-chip bg-critical-50 px-3 py-2 text-body-sm text-critical-700">{general}</p> : null}
 
@@ -234,7 +242,7 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
           </Panel>
 
           <Panel title="Address and delivery area">
-            {readOnly ? null : (
+            {readOnly || !manages ? null : (
               <AddressSearch
                 id="partner-address-search"
                 city={v.city}

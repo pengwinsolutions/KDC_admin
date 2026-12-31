@@ -297,7 +297,7 @@ export const withdrawCampaign = (code: string) =>
     Object.assign(c, { status: 'draft', submittedBy: null, submittedAt: null })
     log(c, 'withdrawn')
   })
-export const approveCampaign = (code: string, sendNow = false) =>
+export const approveCampaign = (code: string, sendNow = false, _submittedAt?: string | null) =>
   transition(code, (c) => {
     move(c, ['pending_approval'], 'approved')
     fourEyes(c)

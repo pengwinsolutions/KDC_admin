@@ -31,7 +31,7 @@ export async function approveFlow(c: CampaignRecord, done: () => void, sendNow =
     description: `${c.channel} to ${c.audience}${reach ? `: ${count(reach.optedIn)} ${reach.optedIn === 1 ? 'person' : 'people'} who opted in (of ${count(reach.total)})` : ''}. ${later ? `It goes out on ${whenIst(c.scheduledAt)} IST.` : 'It goes out now.'} A sent campaign can’t be recalled. Recorded in the audit log.`,
     confirmLabel: sendNow || !later ? 'Approve and send' : 'Approve',
     onConfirm: async () => {
-      await act(() => approveCampaign(c.id, sendNow), later ? 'Approved and scheduled' : 'Approved: sending now')
+      await act(() => approveCampaign(c.id, sendNow, c.submittedAt), later ? 'Approved and scheduled' : 'Approved: sending now')
       done()
     },
   })

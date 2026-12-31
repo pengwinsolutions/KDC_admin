@@ -18,6 +18,8 @@ export interface PharmacyInfo {
 }
 
 export interface AdminSession {
+  /** The account's id: tells a tab that another account signed in from another one. */
+  userId?: number | string
   /** Missing on demo sessions saved before portals existed: those are admins. */
   kind?: AccountKind
   email: string
@@ -138,3 +140,6 @@ export function can(slug: string): boolean {
   if (!LIVE) return true
   return session?.permissions?.includes(slug) ?? false
 }
+
+/** Whether the signed-in admin manages pharmacies themselves (partner logins, status, commission, licence and tax details), as the server: approvers and operations, not a Pharmacy Employee. */
+export const managesPharmacies = () => can('pharmacy.approve') || can('agents.edit')

@@ -12,11 +12,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
 import { dateTime } from '@/lib/format'
-import { offeredRoles, roleLabel } from '@/lib/access'
+import { roleLabel } from '@/lib/access'
 import { opts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
-import { createHospital, createRole, deleteAdminUser, deleteRole, getPermissionCatalog, getRoleCounts, listAdminUsers, listRoles, saveRolePermissions, setAdminStatus, updateRole, type NewHospital } from '@/services/adminUsers.service'
+import { canCustomiseAccess, createHospital, createRole, deleteAdminUser, deleteRole, getPermissionCatalog, getRoleCounts, listAdminUsers, listRoles, saveRolePermissions, setAdminStatus, updateRole, type NewHospital } from '@/services/adminUsers.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { AdminUser, Role } from '@/types'
@@ -31,6 +31,7 @@ export function AdminUsersScreen() {
   // Outlives the roles panel's remount on reload, so saving keeps the role you were editing open.
   const [roleId, setRoleId] = useState<Role['id'] | ''>('')
   const { data: roles, error: rolesError, reload: reloadRoles } = useResource(listRoles, String(signal))
+  const { data: superAdmin } = useResource(canCustomiseAccess)
 
   if (rolesError) return <Panel><ErrorState message={rolesError} onRetry={reloadRoles} /></Panel>
   if (!roles) return <Skeleton className="h-96 rounded-card" />
@@ -88,14 +89,14 @@ export function AdminUsersScreen() {
 
   return (
     <>
-      <PageHeader title="Admin users & roles" description="Who can use this console, what each role can do, and anyone with hand-picked access." actions={canEdit ? <><Button variant="secondary" onClick={newHospital}><Hospital />New hospital</Button><Button asChild><Link href="/admin-users/new"><UserPlus />Create user</Link></Button></> : undefined} />
+      <PageHeader title="Admin users & roles" description="Who can use this console, what each role can do, and anyone with hand-picked access." actions={superAdmin ? <><Button variant="secondary" onClick={newHospital}><Hospital />New hospital</Button><Button asChild><Link href="/admin-users/new"><UserPlus />Create user</Link></Button></> : undefined} />
       <Tabs defaultValue="users">
         <TabsList>
           <TabsTrigger value="users">Users</TabsTrigger>
           <TabsTrigger value="roles">Roles & permissions</TabsTrigger>
         </TabsList>
         <TabsContent value="users"><DataTable fetcher={listAdminUsers} columns={columns} onRowClick={(u) => router.push(page(u))} rowKey={(u) => u.id} filters={filters} searchPlaceholder="Search name or email" actions={actions} reloadSignal={signal} defaultSort={{ key: 'name', dir: 'asc' }} exportName="kdc-admin-users" emptyTitle="No admin users" /></TabsContent>
-        <TabsContent value="roles"><RolesPanel key={signal} roles={offeredRoles(roles)} onChanged={reload} activeId={roleId} setActiveId={setRoleId} /></TabsContent>
+        <TabsContent value="roles"><RolesPanel key={signal} mayCreateUsers={Boolean(superAdmin)} roles={roles} onChanged={reload} activeId={roleId} setActiveId={setRoleId} /></TabsContent>
       </Tabs>
     </>
   )
@@ -114,7 +115,7 @@ const editRole = (role: Role, onChanged: () => void) =>
     onSubmit: async (v) => { await act(() => updateRole(role.id, v.name, v.description), 'Role updated'); onChanged() },
   })
 
-function RolesPanel({ roles, onChanged, activeId, setActiveId }: { roles: Role[]; onChanged: () => void; activeId: Role['id'] | ''; setActiveId: (id: Role['id']) => void }) {
+function RolesPanel({ mayCreateUsers, roles, onChanged, activeId, setActiveId }: { mayCreateUsers: boolean; roles: Role[]; onChanged: () => void; activeId: Role['id'] | ''; setActiveId: (id: Role['id']) => void }) {
   const counts = useResource(getRoleCounts)
   const active = roles.find((r) => r.id === activeId) ?? roles[0]
 
@@ -143,7 +144,7 @@ function RolesPanel({ roles, onChanged, activeId, setActiveId }: { roles: Role[]
                 </span>
               </button>
               {can('admin_users.edit') && !r.system ? <Button variant="ghost" size="sm" aria-label={`Edit ${roleLabel(r)}`} onClick={() => { setActiveId(r.id); editRole(r, onChanged) }}><Pencil />Edit</Button> : null}
-              {can('admin_users.edit') ? <Button asChild variant="ghost" size="sm"><Link href={`/admin-users/new?role=${encodeURIComponent(r.id)}`} aria-label={`Create a ${roleLabel(r)} user`}><UserPlus />Create</Link></Button> : null}
+              {mayCreateUsers ? <Button asChild variant="ghost" size="sm"><Link href={`/admin-users/new?role=${encodeURIComponent(r.id)}`} aria-label={`Create a ${roleLabel(r)} user`}><UserPlus />Create</Link></Button> : null}
             </li>
           ))}
         </ul>

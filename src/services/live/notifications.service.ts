@@ -163,7 +163,7 @@ export async function saveCampaign(draft: CampaignDraft, opts: { code?: string; 
 const action = (code: string, verb: string, body?: unknown) => api.post<CampaignRecord>(`/admin/campaigns/${encodeURIComponent(code)}/${verb}`, body)
 export const submitCampaign = (code: string) => action(code, 'submit')
 export const withdrawCampaign = (code: string) => action(code, 'withdraw')
-export const approveCampaign = (code: string, sendNow = false) => action(code, 'approve', { sendNow })
+export const approveCampaign = (code: string, sendNow = false, submittedAt?: string | null) => action(code, 'approve', { sendNow, ...(submittedAt ? { submittedAt } : {}) })
 export const rejectCampaign = (code: string, reason: string) => action(code, 'reject', { reason })
 /** POST /admin/campaigns/:code/send: approve and send now (pending), or send an approved one now. */
 export const sendCampaign = (code: string) => action(code, 'send')

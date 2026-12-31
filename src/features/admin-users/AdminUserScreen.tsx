@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useResource } from '@/hooks/useResource'
-import { accessDiff, isHospitalLogin, offeredRoles, permissionLabel, roleLabel } from '@/lib/access'
+import { accessDiff, isHospitalLogin, permissionLabel, roleLabel } from '@/lib/access'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { dateTime } from '@/lib/format'
 import { act, fire } from '@/lib/task'
@@ -182,7 +182,7 @@ function ProfileSection({ user, roles, access, readOnly, mayChangeEmail, onDirty
             </div>
             <div className="sm:col-span-2">
               <Label htmlFor="admin-role">Role</Label>
-              <Select id="admin-role" value={v.roleId} onValueChange={(x) => set('roleId', x)} options={offeredRoles(roles, initial.roleId).map((r) => ({ value: r.id, label: roleLabel(r) }))} ariaLabel="Role" disabled={readOnly || busy} />
+              <Select id="admin-role" value={v.roleId} onValueChange={(x) => set('roleId', x)} options={roles.map((r) => ({ value: r.id, label: roleLabel(r) }))} ariaLabel="Role" disabled={readOnly || busy} />
               <p className="mt-1 text-caption text-ink-400">With custom access, the role is kept for reference and for “Reset to role defaults”.</p>
             </div>
             {forHospital ? (

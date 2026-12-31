@@ -9,11 +9,15 @@ import { Select } from '@/components/ui/select'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { GSTIN_INVALID, GSTIN_STRICT, INDIAN_STATES } from '@/lib/india'
 import { createStore, updateStore, type StoreInfo, type StoreInput } from '@/services/portal/store'
+import { managesPharmacies } from '@/store/session.store'
 import { useStoreCaps } from '../pharmacy-portal/store-scope'
 
 type Values = Record<keyof StoreInput, string>
 
 const KEYS: (keyof StoreInput)[] = ['name', 'legalName', 'gstin', 'licenceNo', 'dlValidUntil', 'pharmacistName', 'pharmacistRegNo', 'phone', 'addressLine', 'locality', 'city', 'pincode', 'state', 'invoicePrefix', 'coverageKm', 'nearExpiryDays', 'minShelfLifeDays', 'defaultReorderLevel']
+
+/** Only who manages pharmacies changes these (the server refuses anyone else). */
+const TERMS: readonly (keyof StoreInput)[] = ['name', 'legalName', 'addressLine', 'locality', 'city', 'pincode', 'gstin', 'state', 'invoicePrefix', 'licenceNo', 'dlValidUntil', 'pharmacistName', 'pharmacistRegNo']
 
 const fromStore = (s: StoreInfo | null): Values => {
   const v = Object.fromEntries(KEYS.map((k) => [k, ''])) as Values
@@ -54,6 +58,7 @@ function validate(v: Values): Record<string, string> {
 const serverErrors = (e: unknown) => (e instanceof ApiError ? Object.fromEntries(Object.entries(e.fields).filter(([, m]) => m?.[0]).map(([k, m]) => [k, m[0]])) : {})
 
 function StoreFields({ initial, submitLabel, onSubmit, readOnly }: { initial: StoreInfo | null; submitLabel: string; onSubmit: (v: StoreInput) => Promise<void>; readOnly?: boolean }) {
+  const manages = managesPharmacies()
   const [v, setV] = useState<Values>(() => fromStore(initial))
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
@@ -92,7 +97,7 @@ function StoreFields({ initial, submitLabel, onSubmit, readOnly }: { initial: St
     return (
       <div>
         <Label htmlFor={id}>{label}{required ? <span className="text-critical-600"> *</span> : null}</Label>
-        <Input id={id} value={v[k]} onChange={(e) => set(k, e.target.value)} disabled={readOnly || busy} aria-invalid={Boolean(err)} aria-describedby={err ? `${id}-err` : hint ? `${id}-hint` : undefined} className={className} {...rest} />
+        <Input id={id} value={v[k]} onChange={(e) => set(k, e.target.value)} disabled={readOnly || busy || (!manages && TERMS.includes(k))} aria-invalid={Boolean(err)} aria-describedby={err ? `${id}-err` : hint ? `${id}-hint` : undefined} className={className} {...rest} />
         {err ? <p id={`${id}-err`} className="mt-1 text-caption text-critical-700">{err}</p> : hint ? <p id={`${id}-hint`} className="mt-1 text-caption text-ink-400">{hint}</p> : null}
       </div>
     )
@@ -101,6 +106,7 @@ function StoreFields({ initial, submitLabel, onSubmit, readOnly }: { initial: St
   return (
     <form onSubmit={submit} noValidate>
       {general ? <p role="alert" className="mb-4 rounded-chip bg-critical-50 px-3 py-2 text-body-sm text-critical-700">{general}</p> : null}
+      {!readOnly && !manages ? <p className="mb-4 rounded-chip bg-ink-50 px-3 py-2 text-body-sm text-ink-600">Name, address, licence, tax and pharmacist details are locked: ask a Pharmacy Admin to change them.</p> : null}
       <Panel title="Seller of record" description="Printed on the KDC+ Store’s medicine invoices and purchase orders.">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {field('name', 'Store name', { required: true, maxLength: 120 })}
@@ -122,7 +128,7 @@ function StoreFields({ initial, submitLabel, onSubmit, readOnly }: { initial: St
           {field('pincode', 'PIN code', { required: true, inputMode: 'numeric', maxLength: 6, className: 'tnum' })}
           <div>
             <Label htmlFor="store-state">State<span className="text-critical-600"> *</span></Label>
-            <Select id="store-state" value={v.state} onValueChange={(x) => set('state', x)} options={INDIAN_STATES.map((s) => ({ value: s, label: s }))} placeholder="Choose the state" ariaLabel="State" invalid={Boolean(errors.state)} disabled={readOnly || busy} />
+            <Select id="store-state" value={v.state} onValueChange={(x) => set('state', x)} options={INDIAN_STATES.map((s) => ({ value: s, label: s }))} placeholder="Choose the state" ariaLabel="State" invalid={Boolean(errors.state)} disabled={readOnly || busy || !manages} />
             {errors.state ? <p className="mt-1 text-caption text-critical-700">{errors.state}</p> : null}
           </div>
           {field('coverageKm', 'Delivery radius (km)', { type: 'number', min: 1, max: 50, inputMode: 'numeric', className: 'tnum' })}

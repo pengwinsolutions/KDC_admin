@@ -162,7 +162,7 @@ export function SettlementDetailScreen({ code }: { code: string }) {
                 ['Paid', s.paidAt ? `${date(s.paidAt)}${s.paidBy !== null ? ` · recorded by ${nameOf(s.paidBy)}` : ''}` : '—'],
                 ['Bank UTR', s.utr ? <span key="u" className="font-medium">{s.utr}</span> : '—'],
                 ...(s.paymentNote ? ([['Payment note', s.paymentNote]] as [string, string][]) : []),
-                ['Pharmacy', <Link key="p" href={`${partnerHref(s.pharmacy.code)}?tab=finance`} className="text-brand-700 hover:underline">{s.pharmacy.name}</Link>],
+                ['Pharmacy', !can('pharmacy.view') ? s.pharmacy.name : <Link key="p" href={`${partnerHref(s.pharmacy.code)}?tab=finance`} className="text-brand-700 hover:underline">{s.pharmacy.name}</Link>],
               ]}
             />
           </Panel>
@@ -280,7 +280,7 @@ const lineColumns = [
     header: 'Order / credit note',
     cell: (l: SettlementLine) => (
       <div className="min-w-0">
-        <Link href={`/pharmacy?order=${encodeURIComponent(l.orderCode)}`} className="tnum font-medium whitespace-nowrap text-brand-700 hover:underline">{l.orderCode}</Link>
+        {can('pharmacy.view') ? <Link href={`/pharmacy?order=${encodeURIComponent(l.orderCode)}`} className="tnum font-medium whitespace-nowrap text-brand-700 hover:underline">{l.orderCode}</Link> : <span className="tnum font-medium whitespace-nowrap">{l.orderCode}</span>}
         <div className="tnum text-caption whitespace-nowrap text-ink-400">
           {l.kind === 'credit_note' ? <span className="font-medium text-caution-700">Credit note {l.reference}</span> : l.reference ?? 'Order'}
           {l.carriedOver ? <span className="ml-1.5 rounded bg-ink-50 px-1 text-micro font-medium text-ink-500">carried over</span> : null}
