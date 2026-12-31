@@ -13,7 +13,7 @@ import { Switch } from '@/components/ui/switch'
 import { visibleNav } from '@/components/layout/nav'
 import { NoAccess } from '@/components/layout/no-access'
 import { useResource } from '@/hooks/useResource'
-import { accessDiff, isHospitalLogin, roleLabel } from '@/lib/access'
+import { accessDiff, isHospitalLogin, roleOptions } from '@/lib/access'
 import { ApiError, errorText } from '@/lib/api/errors'
 import { canCustomiseAccess, getPermissionCatalog, inviteAdminUser, listRoles } from '@/services/adminUsers.service'
 import { can } from '@/store/session.store'
@@ -139,12 +139,24 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
         <ArrowLeft className="size-4" />
         Admin users &amp; roles
       </Link>
-      <PageHeader title="Create user" description="A login for any role: set their password now, or email them an invitation." />
+      <PageHeader title="Create user" description="Choose their role first. It decides what they can open." />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
-          <Panel title="1. Profile and role">
+          <Panel title="1. Role and sign-in">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <Label htmlFor="invite-role">Role <span className="text-critical-600">*</span></Label>
+                <Select id="invite-role" value={roleId} onValueChange={chooseRole} options={roleOptions(roles)} placeholder="Choose a role" ariaLabel="Role" invalid={Boolean(errors.roleId)} disabled={busy} />
+                {errors.roleId ? err('roleId') : <p className="mt-1 text-caption text-ink-400">{role?.description ?? 'Pick the smallest role that covers their job. Super Admin and Admin open almost everything.'}</p>}
+              </div>
+              {forHospital ? (
+                <div className="sm:col-span-2">
+                  <Label htmlFor="invite-hospital">Hospital name <span className="text-critical-600">*</span></Label>
+                  <Input id="invite-hospital" value={hospital} maxLength={160} autoComplete="off" placeholder="CareWell Hospital" onChange={(e) => { setHospital(e.target.value); fixed('hospital') }} aria-invalid={Boolean(errors.hospital)} disabled={busy} />
+                  {errors.hospital ? err('hospital') : <p className="mt-1 text-caption text-ink-400">It sees only the doctors this hospital’s logins add. Logins with the same hospital name share its doctors, so spell it the same for every team.</p>}
+                </div>
+              ) : null}
               <div className="sm:col-span-2">
                 <Label htmlFor="invite-method">How they get in</Label>
                 <Select id="invite-method" value={method} onValueChange={(v) => setMethod(v as typeof method)} options={[{ value: 'password', label: 'Create now with a user ID and password' }, { value: 'invite', label: 'Email an invitation (they set their own password)' }]} ariaLabel="How they get in" disabled={busy} />
@@ -171,18 +183,6 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
                   {errors.password ? err('password') : <p className="mt-1 text-caption text-ink-400">At least 8 characters. Share it with them; they choose their own at first sign-in.</p>}
                 </div>
               ) : null}
-              <div className="sm:col-span-2">
-                <Label htmlFor="invite-role">Role <span className="text-critical-600">*</span></Label>
-                <Select id="invite-role" value={roleId} onValueChange={chooseRole} options={roles.map((r) => ({ value: r.id, label: roleLabel(r) }))} placeholder="Choose a role" ariaLabel="Role" invalid={Boolean(errors.roleId)} disabled={busy} />
-                {errors.roleId ? err('roleId') : <p className="mt-1 text-caption text-ink-400">{role?.description ?? 'Pick the smallest role that covers their job. Super Admin and Admin open almost everything.'}</p>}
-              </div>
-              {forHospital ? (
-                <div className="sm:col-span-2">
-                  <Label htmlFor="invite-hospital">Hospital name <span className="text-critical-600">*</span></Label>
-                  <Input id="invite-hospital" value={hospital} maxLength={160} autoComplete="off" placeholder="CareWell Hospital" onChange={(e) => { setHospital(e.target.value); fixed('hospital') }} aria-invalid={Boolean(errors.hospital)} disabled={busy} />
-                  {errors.hospital ? err('hospital') : <p className="mt-1 text-caption text-ink-400">It sees only the doctors this hospital’s logins add. Logins with the same hospital name share its doctors, so spell it the same for every team.</p>}
-                </div>
-              ) : null}
               <label className="flex items-center justify-between gap-3 rounded-chip bg-ink-50/60 px-3 py-2 sm:col-span-2">
                 <span>
                   <span className="block text-body-sm font-medium text-ink-800">Two-step sign-in (email code)</span>
@@ -196,7 +196,7 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
           {mayCustomise ? (
             <Panel
               title="2. Access (optional)"
-              description={superAdminRole ? 'A Super Admin always has full access.' : customise ? 'They get exactly what is ticked, instead of the role’s permissions.' : 'They get what the role grants. Customise to hand-pick their access instead.'}
+              description={superAdminRole ? 'A Super Admin always has full access.' : customise ? 'They get exactly what is ticked, instead of the role’s permissions.' : 'They get everything their role allows. Turn this on only if one person needs more or less.'}
               actions={
                 <label className="inline-flex items-center gap-2 text-body-sm text-ink-700">
                   <SlidersHorizontal className="size-4 text-ink-400" />
@@ -206,7 +206,9 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
               }
             >
               {!roleId ? (
-                <p className="text-body-sm text-ink-400">Choose a role first: the matrix starts from what it grants.</p>
+                <p className="text-body-sm text-ink-400">Choose a role first.</p>
+              ) : !customise || superAdminRole ? (
+                <p className="text-body-sm text-ink-400">Nothing to do here: what they can open is listed under “What this login is for”.</p>
               ) : (
                 <>
                   <AccessMatrix catalog={catalog} value={access} baseline={customise ? roleDefaults : undefined} onChange={customise && !superAdminRole ? setPicked : undefined} readOnly={!customise || superAdminRole || busy} />
@@ -249,7 +251,7 @@ function InviteForm({ roles, superAdmin, mayCustomise, catalog }: { roles: Role[
 
       <div className="sticky bottom-0 z-20 mt-4 rounded-card bg-white/95 shadow-[0_-1px_0_var(--color-ink-100),0_-8px_24px_rgba(15,23,42,.06)] backdrop-blur">
         <div className="flex flex-wrap items-center justify-end gap-2 px-4 py-3">
-          <span className="mr-auto text-caption text-ink-400">{customise && !superAdminRole && roleId ? `Custom access: ${access.size} permissions` : roleId ? 'Role defaults' : ''}</span>
+          <span className="mr-auto text-caption text-ink-400">{customise && !superAdminRole && roleId ? `Custom access: ${access.size} permissions` : roleId ? 'Same access as the role' : ''}</span>
           <Button type="button" variant="secondary" onClick={() => { if (leave()) router.push('/admin-users') }} disabled={busy}>Cancel</Button>
           <Button type="submit" disabled={busy}>{creating ? <><UserPlus />{busy ? 'Creating…' : 'Create user'}</> : <><Send />{busy ? 'Sending…' : 'Send invite'}</>}</Button>
         </div>

@@ -34,7 +34,7 @@ function Team() {
 
   const form = (e?: PharmacyEmployee) =>
     openForm<{ name: string; email: string; mobile: string; password: string }>({
-      title: e ? `Edit ${e.name ?? e.email}` : 'Add employee',
+      title: e ? `Edit ${e.name ?? e.email}` : 'Add pharmacy employee',
       description: e ? `${e.email}: only a Super Admin can change the email.` : 'They can work on pharmacy orders, medicines and stock. They can’t give approvals or add employees.',
       fields: [
         { name: 'name', label: 'Full name', required: true, full: true },
@@ -43,7 +43,7 @@ function Team() {
         ...(e ? [] : [{ name: 'password', label: 'Password', full: true, hint: 'At least 8 characters; they choose their own at first sign-in. Leave it empty to email them an invitation instead.', validate: (v) => (v && String(v).length < 8 ? 'At least 8 characters.' : undefined) } satisfies FormField]),
       ],
       initial: e ? { name: e.name ?? '', mobile: e.mobile ?? '' } : undefined,
-      submitLabel: e ? 'Save changes' : 'Add employee',
+      submitLabel: e ? 'Save changes' : 'Add pharmacy employee',
       onSubmit: async (v) => {
         if (e) await act(() => updatePharmacyEmployee(e.id, { name: v.name, mobile: v.mobile }), 'Employee updated')
         else {
@@ -71,7 +71,7 @@ function Team() {
 
   return (
     <>
-      <PageHeader title="Pharmacy employees" description="KDC+ staff who work on pharmacy orders, medicines and stock. A partner pharmacy adds its own staff in the Partner portal." actions={<Button onClick={() => form()}><UserPlus />Add employee</Button>} />
+      <PageHeader title="Pharmacy employees" description="KDC+ staff who work on pharmacy orders, medicines and stock. A partner pharmacy adds its own staff in the Partner portal." actions={<Button onClick={() => form()}><UserPlus />Add pharmacy employee</Button>} />
       <Panel flush>
         <SimpleTable
           rows={data ?? null}
@@ -89,7 +89,7 @@ function Team() {
                 <Button variant="ghost" size="sm" onClick={() => form(e)}><Pencil />Edit</Button>
                 {e.status === 'blocked' ? <Button variant="ghost" size="sm" onClick={() => fire(() => enablePharmacyEmployee(e.id), 'Employee enabled', reload)}><Power />Enable</Button> : <Button variant="ghost" size="sm" onClick={() => disable(e)}><Power />Disable</Button>}
               </div>
-            ) : <span className="block text-right text-caption text-ink-400">Managed by KDC+</span>
+            ) : <span className="block text-right text-caption text-ink-400">Ask a Super Admin to change</span>
           }
         />
       </Panel>

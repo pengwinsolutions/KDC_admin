@@ -47,6 +47,16 @@ export const isHospitalLogin = (slugs: Iterable<string>) => {
   return ['hospital.edit', 'hospital_business.edit', 'hospital_audit.view', 'hospital_team.edit'].some((p) => held.has(p)) && !held.has('doctors.view')
 }
 
+export const ROLE_GROUPS = ['KDC+ team', 'Pharmacy', 'Hospital']
+/** Who a role is for: the KDC+ team, the pharmacy, or a hospital's own logins. */
+export function roleGroup(r: Role) {
+  const slugs = r.slugs ?? []
+  if (r.hospital || isHospitalLogin(slugs)) return 'Hospital'
+  return slugs.length && slugs.every((s) => s.startsWith('pharmacy')) ? 'Pharmacy' : 'KDC+ team'
+}
+/** Roles for a dropdown, under those headings. */
+export const roleOptions = (roles: Role[]) => ROLE_GROUPS.flatMap((group) => roles.filter((r) => roleGroup(r) === group).map((r) => ({ value: r.id, label: roleLabel(r), group })))
+
 /** A role's name; with the hospital's, for one a hospital made for its own team. */
 export const roleLabel = (r: Pick<Role, 'name' | 'hospital'>) => (r.hospital ? `${r.name} (${r.hospital})` : r.name)
 

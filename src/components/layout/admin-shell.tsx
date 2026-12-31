@@ -7,7 +7,7 @@ import { errorText } from '@/lib/api/errors'
 import { loadReference } from '@/services/live/reference.service'
 import { Button } from '@/components/ui/button'
 import { loginUrl } from '@/lib/portal'
-import { kindOf, useSessionStore } from '@/store/session.store'
+import { can, kindOf, useSessionStore } from '@/store/session.store'
 import { MustChangePassword } from './portal-shell'
 import { WrongPortal } from './wrong-portal'
 import { ALL_NAV, activeHref, mayOpen, visibleNav } from './nav'
@@ -52,7 +52,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const blocked = LIVE && Boolean(session) && Boolean(page) && !mayOpen(page!)
   const home = visibleNav()[0]?.items[0]?.href
   useEffect(() => {
-    if (blocked && pathname === '/dashboard' && home && home !== '/dashboard') router.replace(home)
+    // A Pharmacy Admin's Admin users & roles is their own employees.
+    if (blocked && pathname.startsWith('/admin-users') && can('pharmacy_team.edit')) router.replace('/pharmacy/team')
+    else if (blocked && pathname === '/dashboard' && home && home !== '/dashboard') router.replace(home)
   }, [blocked, pathname, home, router])
 
   // A password KDC+ set (a new hospital's login): changed first; the server refuses everything else until then.

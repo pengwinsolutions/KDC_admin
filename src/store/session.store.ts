@@ -141,5 +141,8 @@ export function can(slug: string): boolean {
   return session?.permissions?.includes(slug) ?? false
 }
 
+/** A Pharmacy Admin: the only logins they manage are Pharmacy Employees (/pharmacy/team), whatever else their role was given. */
+export const pharmacyTeamOnly = () => LIVE && can('pharmacy_team.edit') && useSessionStore.getState().session?.role !== 'Super Admin'
+
 /** Whether the signed-in admin manages pharmacies themselves (partner logins, status, commission, licence and tax details), as the server: approvers and operations, not a Pharmacy Employee. */
 export const managesPharmacies = () => can('pharmacy.approve') || can('agents.edit')

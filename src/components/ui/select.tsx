@@ -1,4 +1,5 @@
 'use client'
+import { Fragment } from 'react'
 import { Select as P } from 'radix-ui'
 import { Check, ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -21,7 +22,7 @@ const EMPTY = '__all'
 
 export function Select({ value, onValueChange, options, placeholder, className, ariaLabel, disabled, invalid, id }: SelectProps) {
   return (
-    <P.Root value={value === '' ? EMPTY : value} onValueChange={(v) => onValueChange(v === EMPTY ? '' : v)} disabled={disabled}>
+    <P.Root value={value === '' && options.some((o) => o.value === '') ? EMPTY : value} onValueChange={(v) => onValueChange(v === EMPTY ? '' : v)} disabled={disabled}>
       <P.Trigger
         id={id}
         aria-label={ariaLabel}
@@ -38,13 +39,16 @@ export function Select({ value, onValueChange, options, placeholder, className, 
       <P.Portal>
         <P.Content position="popper" sideOffset={4} className="z-[70] max-h-[300px] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-chip bg-white shadow-lift animate-fade-in">
           <P.Viewport className="scrollbar-thin p-1">
-            {options.map((o) => (
-              <P.Item key={o.value || EMPTY} value={o.value === '' ? EMPTY : o.value} className="relative flex cursor-pointer select-none items-center rounded-lg py-1.5 pl-7 pr-3 text-body-sm text-ink-700 outline-none data-[highlighted]:bg-brand-50 data-[highlighted]:text-brand-800">
+            {options.map((o, i) => (
+              <Fragment key={o.value || EMPTY}>
+              {o.group && o.group !== options[i - 1]?.group ? <div aria-hidden className="px-3 pt-2 pb-1 text-caption font-semibold text-ink-400">{o.group}</div> : null}
+              <P.Item value={o.value === '' ? EMPTY : o.value} className="relative flex cursor-pointer select-none items-center rounded-lg py-1.5 pl-7 pr-3 text-body-sm text-ink-700 outline-none data-[highlighted]:bg-brand-50 data-[highlighted]:text-brand-800">
                 <P.ItemIndicator className="absolute left-2">
                   <Check className="size-3.5 text-brand-600" />
                 </P.ItemIndicator>
                 <P.ItemText>{o.label}</P.ItemText>
               </P.Item>
+              </Fragment>
             ))}
           </P.Viewport>
         </P.Content>

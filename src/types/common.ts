@@ -19,4 +19,6 @@ export interface Paged<T> {
 export interface Option {
   value: string
   label: string
+  /** A heading in the dropdown, shown above the first option of each. */
+  group?: string
 }

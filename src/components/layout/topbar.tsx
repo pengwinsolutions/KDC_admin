@@ -13,7 +13,7 @@ import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { useResource } from '@/hooks/useResource'
 import { getNavCounts } from '@/services/dashboard.service'
 import { useAppStore } from '@/store/app.store'
-import { can, useSessionStore } from '@/store/session.store'
+import { can, pharmacyTeamOnly, useSessionStore } from '@/store/session.store'
 import { LIVE } from '@/lib/api/config'
 import { signOutLive } from '@/lib/api/session'
 import { forgetReference } from '@/services/live/reference.service'
@@ -31,6 +31,7 @@ export function Topbar() {
   // Shared with the other bar and reused across page changes; refetched when data changes (version).
   const fetchCounts = useCallback(() => getNavCounts(version), [version])
   const { data: counts } = useResource(fetchCounts, `${pathname}:${version}`)
+  const mayManageAdmins = can('admin_users.view') && !pharmacyTeamOnly()
   const current = ALL_NAV.find((n) => n.href === activeHref(pathname))
 
   useEffect(() => {
@@ -96,7 +97,7 @@ export function Topbar() {
             <span className="block truncate text-ink-400">{session?.email}</span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {can('admin_users.view') ? (
+          {mayManageAdmins ? (
             <DropdownMenuItem onSelect={() => router.push('/admin-users')}>
               <ShieldCheck />
               Admin users & roles
@@ -108,7 +109,7 @@ export function Topbar() {
               System settings
             </DropdownMenuItem>
           ) : null}
-          {can('admin_users.view') || can('settings.view') ? <DropdownMenuSeparator /> : null}
+          {mayManageAdmins || can('settings.view') ? <DropdownMenuSeparator /> : null}
           <DropdownMenuItem destructive onSelect={handleSignOut}>
             <LogOut />
             Sign out

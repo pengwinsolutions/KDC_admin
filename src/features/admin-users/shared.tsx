@@ -43,8 +43,8 @@ export const disableAdmin = (u: Pick<AdminUser, 'id' | 'name'>, done: () => void
     },
   })
 
-/** "Role defaults" / "Custom access" (Super Admins always have full access). */
+/** "Same as role" / "Custom access" (Super Admins always have full access). */
 export function AccessBadge({ source, superAdmin }: { source?: AccessSource; superAdmin?: boolean }) {
   if (superAdmin) return <StatusBadge label="Full access" tone="gold" />
-  return source === 'custom' ? <StatusBadge label="Custom access" tone="info" /> : <StatusBadge label="Role defaults" tone="neutral" />
+  return source === 'custom' ? <StatusBadge label="Custom access" tone="info" /> : <StatusBadge label="Same as role" tone="neutral" />
 }

@@ -2,8 +2,8 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useCallback } from 'react'
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { useCallback, useState } from 'react'
+import { ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useResource } from '@/hooks/useResource'
 import { cn } from '@/lib/utils'
 import { getNavCounts } from '@/services/dashboard.service'
@@ -17,12 +17,25 @@ export function SidebarNav({ collapsed, onNavigate, dark }: { collapsed?: boolea
   const fetchCounts = useCallback(() => getNavCounts(version), [version])
   const { data: counts } = useResource(fetchCounts, `${pathname}:${version}`)
   const active = activeHref(pathname)
+  const groups = visibleNav()
+  // A long menu (Super Admin, Admin) folds: only the section of the page you're on is open, plus any you open yourself.
+  const folds = !collapsed && groups.length > 3
+  const [toggled, setToggled] = useState<Record<string, boolean>>({})
   return (
     <nav aria-label="Primary" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-2.5 pb-4">
-      {visibleNav().map((g) => (
-        <div key={g.group} className="mt-3 first:mt-1">
-          {!collapsed ? <div className={cn('px-2.5 pb-1.5 text-[10.5px] font-bold tracking-[0.1em] uppercase', dark ? 'text-ink-400/80' : 'text-ink-300')}>{g.group}</div> : <div className={cn('mx-3 mb-1.5 h-px', dark ? 'bg-white/10' : 'bg-ink-50')} />}
-          <ul className="space-y-px">
+      {groups.map((g) => {
+        const open = !folds || (toggled[g.group] ?? g.items.some((i) => i.href === active))
+        const waiting = open || !counts ? 0 : g.items.reduce((sum, i) => sum + (i.badge ? counts[i.badge] : 0), 0)
+        return (
+        <div key={g.group} className={folds ? 'mt-1' : 'mt-3 first:mt-1'}>
+          {folds ? (
+            <button type="button" aria-expanded={open} onClick={() => setToggled((t) => ({ ...t, [g.group]: !open }))} className={cn('flex h-9 w-full items-center gap-2 rounded-[11px] px-2.5 text-left text-body-sm font-semibold transition-colors', dark ? 'text-white hover:bg-white/[0.06]' : 'text-ink-800 hover:bg-ink-50')}>
+              <span className="truncate">{g.group}</span>
+              {waiting ? <span className={cn('tnum ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-micro font-bold', dark ? 'bg-critical-500 text-white' : 'bg-ink-50 text-ink-500')}>{waiting}<span className="sr-only"> waiting</span></span> : null}
+              <ChevronDown className={cn('size-4 shrink-0 text-ink-400 transition-transform', !waiting && 'ml-auto', !open && '-rotate-90')} />
+            </button>
+          ) : !collapsed ? <div className={cn('px-2.5 pb-1.5 text-[10.5px] font-bold tracking-[0.1em] uppercase', dark ? 'text-ink-400/80' : 'text-ink-300')}>{g.group}</div> : <div className={cn('mx-3 mb-1.5 h-px', dark ? 'bg-white/10' : 'bg-ink-50')} />}
+          {open ? <ul className="space-y-px">
             {g.items.map((item) => {
               const isActive = item.href === active
               const n = item.badge && counts ? counts[item.badge] : 0
@@ -56,9 +69,10 @@ export function SidebarNav({ collapsed, onNavigate, dark }: { collapsed?: boolea
                 </li>
               )
             })}
-          </ul>
+          </ul> : null}
         </div>
-      ))}
+        )
+      })}
     </nav>
   )
 }

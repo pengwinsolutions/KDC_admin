@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useReloader } from '@/hooks/useReloader'
 import { useResource } from '@/hooks/useResource'
 import { dateTime } from '@/lib/format'
-import { roleLabel } from '@/lib/access'
+import { ROLE_GROUPS, roleGroup, roleLabel, roleOptions } from '@/lib/access'
 import { opts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
@@ -36,13 +36,12 @@ export function AdminUsersScreen() {
   if (rolesError) return <Panel><ErrorState message={rolesError} onRetry={reloadRoles} /></Panel>
   if (!roles) return <Skeleton className="h-96 rounded-card" />
 
-  const asOptions = (list: Role[]) => list.map((r) => ({ value: r.id, label: roleLabel(r) }))
   const roleName = (id: string) => {
     const role = roles.find((r) => r.id === id)
     return role ? roleLabel(role) : id
   }
   const filters: FilterDef[] = [
-    { key: 'roleId', label: 'Roles', options: asOptions(roles) },
+    { key: 'roleId', label: 'Roles', options: roleOptions(roles) },
     { key: 'status', label: 'Statuses', options: opts(['active', 'invited', 'disabled']) },
   ]
 
@@ -67,9 +66,9 @@ export function AdminUsersScreen() {
   const columns: Column<AdminUser>[] = [
     { key: 'name', header: 'Name', sortable: true, cell: (u) => <PersonCell name={u.name} sub={u.email} />, csv: (u) => u.name },
     { key: 'roleId', header: 'Role', sortable: !LIVE, cell: (u) => roleName(u.roleId), csv: (u) => roleName(u.roleId) },
-    { key: 'accessSource', header: 'Access', hideBelow: 'md', cell: (u) => <AccessBadge source={u.accessSource} superAdmin={roles.find((r) => r.id === u.roleId)?.system} />, csv: (u) => (u.accessSource === 'custom' ? 'Custom access' : 'Role defaults') },
+    { key: 'accessSource', header: 'Access', hideBelow: 'md', cell: (u) => <AccessBadge source={u.accessSource} superAdmin={roles.find((r) => r.id === u.roleId)?.system} />, csv: (u) => (u.accessSource === 'custom' ? 'Custom access' : 'Same as role') },
     { key: 'mobile', header: 'Mobile', hideBelow: 'lg', cell: (u) => <span className="tnum whitespace-nowrap">{u.mobile}</span>, csv: (u) => u.mobile },
-    { key: 'twoFactor', header: '2FA', hideBelow: 'md', cell: (u) => (u.twoFactor ? <StatusBadge label="On" tone="success" /> : <StatusBadge label="Off" tone="neutral" />), csv: (u) => (u.twoFactor ? 'On' : 'Off') },
+    { key: 'twoFactor', header: 'Email code', hideBelow: 'md', cell: (u) => (u.twoFactor ? <StatusBadge label="On" tone="success" /> : <StatusBadge label="Off" tone="neutral" />), csv: (u) => (u.twoFactor ? 'On' : 'Off') },
     { key: 'lastLoginAt', header: 'Last login', sortable: true, hideBelow: 'lg', cell: (u) => <span className="whitespace-nowrap">{dateTime(u.lastLoginAt)}</span>, csv: (u) => dateTime(u.lastLoginAt) },
     { key: 'status', header: 'Status', sortable: !LIVE, cell: (u) => <StatusBadge status={u.status} />, csv: (u) => u.status },
   ]
@@ -89,7 +88,7 @@ export function AdminUsersScreen() {
 
   return (
     <>
-      <PageHeader title="Admin users & roles" description="Who can use this console, what each role can do, and anyone with hand-picked access." actions={superAdmin ? <><Button variant="secondary" onClick={newHospital}><Hospital />New hospital</Button><Button asChild><Link href="/admin-users/new"><UserPlus />Create user</Link></Button></> : undefined} />
+      <PageHeader title="Admin users & roles" description="Everyone who can sign in here, and what each role can open." actions={superAdmin ? <><Button variant="secondary" onClick={newHospital}><Hospital />New hospital</Button><Button asChild><Link href="/admin-users/new"><UserPlus />Create user</Link></Button></> : undefined} />
       <Tabs defaultValue="users">
         <TabsList>
           <TabsTrigger value="users">Users</TabsTrigger>
@@ -134,8 +133,14 @@ function RolesPanel({ mayCreateUsers, roles, onChanged, activeId, setActiveId }:
   return (
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-[380px_minmax(0,1fr)]">
       <Panel title="Roles" flush actions={can('admin_users.edit') ? <Button variant="ghost" size="sm" onClick={addRole}><Plus />New</Button> : undefined}>
-        <ul className="p-2">
-          {roles.map((r) => (
+        <div className="p-2">
+        {ROLE_GROUPS.map((group) => {
+          const list = roles.filter((r) => roleGroup(r) === group)
+          return list.length ? (
+        <section key={group} className="mb-2">
+        <h3 className="px-3 pt-2 pb-1 text-caption font-semibold text-ink-400">{group}</h3>
+        <ul>
+          {list.map((r) => (
             <li key={r.id} className={cn('flex items-center rounded-[10px]', r.id === active?.id ? 'bg-brand-50' : 'hover:bg-ink-50')}>
               <button type="button" onClick={() => setActiveId(r.id)} aria-current={r.id === active?.id} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-3 py-2 text-left">
                 <span className="min-w-0 flex-1">
@@ -143,18 +148,20 @@ function RolesPanel({ mayCreateUsers, roles, onChanged, activeId, setActiveId }:
                   <span className="tnum block text-caption text-ink-400">{counts.data?.[r.id] ?? 0} users</span>
                 </span>
               </button>
-              {can('admin_users.edit') && !r.system ? <Button variant="ghost" size="sm" aria-label={`Edit ${roleLabel(r)}`} onClick={() => { setActiveId(r.id); editRole(r, onChanged) }}><Pencil />Edit</Button> : null}
-              {mayCreateUsers ? <Button asChild variant="ghost" size="sm"><Link href={`/admin-users/new?role=${encodeURIComponent(r.id)}`} aria-label={`Create a ${roleLabel(r)} user`}><UserPlus />Create</Link></Button> : null}
             </li>
           ))}
         </ul>
+        </section>
+          ) : null
+        })}
+        </div>
       </Panel>
-      {active ? <PermissionMatrix key={active.id} role={active} onChanged={onChanged} /> : <Panel><EmptyState title="No roles" /></Panel>}
+      {active ? <PermissionMatrix key={active.id} mayCreateUsers={mayCreateUsers} role={active} onChanged={onChanged} /> : <Panel><EmptyState title="No roles" /></Panel>}
     </div>
   )
 }
 
-function PermissionMatrix({ role, onChanged }: { role: Role; onChanged: () => void }) {
+function PermissionMatrix({ mayCreateUsers, role, onChanged }: { mayCreateUsers: boolean; role: Role; onChanged: () => void }) {
   const catalog = useResource(getPermissionCatalog)
   const saved = new Set(role.slugs ?? [])
   const [draft, setDraft] = useState(saved)
@@ -166,12 +173,15 @@ function PermissionMatrix({ role, onChanged }: { role: Role; onChanged: () => vo
     <Panel
       title={role.name}
       description={role.description}
-      actions={locked ? <StatusBadge label="System role, locked" tone="neutral" /> : readOnly ? undefined : (
-        <div className="flex gap-2">
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          {mayCreateUsers ? <Button asChild variant="secondary" size="sm"><Link href={`/admin-users/new?role=${encodeURIComponent(role.id)}`}><UserPlus />Add user</Link></Button> : null}
+          {locked ? <StatusBadge label="Can’t be changed" tone="neutral" /> : readOnly ? null : <>
           <Button variant="ghost" size="sm" onClick={() => editRole(role, onChanged)}><Pencil />Edit details</Button>
           <Button variant="destructive-soft" size="sm" onClick={() => confirmAction({ title: `Remove ${role.name}?`, confirmLabel: 'Remove role', destructive: true, onConfirm: async () => { await act(() => deleteRole(role.id), 'Role removed'); onChanged() } })}><Trash2 />Remove role</Button>
+          </>}
         </div>
-      )}
+      }
     >
       {catalog.error ? <ErrorState message={catalog.error} onRetry={catalog.reload} /> : !catalog.data ? <Skeleton className="h-64 rounded-card" /> : (
         <AccessMatrix catalog={catalog.data} value={draft} baseline={saved} onChange={readOnly ? undefined : setDraft} readOnly={readOnly} />

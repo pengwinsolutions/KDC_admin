@@ -1,4 +1,4 @@
-import { can } from '@/store/session.store'
+import { can, pharmacyTeamOnly } from '@/store/session.store'
 import { CalendarCheck2, LockKeyhole, ShieldAlert, MessagesSquare, UserRoundMinus, UserRoundSearch, AlarmClock, ArrowLeftRight, ClipboardPen, FileWarning, MonitorDot, Timer, UserRoundX, UserSearch,  Ban, CalendarOff, CalendarRange, CalendarX2, IndianRupee, Star, UserPlus, UserX, Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, CalendarDays, Clock4, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Pill, ScrollText, Settings, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
 import type { ComponentType } from 'react'
 
@@ -89,8 +89,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     { href: '/appointments', label: 'Appointments', icon: CalendarClock, perm: 'appointments.view' },
     { href: '/consultations', label: 'Consultations', icon: Activity, perm: 'consultations.view' },
   ] },
-  { group: 'Commerce', items: [
-    { href: '/pharmacy', label: 'Pharmacy', icon: Building2, perm: 'pharmacy.view' },
+  { group: 'Pharmacy', items: [
+    { href: '/pharmacy', label: 'Orders & partners', icon: Building2, perm: 'pharmacy.view' },
     // The shared medicine catalogue: one medicine or category at a time, or in bulk from a spreadsheet.
     { href: '/pharmacy/medicines', label: 'Medicines', icon: Pill, perm: 'pharmacy.view' },
     { href: '/pharmacy/medicines/import', label: 'Import medicines', icon: FileSpreadsheet, perm: 'pharmacy.edit' },
@@ -148,7 +148,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
 ]
 
 const opens = (i: NavItem, has: (perm: string) => boolean) => (!i.perm || [i.perm].flat().some(has)) && !(i.unless && has(i.unless))
-export const mayOpen = (i: NavItem) => opens(i, can)
+/** For the signed-in admin. A Pharmacy Admin has Pharmacy employees instead of Admin users & roles. */
+export const mayOpen = (i: NavItem) => opens(i, can) && !(i.href === '/admin-users' && pharmacyTeamOnly())
 
 /** Whose hospital panel it is, shown under the logo. */
 export function hospitalTeam() {
@@ -157,8 +158,8 @@ export function hospitalTeam() {
   return teams.length === 1 ? teams[0][1] : 'KDC+ partner'
 }
 
-/** The groups and items this admin may open. */
-export const visibleNav = (has: (perm: string) => boolean = can) => NAV.map((g) => ({ ...g, items: g.items.filter((i) => opens(i, has)) })).filter((g) => g.items.length)
+/** The groups and items this admin may open; with `has`, what a role's holder would. */
+export const visibleNav = (has?: (perm: string) => boolean) => NAV.map((g) => ({ ...g, items: g.items.filter((i) => (has ? opens(i, has) : mayOpen(i))) })).filter((g) => g.items.length)
 
 export const ALL_NAV = NAV.flatMap((g) => g.items.map((i) => ({ ...i, group: g.group })))
 
