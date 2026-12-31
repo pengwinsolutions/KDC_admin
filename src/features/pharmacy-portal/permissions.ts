@@ -45,7 +45,7 @@ export const PORTAL_MODULES: ModuleDef[] = [
     extras: [{ action: 'costs', label: 'Purchase costs', hint: 'See purchase rates, receipt totals and stock value at cost.' }],
   },
   { key: 'purchasing', label: 'Purchasing', group: 'Stock', hint: 'Goods receipts and purchase orders.', grid: { view: 'See receipts and purchase orders.', edit: 'Receive stock, draft purchase orders.', approve: 'Place, cancel and close purchase orders.' } },
-  { key: 'catalogue', label: 'Catalogue', group: 'Stock', hint: 'Which medicines the store offers.', grid: { edit: 'Change medicine availability.' } },
+  { key: 'catalogue', label: 'Catalogue', group: 'Stock', hint: 'Which medicines the store offers.', grid: { edit: 'Change medicine availability and pictures.' } },
   {
     key: 'reports',
     label: 'Reports',

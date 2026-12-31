@@ -1,4 +1,5 @@
 import type { ListParams, Medicine } from '@/types'
+import { toDataUrl } from '@/lib/picture'
 import { audit, byId, commit, db, nextId, query, respond } from './core'
 
 /** GET /v1/medicines */
@@ -50,6 +51,9 @@ export const updateMedicine = (id: string, input: Partial<MedicineInput>) =>
     audit('Updated medicine', id)
     return row
   })
+
+/** POST /v1/medicines/:id/photo, or DELETE with null */
+export const setMedicinePhoto = async (id: string, photo: Blob | null): Promise<Medicine> => updateMedicine(id, { photoUrl: photo && (await toDataUrl(photo)) })
 
 /** DELETE /v1/medicines/:id */
 export const deleteMedicine = (id: string) =>

@@ -10,7 +10,7 @@ import {
   updatePatientMedical,
   updatePatientMember,
 } from '@/services/patients.service'
-import { isMinor } from '@/services/portal/patient-account'
+import { isMinor, todayIst } from '@/services/portal/patient-account'
 import type { PatientAddress, PatientDetail, PatientMedical, PatientMemberInput } from '@/types'
 
 /**
@@ -21,7 +21,6 @@ const RELATIONS = ['spouse', 'son', 'daughter', 'mother', 'father', 'other'].map
 const GENDERS = [{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }, { value: 'other', label: 'Other' }]
 const BLOOD = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'].map((v) => ({ value: v, label: v }))
 const LABELS = [{ value: 'home', label: 'Home' }, { value: 'office', label: 'Office' }, { value: 'other', label: 'Other' }]
-const today = () => new Date().toISOString().slice(0, 10)
 const list = (v: unknown) => String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean)
 /** Optional here: the server asks for it (an error under this field) when a child's record has no consent yet. */
 const GUARDIAN = { name: 'guardian', label: 'Guardian’s consent', type: 'select' as const, full: true, options: [{ value: 'yes', label: 'Yes, their parent or legal guardian consents' }], placeholder: 'Not recorded', hint: 'Only for someone under 18, once their parent or guardian has agreed to KDC+ storing their health information.' }
@@ -37,7 +36,7 @@ export const addMember = (p: PatientDetail, done: () => void) =>
     fields: [
       { name: 'relation', label: 'Relation', type: 'select', required: true, options: RELATIONS },
       { name: 'name', label: 'Full name', required: true, validate: (v) => (String(v).length < 2 ? 'At least 2 letters.' : undefined) },
-      { name: 'dob', label: 'Date of birth', type: 'date', required: true, validate: (v) => (String(v) > today() ? 'Not in the future.' : undefined) },
+      { name: 'dob', label: 'Date of birth', type: 'date', required: true, validate: (v) => (String(v) > todayIst() ? 'Not in the future.' : undefined) },
       { name: 'gender', label: 'Gender', type: 'select', required: true, options: GENDERS },
       GUARDIAN,
     ],
@@ -54,7 +53,7 @@ export const editMember = (p: PatientDetail, m: PatientMedical, done: () => void
     fields: [
       ...(m.isSelf ? [] : [{ name: 'relation', label: 'Relation', type: 'select' as const, required: true, options: RELATIONS }]),
       { name: 'name', label: 'Full name', required: true, validate: (v) => (String(v).length < 2 ? 'At least 2 letters.' : undefined) },
-      { name: 'dob', label: 'Date of birth', type: 'date', required: true, validate: (v) => (String(v) > today() ? 'Not in the future.' : undefined) },
+      { name: 'dob', label: 'Date of birth', type: 'date', required: true, validate: (v) => (String(v) > todayIst() ? 'Not in the future.' : undefined) },
       { name: 'gender', label: 'Gender', type: 'select', required: true, options: GENDERS },
       ...(m.isSelf ? [] : [GUARDIAN]),
     ],

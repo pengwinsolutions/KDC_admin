@@ -95,6 +95,8 @@ export interface Medicine {
   unitsPerPack?: number | null
   schedule?: DrugSchedule | null
   manufacturer?: string | null
+  /** The picture patients see; null shows a generic pack. */
+  photoUrl?: string | null
   /** Active ingredients (search and the patients' allergy check). */
   salts?: string[]
   /** e.g. "500 mg" (the doctor's prescription composer). */

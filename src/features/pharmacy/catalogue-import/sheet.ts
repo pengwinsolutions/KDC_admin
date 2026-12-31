@@ -40,6 +40,10 @@ export const COLUMNS: Column[] = [
   { key: 'status', header: 'Status', required: false, width: 12, help: 'Optional: active (default) or discontinued.', example: ['active', ''], aliases: ['status'] },
 ]
 
+/** Not a value the server reads: pictures are taken from the rows they sit on and sent one by one after the import. */
+const PICTURE = { header: 'Picture', width: 16, help: 'Optional. A photo of the pack: Insert → Pictures, on the medicine’s own row (Place in Cell, or floating over the row). Make the row taller to see it. One per medicine.' }
+const PICTURE_HEADERS = new Set(['picture', 'pictures', 'image', 'images', 'photo', 'photos', 'pic', 'medicineimage', 'productimage'])
+
 const TEMPLATE_SHEET = 'Medicines'
 const norm = (s: string) => s.toLowerCase().replace(/₹|\(.*?\)|\*/g, '').replace(/[^a-z0-9]/g, '')
 const ALIAS = new Map<string, Key>(COLUMNS.flatMap((c) => [[norm(c.header), c.key] as const, ...c.aliases.map((a) => [a, c.key] as const)]))
@@ -58,8 +62,8 @@ export function templateBlob(rows: TemplateRow[] = []): Blob {
     name: TEMPLATE_SHEET,
     headerRow: 1,
     dataRows: MAX_ROWS,
-    columns: COLUMNS.map((c) => ({ width: c.width, style: c.style ?? 'text' })),
-    rows: [COLUMNS.map((c) => ({ v: c.required ? `${c.header} *` : c.header, s: c.required ? 'header' : 'headerOptional' })), ...rows.map((r) => COLUMNS.map((c) => r[c.key] ?? null))],
+    columns: [...COLUMNS.map((c) => ({ width: c.width, style: c.style ?? ('text' as const) })), { width: PICTURE.width }],
+    rows: [[...COLUMNS.map((c) => ({ v: c.required ? `${c.header} *` : c.header, s: c.required ? ('header' as const) : ('headerOptional' as const) })), { v: PICTURE.header, s: 'headerOptional' }], ...rows.map((r) => COLUMNS.map((c) => r[c.key] ?? null))],
     validations: [
       { col: COLUMNS.findIndex((c) => c.key === 'gstRate'), list: [0, 5, 12, 18], prompt: '0, 5, 12 or 18' },
       { col: COLUMNS.findIndex((c) => c.key === 'mrp'), decimalFrom: 0.01, prompt: 'Per pack, as printed.' },
@@ -76,6 +80,7 @@ export function templateBlob(rows: TemplateRow[] = []): Blob {
       [],
       [{ v: 'Column', s: 'header' }, { v: 'Required', s: 'header' }, { v: 'What to enter', s: 'header' }, { v: 'Example 1', s: 'header' }, { v: 'Example 2', s: 'header' }],
       ...COLUMNS.map((c) => [{ v: c.header, s: 'bold' as const }, c.required ? 'Yes' : 'Optional', { v: c.help, s: 'note' as const }, { v: c.example[0], s: 'example' as const }, { v: c.example[1], s: 'example' as const }]),
+      [{ v: PICTURE.header, s: 'bold' }, 'Optional', { v: PICTURE.help, s: 'note' }],
       [],
       [{ v: '• A medicine already in the catalogue (same name and pack, or its code) is left as it is unless you choose “Update existing medicines”.', s: 'note' }],
       [{ v: '• Up to 2,000 rows per file. Rows with a problem are listed: fix them on screen, or import the other rows and fix those later.', s: 'note' }],
@@ -89,6 +94,8 @@ export class SheetError extends Error {}
 
 export interface ReadResult {
   rows: CatalogueRow[]
+  /** Pictures found in the sheet, by the row number they are on (rows with a medicine only). */
+  pictures: Map<number, Blob>
   sheetName: string | null
   mapped: string[]
   ignored: string[]
@@ -98,11 +105,11 @@ export interface ReadResult {
 
 export async function readCatalogueFile(file: File): Promise<ReadResult> {
   const buf = await file.arrayBuffer()
-  let sheets: { name: string | null; rows: Cell[][] }[]
+  let sheets: { name: string | null; rows: Cell[][]; pictures?: Map<number, Uint8Array> }[]
   if (isTextTable(file, buf)) sheets = [{ name: null, rows: parseCsv(new TextDecoder().decode(buf)) }]
   else {
     try {
-      sheets = readXlsx(buf)
+      sheets = readXlsx(buf, { pictures: true })
     } catch (e) {
       throw new SheetError(e instanceof XlsxError ? e.message : 'The file couldn’t be read.')
     }
@@ -131,8 +138,13 @@ export async function readCatalogueFile(file: File): Promise<ReadResult> {
   })
   if (!rows.length) throw new SheetError('The sheet has a header but no rows under it.')
   if (rows.length > MAX_ROWS) throw new SheetError(`This file has ${rows.length.toLocaleString('en-IN')} rows; up to ${MAX_ROWS.toLocaleString('en-IN')} per file. Split it into smaller files.`)
+  const pictures = new Map<number, Blob>()
+  for (const { row } of rows) {
+    const bytes = pick.s.pictures?.get(row - 1)
+    if (bytes) pictures.set(row, new Blob([bytes as BlobPart]))
+  }
   const head = pick.s.rows[index]
-  return { rows, sheetName: pick.s.name, mapped: [...map.values()].map((i) => String(head[i] ?? '').replace(/\s*\*$/, '')), ignored, toFill }
+  return { rows, pictures, sheetName: pick.s.name, mapped: [...map.values()].map((i) => String(head[i] ?? '').replace(/\s*\*$/, '')), ignored, toFill }
 }
 
 function findHeader(rows: Cell[][]): { index: number; map: Map<Key, number>; ignored: string[] } | null {
@@ -145,7 +157,7 @@ function findHeader(rows: Cell[][]): { index: number; map: Map<Key, number>; ign
       if (c === null || c === '') return
       const k = ALIAS.get(norm(String(c)))
       if (k && !map.has(k)) map.set(k, i)
-      else ignored.push(String(c))
+      else if (!PICTURE_HEADERS.has(norm(String(c)))) ignored.push(String(c))
     })
     if (map.size >= 3 && (!best || map.size > best.map.size)) best = { index, map, ignored }
   })

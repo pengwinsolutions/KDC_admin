@@ -3,7 +3,7 @@
  * registration documents, medicine availability, the Schedule H1 / X registers and the
  * store's activity log. Live only.
  */
-import { api } from '@/lib/api/http'
+import { api, request } from '@/lib/api/http'
 import type { Paged } from '@/types'
 
 const BASE = '/pharmacy-portal'
@@ -94,6 +94,15 @@ export const listUnavailable = () => api.get<UnavailableMedicine[]>(`${BASE}/cat
 
 /** PUT catalogue/availability {medicineCodes[1–200], available}. */
 export const setAvailability = (medicineCodes: string[], available: boolean) => api.put<{ updated: number; available: boolean; medicineCodes: string[] }>(`${BASE}/catalogue/availability`, { medicineCodes, available })
+
+/** POST catalogue/:code/photo (multipart: file), or DELETE with null. Every pharmacy and patient sees it. */
+export function setCataloguePhoto(medicineCode: string, photo: Blob | null) {
+  const path = `${BASE}/catalogue/${encodeURIComponent(medicineCode)}/photo`
+  if (!photo) return api.del<{ photoUrl: string | null }>(path)
+  const form = new FormData()
+  form.set('file', photo, 'medicine.jpg')
+  return request<{ photoUrl: string | null }>('POST', path, { body: form })
+}
 
 /* ---------------------------------------------------------------- registers */
 

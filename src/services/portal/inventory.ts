@@ -16,6 +16,7 @@
 import { api } from '@/lib/api/http'
 import { pagedList } from '@/lib/api/list'
 import type { ListParams, Paged } from '@/types'
+import { photoSrc } from './patient-consult'
 import { rowsOf } from './staff'
 
 /** Where a store's endpoints live: the partner portal, or the KDC+ house store (admin). */
@@ -207,7 +208,7 @@ const toBatch = (b: Raw): Batch => ({
 })
 
 export interface InventoryDetail {
-  medicine: { code: string; name: string; pack: string; strength: string | null; manufacturer: string | null; generic: string | null; mrp: number | null; price: number | null; gstRate: number | null; hsnCode: string | null; rx: boolean }
+  medicine: { code: string; name: string; pack: string; strength: string | null; manufacturer: string | null; generic: string | null; mrp: number | null; price: number | null; gstRate: number | null; hsnCode: string | null; rx: boolean; photoUrl: string | null; /** No picture yet, or this pharmacy added it. */ photoEditable: boolean }
   reorderLevel: number
   reorderQty: number | null
   /** Sellable now (the server applies the minimum shelf life). */
@@ -234,6 +235,8 @@ async function getInventoryItem(b: StoreApiBase, code: string): Promise<Inventor
       gstRate: numOrNull(m.gstRate),
       hsnCode: strOrNull(m.hsnCode),
       rx: Boolean(m.rxRequired ?? m.rx),
+      photoUrl: photoSrc(strOrNull(m.photoUrl)),
+      photoEditable: Boolean(m.photoEditable),
     },
     reorderLevel: num(r.reorderLevel),
     reorderQty: numOrNull(r.reorderQty),

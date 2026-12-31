@@ -17,7 +17,7 @@ export type FieldValue = string | number | boolean
 export interface FormField {
   name: string
   label: string
-  type?: 'text' | 'email' | 'tel' | 'number' | 'date' | 'time' | 'textarea' | 'select' | 'switch'
+  type?: 'text' | 'email' | 'tel' | 'number' | 'date' | 'time' | 'textarea' | 'select' | 'switch' | 'image'
   required?: boolean
   options?: Option[]
   min?: number

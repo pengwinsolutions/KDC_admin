@@ -1,7 +1,8 @@
-import { api } from '@/lib/api/http'
+import { api, request } from '@/lib/api/http'
 import { ApiError } from '@/lib/api/errors'
 import { listQuery, mapPage, pagedList } from '@/lib/api/list'
 import type { ListParams, Medicine, Paged } from '@/types'
+import { photoSrc } from '../portal/patient-consult'
 import { saltsFrom, type MedicineInput } from '../mock/medicines.service'
 
 export { saltsFrom }
@@ -27,6 +28,7 @@ interface MedicineRow {
   schedule?: Medicine['schedule']
   manufacturer?: string | null
   strength?: string | null
+  photoUrl?: string | null
   /** GET /admin/medicines/:code only. */
   about?: string | null
   sideEffects?: string[] | null
@@ -40,6 +42,7 @@ const toMedicine = (m: MedicineRow): Medicine => ({
   schedule: m.schedule ?? null,
   manufacturer: m.manufacturer ?? null,
   salts: m.salts ?? [],
+  photoUrl: photoSrc(m.photoUrl),
   strength: m.strength ?? null,
   ...(m.about !== undefined ? { about: m.about ?? null } : {}),
   ...(m.sideEffects !== undefined ? { sideEffects: m.sideEffects ?? [] } : {}),
@@ -131,6 +134,15 @@ export async function createMedicine(input: MedicineInput): Promise<Medicine> {
 /** PATCH /admin/medicines/:code */
 export async function updateMedicine(id: string, input: Partial<MedicineInput>): Promise<Medicine> {
   return toMedicine(await api.patch<MedicineRow>(`/admin/medicines/${encodeURIComponent(id)}`, await body(input)))
+}
+
+/** POST /admin/medicines/:code/photo (multipart: file), or DELETE with null. */
+export async function setMedicinePhoto(id: string, photo: Blob | null): Promise<Medicine> {
+  const path = `/admin/medicines/${encodeURIComponent(id)}/photo`
+  if (!photo) return toMedicine(await api.del<MedicineRow>(path))
+  const form = new FormData()
+  form.set('file', photo, 'medicine.jpg')
+  return toMedicine(await request<MedicineRow>('POST', path, { body: form }))
 }
 
 /** DELETE /admin/medicines/:code. A medicine that was ever ordered is kept as discontinued so past orders stay readable. */

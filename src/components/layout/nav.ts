@@ -103,6 +103,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     { href: '/pharmacy/store', label: 'KDC+ Store', icon: Store, perm: 'pharmacy.view' },
     { href: '/pharmacy/store/purchase-orders', label: 'Purchase orders', icon: ClipboardList, perm: 'pharmacy.view' },
     { href: '/pharmacy/store/suppliers', label: 'Suppliers', icon: Truck, perm: 'pharmacy.view' },
+    { href: '/pharmacy/team', label: 'Pharmacy employees', icon: Users, perm: 'pharmacy_team.edit' },
   ] },
   // Labs (diagnostics); its pages are also tabs inside /labs.
   { group: 'Labs', items: [

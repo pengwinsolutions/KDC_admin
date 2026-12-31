@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Badge, rupees } from '@/features/patient-portal/ui/premium'
 import { DEFAULT_RULES, getPharmacyMemberRate, getPharmacyRules, memberPrice, mrpOf, pharmacyBill, priceOf, type MedicineView, type PharmacyRules } from '@/services/portal/patient-pharmacy'
+import { photoSrc } from '@/services/portal/patient-consult'
 import { cart, MAX_LINES, MAX_QTY, useCart, useCartStore, useQtyInCart } from './cart'
 
 /* ---------------------------------------------------------------- shared data */
@@ -103,12 +104,13 @@ export const medicineHref = (code: string) => `/my/pharmacy/medicines/${encodeUR
 
 /* ---------------------------------------------------------------- bits */
 
-/** The catalogue has no product photos yet: a tinted pack tile stands in. */
+/** The medicine's picture, or a tinted pack tile when it has none. */
 export function MedicineThumb({ m, size = 'md' }: { m: Pick<MedicineView, 'photoUrl' | 'rxRequired' | 'name'>; size?: 'sm' | 'md' | 'lg' }) {
   const box = size === 'sm' ? 'size-11 rounded-[12px]' : size === 'lg' ? 'aspect-[4/3] w-full rounded-tile' : 'size-16 rounded-tile'
-  if (m.photoUrl)
+  const src = photoSrc(m.photoUrl)
+  if (src)
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={m.photoUrl} alt="" className={cn('shrink-0 bg-ink-50 object-cover', box)} />
+    return <img src={src} alt="" className={cn('shrink-0 bg-ink-50 object-cover', box)} />
   return (
     <span aria-hidden className={cn('flex shrink-0 items-center justify-center bg-gradient-to-br', m.rxRequired ? 'from-brand-50 to-brand-100/60 text-brand-600' : 'from-vital-50 to-vital-100/60 text-vital-600', box)}>
       <Pill className={size === 'lg' ? 'size-14' : size === 'sm' ? 'size-5' : 'size-7'} strokeWidth={1.8} />

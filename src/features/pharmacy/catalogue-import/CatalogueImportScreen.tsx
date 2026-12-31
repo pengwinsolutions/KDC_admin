@@ -1,5 +1,5 @@
 'use client'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { CircleAlert, CircleCheck, Download, FilePlus2, PackageCheck, PencilLine, RotateCcw, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { EmptyState, PageHeader, Panel } from '@/components/data/primitives'
@@ -9,7 +9,7 @@ import { ApiError, errorText } from '@/lib/api/errors'
 import { count } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { downloadBlob } from '@/lib/xlsx'
-import { checkCatalogue, importCatalogue, newCategoriesText, type CatalogueCheck, type CatalogueCheckedRow, type CatalogueImportResult, type CatalogueRow } from '@/services/catalogue-import.service'
+import { addPictures, checkCatalogue, importCatalogue, newCategoriesText, type CatalogueCheck, type CatalogueCheckedRow, type CatalogueImportResult, type CatalogueRow } from '@/services/catalogue-import.service'
 import { confirmAction } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import { CountTabs } from '../../kdc-store/ui'
@@ -31,12 +31,14 @@ const ACTION_TONE: Record<CatalogueCheckedRow['action'], string> = { create: 'bg
 export function CatalogueImportScreen() {
   const allowed = can('pharmacy.edit')
   const [busy, setBusy] = useState<null | 'reading' | 'checking' | 'importing'>(null)
+  /** While the sheet's pictures are being sent. */
+  const [sending, setSending] = useState<{ done: number; total: number } | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [read, setRead] = useState<ReadResult | null>(null)
   const [check, setCheck] = useState<CatalogueCheck | null>(null)
   const [updateExisting, setUpdateExisting] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
-  const [done, setDone] = useState<CatalogueImportResult | null>(null)
+  const [done, setDone] = useState<(CatalogueImportResult & { pictures: number; failedPictures: number[] }) | null>(null)
   const [fixing, setFixing] = useState<MissingMedicine[] | null>(null)
 
   const runCheck = async (rows: CatalogueRow[], update: boolean) => {
@@ -72,6 +74,13 @@ export function CatalogueImportScreen() {
   const s = check?.summary
   const toChange = s ? s.create + s.update : 0
   const badRows = useMemo(() => new Set((check?.rows ?? []).filter((r) => r.action === 'error').map((r) => r.row)), [check])
+  /** Rows whose picture goes in: new medicines, those without one, and (updating) those with an older one. */
+  const pictureRows = useMemo(
+    () => new Set((check?.rows ?? []).filter((r) => r.action !== 'error' && read?.pictures.has(r.row) && (!r.existing?.hasPhoto || updateExisting)).map((r) => r.row)),
+    [check, read, updateExisting],
+  )
+  const canImport = toChange + pictureRows.size > 0
+  const picturesText = `${count(pictureRows.size)} picture${pictureRows.size === 1 ? '' : 's'}`
   /** The file's rows that have a problem, as the fix dialog and the download take them. */
   const problems = () => (read?.rows ?? []).filter((r) => badRows.has(r.row))
   const str = (v: unknown) => (v === undefined || v === null ? '' : String(v).trim())
@@ -91,7 +100,11 @@ export function CatalogueImportScreen() {
     try {
       // Rows with a problem are left out; the rest import together.
       const r = await importCatalogue(read.rows.filter((x) => !badRows.has(x.row)), updateExisting)
-      setDone(r)
+      const codes = new Map((r.medicines ?? []).map((m) => [m.row, m.code]))
+      const pictures = [...pictureRows].flatMap((row) => (codes.has(row) ? [{ row, code: codes.get(row)!, picture: read.pictures.get(row)! }] : []))
+      setSending({ done: 0, total: pictures.length })
+      const failedPictures = await addPictures(pictures, (n) => setSending({ done: n, total: pictures.length }))
+      setDone({ ...r, pictures: pictures.length - failedPictures.length, failedPictures })
       reset()
       toast.success(`${count(r.created)} added, ${count(r.updated)} updated`)
     } catch (e) {
@@ -99,14 +112,15 @@ export function CatalogueImportScreen() {
       if (e instanceof ApiError && e.errorCode === 'import_rows_invalid') void runCheck(read.rows, updateExisting)
       toast.error(errorText(e))
     } finally {
+      setSending(null)
       setBusy((b) => (b === 'importing' ? null : b))
     }
   }
   const confirmRun = () =>
     confirmAction({
-      title: `Import ${count(toChange)} medicine${toChange === 1 ? '' : 's'}?`,
+      title: toChange ? `Import ${count(toChange)} medicine${toChange === 1 ? '' : 's'}?` : `Add ${picturesText}?`,
       description:
-        [s?.create ? `${count(s.create)} new` : '', s?.update ? `${count(s.update)} updated` : '', s?.newCategories.length ? `new categories: ${s.newCategories.join(', ')}` : ''].filter(Boolean).join(' · ') +
+        [s?.create ? `${count(s.create)} new` : '', s?.update ? `${count(s.update)} updated` : '', s?.newCategories.length ? `new categories: ${s.newCategories.join(', ')}` : '', pictureRows.size ? picturesText : ''].filter(Boolean).join(' · ') +
         `. They show at once in doctors’ search and in the patient app (out of stock until a pharmacy has stock).${s?.errors ? ` ${count(s.errors)} row${s.errors === 1 ? '' : 's'} with a problem ${s.errors === 1 ? 'is' : 'are'} skipped: fix ${s.errors === 1 ? 'it' : 'them'} afterwards.` : ''}`,
       confirmLabel: 'Import',
       onConfirm: run,
@@ -129,9 +143,15 @@ export function CatalogueImportScreen() {
             </span>
             <div className="text-h4 font-semibold text-ink-900">Catalogue updated</div>
             <p className="max-w-lg text-body-sm text-ink-500">
-              {count(done.created)} medicines added, {count(done.updated)} updated, {count(done.unchanged)} left as they were.
+              {count(done.created)} medicines added, {count(done.updated)} updated, {count(done.unchanged)} left as they were{done.pictures ? `, ${count(done.pictures)} picture${done.pictures === 1 ? '' : 's'} added` : ''}.
               {done.newCategories?.length ? ` New categories: ${newCategoriesText(done.newCategories)}.` : done.categoriesCreated.length ? ` New categories: ${done.categoriesCreated.join(', ')}.` : ''} Doctors can prescribe them and patients can find them in the app now. They show as out of stock until a partner pharmacy receives or imports stock in its portal.
             </p>
+            {done.failedPictures.length ? (
+              <p role="alert" className="max-w-lg rounded-tile bg-gold-50 px-3 py-2 text-body-sm text-gold-700">
+                The pictures on row{done.failedPictures.length === 1 ? '' : 's'} {done.failedPictures.slice(0, 20).join(', ')}
+                {done.failedPictures.length > 20 ? ` and ${count(done.failedPictures.length - 20)} more` : ''} couldn’t be added. Upload the same file again to retry them, or add them in Medicines → Edit.
+              </p>
+            ) : null}
             <Button variant="secondary" onClick={() => setDone(null)}>
               <FilePlus2 />
               Import another file
@@ -146,14 +166,14 @@ export function CatalogueImportScreen() {
               <Download />
               Download template
             </Button>
-            <span className="text-caption text-ink-400">Required: medicine name and MRP. Everything else the file gives is used; what it leaves out is filled in.</span>
+            <span className="text-caption text-ink-400">Required: medicine name and MRP. Everything else the file gives is used; what it leaves out is filled in. Pictures placed on a medicine’s row are added too (.xlsx only).</span>
           </div>
         </Panel>
       ) : (
         <Panel
           flush
           title={file.name}
-          description={`${count(s!.total)} rows${read.sheetName ? ` from “${read.sheetName}”` : ''}. Columns used: ${read.mapped.join(', ')}${read.ignored.length ? `; ignored: ${read.ignored.join(', ')}` : ''}.${read.toFill.length ? ` Not in the file (filled in): ${read.toFill.join(', ')}.` : ''}`}
+          description={`${count(s!.total)} rows${read.sheetName ? ` from “${read.sheetName}”` : ''}. Columns used: ${read.mapped.join(', ')}${read.ignored.length ? `; ignored: ${read.ignored.join(', ')}` : ''}.${read.toFill.length ? ` Not in the file (filled in): ${read.toFill.join(', ')}.` : ''} Pictures found: ${count(read.pictures.size)}.`}
           actions={
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-body-sm text-ink-700">
@@ -164,12 +184,13 @@ export function CatalogueImportScreen() {
                 <RotateCcw />
                 Another file
               </Button>
-              <Button onClick={confirmRun} disabled={busy !== null || !toChange}>
-                {busy === 'importing' ? 'Importing…' : busy === 'checking' ? 'Checking…' : `Import ${count(toChange)}`}
+              <Button onClick={confirmRun} disabled={busy !== null || !canImport}>
+                {sending?.total ? `Adding pictures ${count(sending.done)} of ${count(sending.total)}…` : busy === 'importing' ? 'Importing…' : busy === 'checking' ? 'Checking…' : toChange || !pictureRows.size ? `Import ${count(toChange)}` : `Add ${picturesText}`}
               </Button>
             </div>
           }
         >
+          {sending?.total ? <div role="status" className="mx-4 mt-3 rounded-tile bg-brand-50 px-3 py-2 text-body-sm text-brand-700">The medicines are saved. Keep this page open while their pictures are added. If it’s closed, upload the same file again to add the rest.</div> : null}
           {s!.errors ? (
             <div className="mx-4 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-tile bg-critical-50 px-3 py-2 text-body-sm text-critical-800">
               <CircleAlert className="size-4 shrink-0" />
@@ -186,7 +207,7 @@ export function CatalogueImportScreen() {
                 Download these rows
               </Button>
             </div>
-          ) : !toChange ? (
+          ) : !canImport ? (
             <div className="mx-4 mt-3 rounded-tile bg-ink-50 px-3 py-2 text-body-sm text-ink-600">Everything in this file is already in the catalogue.{s!.unchanged && !updateExisting ? ' Turn on “Update existing medicines” to apply the differences shown.' : ''}</div>
           ) : null}
           <div className="px-4 pt-3">
@@ -223,10 +244,16 @@ export function CatalogueImportScreen() {
                     <tr key={c.row} className={cn('border-b border-ink-50 align-top', c.action === 'error' && 'bg-critical-50/40')}>
                       <td className="tnum px-4 py-2 text-ink-400">{c.row}</td>
                       <td className="max-w-[280px] px-2 py-2">
-                        <div className="font-medium text-ink-800">{String(src?.name ?? '—')}</div>
-                        <div className="text-caption text-ink-400">
-                          {[src?.pack, src?.generic].filter(Boolean).join(' · ')}
-                          {c.existing ? ` · ${c.existing.code}` : ''}
+                        <div className="flex gap-2.5">
+                          {read.pictures.has(c.row) ? <RowPicture picture={read.pictures.get(c.row)!} /> : null}
+                          <div className="min-w-0">
+                            <div className="font-medium text-ink-800">{String(src?.name ?? '—')}</div>
+                            <div className="text-caption text-ink-400">
+                              {[src?.pack, src?.generic].filter(Boolean).join(' · ')}
+                              {c.existing ? ` · ${c.existing.code}` : ''}
+                            </div>
+                            {read.pictures.has(c.row) && c.action !== 'error' && !pictureRows.has(c.row) ? <div className="text-caption text-ink-400">Keeps the picture it already has</div> : null}
+                          </div>
                         </div>
                       </td>
                       <td className="px-2 py-2">
@@ -260,6 +287,19 @@ export function CatalogueImportScreen() {
       />
     </>
   )
+}
+
+function RowPicture({ picture }: { picture: Blob }) {
+  const show = useCallback(
+    (img: HTMLImageElement) => {
+      const url = URL.createObjectURL(picture)
+      img.src = url
+      return () => URL.revokeObjectURL(url)
+    },
+    [picture],
+  )
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img ref={show} alt="" className="size-10 shrink-0 rounded-chip bg-ink-50 object-contain" />
 }
 
 function Messages({ c }: { c: CatalogueCheckedRow }) {

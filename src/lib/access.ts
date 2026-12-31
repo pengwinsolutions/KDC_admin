@@ -17,6 +17,7 @@ const GROUP_OF: Record<string, string> = {
   appointments: 'Care',
   consultations: 'Care',
   pharmacy: 'Commerce',
+  pharmacy_team: 'Commerce',
   labs: 'Commerce',
   agents: 'Commerce',
   hospital: 'Care',

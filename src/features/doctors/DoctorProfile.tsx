@@ -15,6 +15,7 @@ import { count, date, dateTime, humanize, rupee } from '@/lib/format'
 import { act, fire } from '@/lib/task'
 import { errorText } from '@/lib/api/errors'
 import { documentFile } from '@/services/live/verification.service'
+import { todayIst } from '@/services/portal/patient-account'
 import { cn } from '@/lib/utils'
 import {
   addDoctorNote,
@@ -331,7 +332,7 @@ function Schedule({ d, canEdit }: { d: DoctorDetail; canEdit: boolean }) {
   if (res.error) return <ErrorState message={res.error} onRetry={res.reload} />
   if (!res.data) return <Skeleton className="h-60" />
   const s = res.data
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayIst()
   const addTimeOff = () =>
     openForm<{ reason: DoctorTimeOffInput['reason']; fromDate: string; toDate: string; allDay: boolean; startTime: string; endTime: string; note: string }>({
       title: `Add time off · ${d.name}`,

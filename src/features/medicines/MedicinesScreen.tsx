@@ -1,15 +1,18 @@
 'use client'
-import { Pencil, Plus, Power, Trash2 } from 'lucide-react'
+import { Pencil, Pill, Plus, Power, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { DataTable, type Column, type FilterDef, type RowAction } from '@/components/data/data-table'
 import { PageHeader, StatusBadge } from '@/components/data/primitives'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useReloader } from '@/hooks/useReloader'
+import { errorText } from '@/lib/api/errors'
 import { count, humanize, rupee } from '@/lib/format'
 import { opts, plainOpts } from '@/lib/options'
+import { fromDataUrl } from '@/lib/picture'
 import { act, fire } from '@/lib/task'
 import { MEDICINE_CATEGORIES } from '@/services/reference.service'
-import { createMedicine, deleteMedicine, getMedicine, listMedicines, saltsFrom, updateMedicine, type MedicineInput } from '@/services/medicines.service'
+import { createMedicine, deleteMedicine, getMedicine, listMedicines, saltsFrom, setMedicinePhoto, updateMedicine, type MedicineInput } from '@/services/medicines.service'
 import { confirmAction, openForm, type FieldValue } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import { DOSAGE_FORMS, DRUG_SCHEDULES, GST_RATES, type Medicine } from '@/types'
@@ -34,7 +37,15 @@ const SCHEDULE_LABEL: Record<string, string> = { otc: 'OTC', H: 'Schedule H', H1
 const RX_SCHEDULES = ['H', 'H1', 'X']
 
 const columns: Column<Medicine>[] = [
-  { key: 'name', header: 'Medicine', sortable: true, cell: (m) => <div className="min-w-0"><div className="truncate font-medium text-ink-800">{m.name}</div><div className="truncate text-caption text-ink-400">{m.generic}</div></div>, csv: (m) => m.name },
+  { key: 'name', header: 'Medicine', sortable: true, cell: (m) => (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-chip bg-ink-50 text-ink-300">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {m.photoUrl ? <img src={m.photoUrl} alt="" loading="lazy" className="size-full object-cover" /> : <Pill className="size-4" />}
+      </span>
+      <div className="min-w-0"><div className="truncate font-medium text-ink-800">{m.name}</div><div className="truncate text-caption text-ink-400">{m.generic}</div></div>
+    </div>
+  ), csv: (m) => m.name },
   { key: 'brand', header: 'Brand', sortable: true, hideBelow: 'lg', cell: (m) => <div className="min-w-0"><div className="truncate">{m.brand}</div>{m.manufacturer ? <div className="truncate text-caption text-ink-400">{m.manufacturer}</div> : null}</div>, csv: (m) => m.brand },
   { key: 'manufacturer', header: 'Manufacturer', csvOnly: true, cell: () => null, csv: (m) => m.manufacturer ?? '' },
   { key: 'category', header: 'Category', sortable: true, hideBelow: 'md', cell: (m) => m.category, csv: (m) => m.category },
@@ -51,7 +62,7 @@ const columns: Column<Medicine>[] = [
   { key: 'status', header: 'Status', sortable: true, hideBelow: 'md', cell: (m) => <StatusBadge status={m.status} />, csv: (m) => m.status },
 ]
 
-type MedicineForm = Omit<MedicineInput, 'gstRate' | 'dosageForm' | 'schedule' | 'salts' | 'strength' | 'about' | 'sideEffects'> & { gstRate: string; dosageForm: string; schedule: string; salts: string; strength: string; about: string; sideEffects: string }
+type MedicineForm = Omit<MedicineInput, 'gstRate' | 'dosageForm' | 'schedule' | 'salts' | 'strength' | 'about' | 'sideEffects' | 'photoUrl'> & { photoUrl: string; gstRate: string; dosageForm: string; schedule: string; salts: string; strength: string; about: string; sideEffects: string }
 
 /** "a, b" → ['a', 'b'] (salts); one side effect per line. */
 const listOf = (v: unknown, sep: RegExp) => String(v ?? '').split(sep).map((x) => x.trim()).filter(Boolean)
@@ -77,6 +88,7 @@ export function MedicinesScreen() {
       title: m ? `Edit ${m.name}` : 'Add medicine',
       description: 'Stock isn’t set here: it is what the partner pharmacies hold, from the stock they receive.',
       fields: [
+        { name: 'photoUrl', label: 'Picture', type: 'image', full: true, hint: 'A photo of the pack, shown to patients. Without one the app shows a generic pack.' },
         { name: 'name', label: 'Name', required: true, full: true },
         { name: 'generic', label: 'Generic / composition', required: true, full: true },
         {
@@ -126,7 +138,7 @@ export function MedicinesScreen() {
         : { status: 'active', rx: false },
       submitLabel: m ? 'Save changes' : 'Add medicine',
       onSubmit: async (v) => {
-        const { salts: saltsText, strength, about, sideEffects: sideEffectsText, ...rest } = v
+        const { salts: saltsText, strength, about, sideEffects: sideEffectsText, photoUrl, ...rest } = v
         // Salts, strength, about and side effects: sent when new or changed (an edit leaves the stored ones alone otherwise).
         const salts = saltsToSave(listOf(saltsText, SALT_SEP), v.generic, m)
         const sideEffects = listOf(sideEffectsText, LINE_SEP)
@@ -145,7 +157,11 @@ export function MedicinesScreen() {
           hsnCode: v.hsnCode || null,
           manufacturer: v.manufacturer || null,
         }
-        await act(() => (m ? updateMedicine(m.id, input) : createMedicine(input)), m ? 'Medicine updated' : 'Medicine added')
+        const saved = await act(() => (m ? updateMedicine(m.id, input) : createMedicine(input)), m ? 'Medicine updated' : 'Medicine added')
+        // The medicine is saved by now: a picture that fails must not keep the form open, or "Add" again would add it twice.
+        if (photoUrl !== (m?.photoUrl ?? '')) {
+          await setMedicinePhoto(saved.id, photoUrl ? fromDataUrl(photoUrl) : null).catch((e) => toast.error(`${saved.name} was saved, but its picture wasn’t: ${errorText(e)} Edit it to try again.`))
+        }
         reload()
       },
     })

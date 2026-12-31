@@ -209,7 +209,7 @@ function PartnerForm({ partner }: { partner: Pharmacy | null }) {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {field('name', 'Store name', { required: true, maxLength: 120, placeholder: 'e.g. Apollo Pharmacy, Jubilee Hills' })}
               {field('phone', 'Phone', { required: true, type: 'tel', inputMode: 'tel', maxLength: 14, placeholder: '98765 43210', className: 'tnum' })}
-              {field('email', 'Email', { type: 'email', inputMode: 'email', maxLength: 191, placeholder: 'store@example.in', hint: 'Store notices and compliance reminders.' })}
+              {field('email', 'Email', { type: 'email', inputMode: 'email', maxLength: 191, placeholder: 'store@example.in', hint: 'Store notices and compliance reminders. Not a login: after saving, use Create login on the Details tab.' })}
               {isOnboardingStatus(v.status) ? (
                 <div>
                   <Label>Status</Label>

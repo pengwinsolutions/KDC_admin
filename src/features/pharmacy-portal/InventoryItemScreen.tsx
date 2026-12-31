@@ -3,14 +3,17 @@ import Link from 'next/link'
 import { useCallback } from 'react'
 import { ArrowLeft, ArrowRightLeft, MapPin, Settings2, SlidersHorizontal } from 'lucide-react'
 import { ErrorState, KV, PageHeader, Panel, StatRow, StatTile, StatusBadge } from '@/components/data/primitives'
+import { ImageField } from '@/components/forms/ImageField'
 import { SimpleTable } from '@/components/data/simple-table'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useResource } from '@/hooks/useResource'
 import { count, date, rupee } from '@/lib/format'
+import { fromDataUrl } from '@/lib/picture'
 import { act } from '@/lib/task'
+import { setCataloguePhoto } from '@/services/portal/compliance'
 import { ADJUST_REASONS, ADJUST_REASON_LABEL, ADJUST_TYPES, ADJUST_TYPE_LABEL, type AdjustReason, type AdjustType, type Batch } from '@/services/portal/inventory'
-import { openForm } from '@/store/overlay.store'
+import { confirmAction, openForm } from '@/store/overlay.store'
 import { ExpiryChip } from '../inventory/shared'
 import { useStoreCaps, useStoreScope } from './store-scope'
 // Wave 3: "Available to order" (catalogue.edit), Partner portal only.
@@ -113,6 +116,21 @@ export function PharmacyInventoryItemScreen({ code }: { code: string }) {
       },
     })
 
+  /** Saved at once; '' removes it. */
+  const savePhoto = (value: string) => {
+    if (value) return void act(() => setCataloguePhoto(m.code, fromDataUrl(value)), 'Picture saved').then(res.reload, () => undefined)
+    confirmAction({
+      title: 'Remove this picture?',
+      description: 'Patients will see a generic pack instead.',
+      confirmLabel: 'Remove',
+      destructive: true,
+      onConfirm: async () => {
+        await act(() => setCataloguePhoto(m.code, null), 'Picture removed')
+        res.reload()
+      },
+    })
+  }
+
   return (
     <>
       <Link href={href('/inventory')} className="mb-3 inline-flex items-center gap-1 text-caption font-medium text-brand-700 hover:underline">
@@ -137,6 +155,19 @@ export function PharmacyInventoryItemScreen({ code }: { code: string }) {
             {item.markedUnavailable ? 'KDC+ won’t assign orders that need this medicine to your store, and its stock here isn’t sold. Orders you already have keep their reserved stock.' : 'Switch off when you can’t supply it (e.g. a recall or shortage): KDC+ then sends those orders to another store.'}
           </p>
         </div>
+      ) : null}
+      {kind === 'portal' ? (
+        <Panel title="Picture" className="mb-4">
+          {m.photoEditable && can('catalogue.edit') ? (
+            <ImageField id="medicine-picture" value={m.photoUrl ?? ''} onChange={savePhoto} />
+          ) : m.photoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={m.photoUrl} alt={`Picture of ${m.name}`} className="size-20 rounded-tile bg-ink-50 object-contain ring-1 ring-ink-100 ring-inset" />
+          ) : null}
+          <p className="mt-2 text-caption text-ink-500">
+            {!m.photoEditable ? 'Added by KDC+ or another pharmacy. Ask KDC+ to change it.' : can('catalogue.edit') ? 'A clear photo of the pack (JPG, PNG or WebP). Patients see it, and every KDC+ pharmacy shares it.' : m.photoUrl ? 'You don’t have access to change it.' : 'No picture yet.'}
+          </p>
+        </Panel>
       ) : null}
       <StatRow count={4}>
         <StatTile label="On hand" value={count(onHand)} />

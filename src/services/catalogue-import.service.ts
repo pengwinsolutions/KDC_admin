@@ -1,6 +1,9 @@
 // Admin → Import medicines: the catalogue from a spreadsheet (POST /admin/medicines/import/check,
 // POST /admin/medicines/import). Live only.
+import { ApiError } from '@/lib/api/errors'
 import { api } from '@/lib/api/http'
+import { toJpeg } from '@/lib/picture'
+import { setMedicinePhoto } from './medicines.service'
 
 /** One sheet row as read (cells as typed; the server validates). */
 export interface CatalogueRow {
@@ -33,7 +36,7 @@ export interface CatalogueCheckedRow {
   action: CatalogueAction
   errors: Record<string, string>
   warnings: string[]
-  existing: { code: string; name: string; pack: string } | null
+  existing: { code: string; name: string; pack: string; hasPhoto?: boolean } | null
   changes: string[]
   category: { name: string; isNew: boolean } | null
 }
@@ -50,6 +53,8 @@ export interface CatalogueImportResult {
   categoriesCreated: string[]
   /** Categories created by this import, with their new ids (older servers don't send it). */
   newCategories?: NewCategory[]
+  /** Every imported row's medicine, for its picture (older servers don't send it). */
+  medicines?: { row: number; code: string }[]
 }
 
 /** A medicine category KDC+ didn't have, created from a file: its new id. */
@@ -63,6 +68,36 @@ export const newCategoriesText = (c: NewCategory[]) => c.map((x) => `${x.name} (
 
 export const checkCatalogue = (rows: CatalogueRow[], updateExisting: boolean) => api.post<CatalogueCheck>('/admin/medicines/import/check', { rows, updateExisting })
 export const importCatalogue = (rows: CatalogueRow[], updateExisting: boolean) => api.post<CatalogueImportResult>('/admin/medicines/import', { rows, updateExisting })
+
+/**
+ * Sends the sheet's pictures, a few at a time. A picture that fails doesn't stop the others: → the rows that failed.
+ * Safe to run again with the same file: medicines that already have a picture are left out by the caller.
+ */
+export async function addPictures(pictures: { row: number; code: string; picture: Blob }[], onDone: (done: number) => void): Promise<number[]> {
+  const queue = [...pictures]
+  const failed: number[] = []
+  let done = 0
+  const send = async ({ code, picture }: (typeof pictures)[number]) => {
+    const jpeg = await toJpeg(picture)
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await setMedicinePhoto(code, jpeg)
+      } catch (e) {
+        // Over the request allowance (counted per minute): wait and send this one again.
+        if (!(e instanceof ApiError && e.status === 429) || attempt === 6) throw e
+        await new Promise((r) => setTimeout(r, 15_000))
+      }
+    }
+  }
+  const worker = async () => {
+    for (let p = queue.shift(); p; p = queue.shift()) {
+      await send(p).catch(() => failed.push(p!.row))
+      onDone(++done)
+    }
+  }
+  await Promise.all([worker(), worker(), worker()])
+  return failed.sort((a, b) => a - b)
+}
 
 /** What adding a file's unknown medicines did (POST …/auto-add). */
 export interface AutoAddResult {

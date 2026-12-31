@@ -11,10 +11,13 @@ export type Cell = string | number | boolean | null
 export interface Sheet {
   name: string
   rows: Cell[][]
+  /** With `pictures`: the first picture on each row (0-based), floating over the cells or placed in one. */
+  pictures?: Map<number, Uint8Array>
 }
 
 /** Refuse archives that would expand past this (a zip bomb, or not a stock sheet). */
 const MAX_UNZIPPED = 60 * 1024 * 1024
+const MAX_PICTURES = 300 * 1024 * 1024
 
 export class XlsxError extends Error {}
 
@@ -78,7 +81,7 @@ export function serialToDate(serial: number): string | null {
  * Reads every worksheet's cell values. Throws XlsxError for a file that isn't a
  * readable .xlsx (an old .xls, a password-protected file, a broken zip).
  */
-export function readXlsx(data: ArrayBuffer): Sheet[] {
+export function readXlsx(data: ArrayBuffer, opts: { pictures?: boolean } = {}): Sheet[] {
   const bytes = new Uint8Array(data)
   if (!bytes.length) throw new XlsxError('The file is empty. Choose the saved spreadsheet and upload it again.')
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
@@ -86,10 +89,17 @@ export function readXlsx(data: ArrayBuffer): Sheet[] {
     throw new XlsxError('This isn’t an Excel .xlsx file.')
   }
   let total = 0
+  let pictureBytes = 0
   let files: Record<string, Uint8Array>
   try {
     files = unzipSync(bytes, {
       filter: (f) => {
+        if (/^xl\/media\//.test(f.name)) {
+          if (!opts.pictures) return false
+          pictureBytes += f.originalSize
+          if (pictureBytes > MAX_PICTURES) throw new XlsxError('The pictures in this file add up to more than 300 MB. Compress them in Excel (Picture Format → Compress Pictures) or split the file.')
+          return true
+        }
         total += f.originalSize
         if (total > MAX_UNZIPPED) throw new XlsxError('This file is too large to read in the browser. Split it into smaller sheets.')
         return (f.name.startsWith('xl/') && f.name.endsWith('.xml')) || f.name.endsWith('.rels')
@@ -139,8 +149,73 @@ export function readXlsx(data: ArrayBuffer): Sheet[] {
     const path = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`
     const xml = text(path)
     if (!xml) return []
-    return [{ name: s.getAttribute('name') ?? 'Sheet', rows: readSheet(parse(xml), shared, dateStyles, pctStyles, monthStyles) }]
+    const doc = parse(xml)
+    return [{ name: s.getAttribute('name') ?? 'Sheet', rows: readSheet(doc, shared, dateStyles, pctStyles, monthStyles), ...(opts.pictures ? { pictures: readPictures(files, path, doc) } : {}) }]
   })
+}
+
+/** A part's relationships: id → the path of the part it points at. */
+function relsOf(files: Record<string, Uint8Array>, part: string): Map<string, string> {
+  const dir = part.slice(0, part.lastIndexOf('/') + 1)
+  const rels = files[`${dir}_rels/${part.slice(dir.length)}.rels`]
+  if (!rels) return new Map()
+  // Targets are relative to the part ("../media/image1.png") or absolute ("/xl/media/image1.png").
+  return new Map(all(parse(strFromU8(rels)), 'Relationship').map((r) => [r.getAttribute('Id') ?? '', new URL(r.getAttribute('Target') ?? '', `http://x/${dir}`).pathname.slice(1)]))
+}
+const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+const EMU_PER_POINT = 12_700
+
+/** shortcut: Excel's two ways only (floating, "Place in Cell"); WPS Office's own in-cell pictures (DISPIMG) aren't read, add xl/cellimages.xml if pharmacies use them. */
+function readPictures(files: Record<string, Uint8Array>, sheetPath: string, sheet: Document): Map<number, Uint8Array> {
+  const out = new Map<number, Uint8Array>()
+  const put = (row: number, path: string | undefined) => {
+    if (path && files[path] && !out.has(row)) out.set(row, files[path])
+  }
+
+  // "Place in Cell": the cell's vm → metadata → rich value → relationship → picture.
+  const xml = (path: string) => (files[path] ? parse(strFromU8(files[path])) : null)
+  const [metadata, values, structures, valueRels] = [xml('xl/metadata.xml'), xml('xl/richData/rdrichvalue.xml'), xml('xl/richData/rdrichvaluestructure.xml'), xml('xl/richData/richValueRel.xml')]
+  if (metadata && values && structures && valueRels) {
+    const cellMeta = first(metadata, 'valueMetadata')
+    const cellBlocks = cellMeta ? all(cellMeta, 'bk') : []
+    const rich = all(metadata, 'futureMetadata').find((f) => f.getAttribute('name') === 'XLRICHVALUE')
+    const richIndex = rich ? all(rich, 'rvb').map((b) => Number(b.getAttribute('i'))) : []
+    const rvs = all(values, 'rv')
+    const keys = all(structures, 's').map((s) => all(s, 'k').map((k) => k.getAttribute('n')))
+    const relIds = all(valueRels, 'rel').map((r) => r.getAttributeNS(REL_NS, 'id') ?? '')
+    const targets = relsOf(files, 'xl/richData/richValueRel.xml')
+    for (const c of all(sheet, 'c')) {
+      const vm = Number(c.getAttribute('vm'))
+      const record = vm ? cellBlocks[vm - 1] && first(cellBlocks[vm - 1], 'rc') : null
+      const rv = record ? rvs[richIndex[Number(record.getAttribute('v'))]] : undefined
+      const at = rv ? (keys[Number(rv.getAttribute('s'))] ?? []).indexOf('_rvRel:LocalImageIdentifier') : -1
+      if (at < 0) continue
+      put(Number((c.getAttribute('r') ?? '').replace(/^\D+/, '')) - 1, targets.get(relIds[Number(all(rv!, 'v')[at]?.textContent)] ?? ''))
+    }
+  }
+
+  // Floating pictures: on the row their top edge is in, or the next one when they only start in its lower half.
+  const defaultHeight = Number(first(sheet, 'sheetFormatPr')?.getAttribute('defaultRowHeight')) || 15
+  const heights = new Map(all(sheet, 'row').map((r) => [Number(r.getAttribute('r')) - 1, Number(r.getAttribute('ht')) || defaultHeight]))
+  const num = (n: Element | null, name: string) => Number((n && first(n, name)?.textContent) || 0)
+  const drawingId = first(sheet, 'drawing')?.getAttributeNS(REL_NS, 'id')
+  const drawing = drawingId ? relsOf(files, sheetPath).get(drawingId) : undefined
+  if (drawing && files[drawing]) {
+    const targets = relsOf(files, drawing)
+    const doc = parse(strFromU8(files[drawing]))
+    for (const a of [...all(doc, 'twoCellAnchor'), ...all(doc, 'oneCellAnchor')]) {
+      const from = first(a, 'from')
+      const id = first(a, 'blip')?.getAttributeNS(REL_NS, 'embed')
+      if (!from || !id) continue
+      const row = num(from, 'row')
+      const top = num(from, 'rowOff')
+      const height = (heights.get(row) ?? defaultHeight) * EMU_PER_POINT
+      const to = first(a, 'to')
+      const runsOver = to ? num(to, 'row') > row : top + Number(first(a, 'ext')?.getAttribute('cy') ?? 0) > height
+      put(top > height / 2 && runsOver ? row + 1 : row, targets.get(id))
+    }
+  }
+  return out
 }
 
 /** Far beyond any sheet we take (imports stop at 2,000 rows), but small enough that a crafted row or column number can't exhaust the tab. */

@@ -16,7 +16,7 @@ import { offeredRoles, roleLabel } from '@/lib/access'
 import { opts } from '@/lib/options'
 import { act, fire } from '@/lib/task'
 import { cn } from '@/lib/utils'
-import { createHospital, createRole, deleteAdminUser, deleteRole, getPermissionCatalog, getRoleCounts, listAdminUsers, listRoles, saveRolePermissions, setAdminStatus, updateAdminUser, updateRole, type AdminUserInput, type NewHospital } from '@/services/adminUsers.service'
+import { createHospital, createRole, deleteAdminUser, deleteRole, getPermissionCatalog, getRoleCounts, listAdminUsers, listRoles, saveRolePermissions, setAdminStatus, updateRole, type NewHospital } from '@/services/adminUsers.service'
 import { confirmAction, openForm } from '@/store/overlay.store'
 import { can } from '@/store/session.store'
 import type { AdminUser, Role } from '@/types'
@@ -44,29 +44,6 @@ export function AdminUsersScreen() {
     { key: 'roleId', label: 'Roles', options: asOptions(roles) },
     { key: 'status', label: 'Statuses', options: opts(['active', 'invited', 'disabled']) },
   ]
-
-  /** Quick edit from the list; inviting and access live on their own pages. */
-  const form = (u: AdminUser) =>
-    openForm<AdminUserInput>({
-      title: `Edit ${u.name}`,
-      description: `${u.email}: open their page to change the email.`,
-      fields: [
-        { name: 'name', label: 'Full name', required: true, full: true },
-        { name: 'mobile', label: 'Mobile', type: 'tel', placeholder: '+91 98765 43210' },
-        { name: 'roleId', label: 'Role', type: 'select', required: true, full: true, options: asOptions(offeredRoles(roles, u.roleId)) },
-        { name: 'twoFactor', label: 'Two-step sign-in (email code)', type: 'switch', full: true, hint: 'A code is emailed at every sign-in. Only a Super Admin, or the admin themself, can turn it off.' },
-      ],
-      initial: { ...u },
-      submitLabel: 'Save changes',
-      onSubmit: async (v) => {
-        // Only what changed: re-sending the role would replace an admin's other roles with this one.
-        const patch: Partial<AdminUserInput> = { name: v.name, mobile: v.mobile }
-        if (v.roleId !== u.roleId) patch.roleId = v.roleId
-        if (Boolean(v.twoFactor) !== u.twoFactor) patch.twoFactor = v.twoFactor
-        await act(() => updateAdminUser(u.id, patch), 'Admin updated')
-        reload()
-      },
-    })
 
   const newHospital = () =>
     openForm<NewHospital>({
@@ -99,10 +76,10 @@ export function AdminUsersScreen() {
   // Inviting, editing, enabling and disabling admins are admin_users.edit's (custom access: admin_users.view, checked again on the server).
   const canEdit = can('admin_users.edit')
   const actions = (u: AdminUser): RowAction[] => [
-    { label: 'Open', icon: ExternalLink, onSelect: () => router.push(page(u)) },
+    // One page shows and edits everything about them.
+    { label: canEdit ? 'Edit' : 'Open', icon: canEdit ? Pencil : ExternalLink, onSelect: () => router.push(page(u)) },
     { label: 'Access', icon: SlidersHorizontal, onSelect: () => router.push(page(u, 'access')) },
     ...(!canEdit ? [] : [
-    { label: 'Edit', icon: Pencil, onSelect: () => form(u) },
     ...(u.status === 'invited' ? [{ label: 'Resend invite', icon: Send, onSelect: () => resendInvitation(u, reload) }] : []),
     u.status === 'disabled' ? { label: 'Enable', icon: Power, onSelect: () => fire(() => setAdminStatus(u.id, 'active'), 'Admin enabled', reload) } : { label: 'Disable', icon: Power, onSelect: () => disableAdmin(u, reload) },
     ]),

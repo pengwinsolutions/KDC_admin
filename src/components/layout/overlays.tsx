@@ -1,5 +1,6 @@
 'use client'
 import { useState } from 'react'
+import { ImageField } from '@/components/forms/ImageField'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input, Label, Textarea } from '@/components/ui/input'
@@ -145,7 +146,9 @@ function FormBody({ options, onClose }: { options: FormOptions; onClose: () => v
                         {f.label}
                         {f.required ? <span className="text-critical-600"> *</span> : null}
                       </Label>
-                      {f.type === 'textarea' ? (
+                      {f.type === 'image' ? (
+                        <ImageField id={id} value={String(values[f.name])} onChange={(v) => set(f.name, v)} />
+                      ) : f.type === 'textarea' ? (
                         <Textarea id={id} value={String(values[f.name])} onChange={(e) => set(f.name, e.target.value)} placeholder={f.placeholder} aria-invalid={Boolean(err)} />
                       ) : f.type === 'select' ? (
                         <Select id={id} value={String(values[f.name])} onValueChange={(v) => set(f.name, v)} options={f.options ?? []} placeholder={f.placeholder ?? 'Select'} invalid={Boolean(err)} ariaLabel={f.label} />

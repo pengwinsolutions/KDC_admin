@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { LIVE } from '@/lib/api/config'
@@ -10,6 +10,9 @@ import { requestPasswordCode, resetPassword } from '@/lib/api/session'
 import { LOGIN } from '@/lib/portal'
 import { AuthFrame, DemoOnlyNotice, FormError, Notice } from './AuthFrame'
 import { PasswordStrength } from './PasswordStrength'
+
+// shortcut: fixed wait, above the server's default of 30 s; read its setting if operations raise it past this (an early resend is silently ignored).
+const RESEND_SECONDS = 60
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
@@ -29,17 +32,35 @@ export function ForgotPasswordScreen({ portal: initial }: { portal: 'admin' | 'p
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [resendAt, setResendAt] = useState(0)
+  const [now, setNow] = useState(0)
+  const wait = Math.max(0, Math.ceil((resendAt - now) / 1000))
+
+  // By the clock, not by counting ticks: browsers slow timers while the person is in their email tab.
+  useEffect(() => {
+    if (!resendAt) return
+    const t = setInterval(() => {
+      const at = Date.now()
+      setNow(at)
+      if (at >= resendAt) clearInterval(t)
+    }, 1000)
+    return () => clearInterval(t)
+  }, [resendAt])
   const label = portal === 'admin' ? 'Work email' : 'Email'
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault()
+  async function send(e?: React.FormEvent) {
+    e?.preventDefault()
     if (!EMAIL.test(email.trim())) return setError('Enter your email.')
     setError(null)
     setBusy(true)
     try {
       await requestPasswordCode(email.trim(), portal)
       setStep('code')
-      setNotice(`If ${email.trim()} has ${portal === 'admin' ? 'a KDC+ team' : 'a Partner portal'} account, a code is on its way.`)
+      setCode('')
+      const at = Date.now()
+      setNow(at)
+      setResendAt(at + RESEND_SECONDS * 1000)
+      setNotice(`If ${email.trim()} has a KDC+ team or Partner portal account, a code is on its way.`)
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -120,6 +141,19 @@ export function ForgotPasswordScreen({ portal: initial }: { portal: 'admin' | 'p
           <Button type="submit" size="lg" className="mt-6 w-full shadow-cta" disabled={busy}>
             {busy ? 'Please wait…' : 'Save password'}
           </Button>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-caption">
+            <button type="button" onClick={() => { setStep('email'); setError(null) }} disabled={busy} className="font-medium text-brand-700 hover:underline disabled:opacity-50">
+              Use a different email
+            </button>
+            {wait > 0 ? (
+              <span className="tnum text-ink-400">Resend code in {wait}s</span>
+            ) : (
+              <button type="button" onClick={() => void send()} disabled={busy} className="font-medium text-brand-700 hover:underline disabled:opacity-50">
+                Resend code
+              </button>
+            )}
+          </div>
+          <p className="mt-4 text-caption text-ink-500">No code? Check spam, and use the email you sign in with. A disabled account gets no code until KDC+ enables it, and only a few codes are sent each hour. A pharmacy’s contact email works only if KDC+ created a login for it: ask KDC+ support to create one or reset your password.</p>
         </form>
       )}
       <Link href={LOGIN[portal]} className="mt-4 inline-block text-caption font-medium text-brand-700 hover:underline">
