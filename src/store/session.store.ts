@@ -141,8 +141,15 @@ export function can(slug: string): boolean {
   return session?.permissions?.includes(slug) ?? false
 }
 
-/** A Pharmacy Admin: the only logins they manage are Pharmacy Employees (/pharmacy/team), whatever else their role was given. */
-export const pharmacyTeamOnly = () => LIVE && can('pharmacy_team.edit') && useSessionStore.getState().session?.role !== 'Super Admin'
+/**
+ * Where someone who runs only their own team finds it, instead of KDC+'s Admin users & roles, whatever else their role was given:
+ * a hospital's main login its employees, a Pharmacy Admin the Pharmacy Employees. Null for everyone else.
+ */
+export function ownTeamPage(): string | null {
+  if (!LIVE || useSessionStore.getState().session?.role === 'Super Admin') return null
+  if (can('hospital_team.edit') && !can('doctors.view')) return '/hospital/team'
+  return can('pharmacy_team.edit') ? '/pharmacy/team' : null
+}
 
 /** Whether the signed-in admin manages pharmacies themselves (partner logins, status, commission, licence and tax details), as the server: approvers and operations, not a Pharmacy Employee. */
 export const managesPharmacies = () => can('pharmacy.approve') || can('agents.edit')

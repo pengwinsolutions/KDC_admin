@@ -1,4 +1,4 @@
-import { can, pharmacyTeamOnly } from '@/store/session.store'
+import { can, ownTeamPage } from '@/store/session.store'
 import { CalendarCheck2, LockKeyhole, ShieldAlert, MessagesSquare, UserRoundMinus, UserRoundSearch, AlarmClock, ArrowLeftRight, ClipboardPen, FileWarning, MonitorDot, Timer, UserRoundX, UserSearch,  Ban, CalendarOff, CalendarRange, CalendarX2, IndianRupee, Star, UserPlus, UserX, Banknote, RotateCcw, Megaphone, MessageSquareText, Send, Activity, BadgeCheck, BarChart3, Bell, Bike, Building2, ChartLine, CalendarClock, CalendarDays, Clock4, ClipboardCheck, ClipboardList, CreditCard, FileCheck2, FileSpreadsheet, Gauge, Landmark, Undo2, Crown, FileText, FlaskConical, HandCoins, Headphones, LayoutDashboard, Microscope, Percent, Pill, ScrollText, Settings, ShieldCheck, Stethoscope, Store, TestTubes, Truck, Users, Wallet, Gem } from 'lucide-react'
 import type { ComponentType } from 'react'
 
@@ -148,8 +148,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
 ]
 
 const opens = (i: NavItem, has: (perm: string) => boolean) => (!i.perm || [i.perm].flat().some(has)) && !(i.unless && has(i.unless))
-/** For the signed-in admin. A Pharmacy Admin has Pharmacy employees instead of Admin users & roles. */
-export const mayOpen = (i: NavItem) => opens(i, can) && !(i.href === '/admin-users' && pharmacyTeamOnly())
+/** For the signed-in admin. Someone who runs their own team has that page instead of Admin users & roles. */
+export const mayOpen = (i: NavItem) => opens(i, can) && !(i.href === '/admin-users' && ownTeamPage())
 
 /** Whose hospital panel it is, shown under the logo. */
 export function hospitalTeam() {

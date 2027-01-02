@@ -13,7 +13,7 @@ import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { useResource } from '@/hooks/useResource'
 import { getNavCounts } from '@/services/dashboard.service'
 import { useAppStore } from '@/store/app.store'
-import { can, pharmacyTeamOnly, useSessionStore } from '@/store/session.store'
+import { can, ownTeamPage, useSessionStore } from '@/store/session.store'
 import { LIVE } from '@/lib/api/config'
 import { signOutLive } from '@/lib/api/session'
 import { forgetReference } from '@/services/live/reference.service'
@@ -31,7 +31,7 @@ export function Topbar() {
   // Shared with the other bar and reused across page changes; refetched when data changes (version).
   const fetchCounts = useCallback(() => getNavCounts(version), [version])
   const { data: counts } = useResource(fetchCounts, `${pathname}:${version}`)
-  const mayManageAdmins = can('admin_users.view') && !pharmacyTeamOnly()
+  const mayManageAdmins = can('admin_users.view') && !ownTeamPage()
   const current = ALL_NAV.find((n) => n.href === activeHref(pathname))
 
   useEffect(() => {

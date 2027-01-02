@@ -102,10 +102,23 @@ export function HospitalTeamScreen({ show }: { show: 'employees' | 'roles' }) {
     <>
       <PageHeader
         title={show === 'employees' ? 'Employees' : 'Roles & access'}
-        description={show === 'employees' ? `Who can sign in for ${data?.hospital ?? 'your hospital'}. Everyone here sees only your hospital.` : 'What each role can open. The ready-made roles are KDC+’s; create your own for any other mix.'}
+        description={show === 'employees' ? `Who can sign in for ${data?.hospital ?? 'your hospital'}. Each person opens only their team’s pages, for your hospital only.` : 'What each role can open. The ready-made roles are KDC+’s; create your own for any other mix.'}
         actions={show === 'employees' ? <Button onClick={() => employeeForm()} disabled={!data}><UserPlus />Create employee</Button> : <Button onClick={() => roleForm()} disabled={!data}><KeyRound />Create role</Button>}
       />
       {show === 'employees' ? (
+      <>
+      {/* One card per team: KDC+'s ready-made role that opens just that section. */}
+      <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+        {SECTIONS.map((s) => {
+          const role = roles.find((r) => !r.own && r.permissions.length === 1 && r.permissions[0] === s.slug)
+          return role ? (
+            <Panel key={s.slug} title={`${s.label} team`} description={`${count(role.employees)} ${role.employees === 1 ? 'employee' : 'employees'}`}>
+              <p className="mb-3 text-body-sm text-ink-500">Opens {s.what}.</p>
+              <Button variant="secondary" size="sm" onClick={() => employeeForm(undefined, role)}><UserPlus />Add to {s.label} team</Button>
+            </Panel>
+          ) : null
+        })}
+      </div>
       <Panel flush>
         <SimpleTable
           rows={data?.employees ?? null}
@@ -122,10 +135,11 @@ export function HospitalTeamScreen({ show }: { show: 'employees' | 'roles' }) {
                 <Button variant="ghost" size="sm" onClick={() => employeeForm(e)}><Pencil />Edit</Button>
                 {e.status === 'blocked' ? <Button variant="ghost" size="sm" onClick={() => fire(() => enableHospitalEmployee(e.id), 'Employee enabled', reload)}><Power />Enable</Button> : <Button variant="ghost" size="sm" onClick={() => disable(e)}><Power />Disable</Button>}
               </div>
-            ) : <span className="block text-right text-caption text-ink-400">Managed by KDC+</span>
+            ) : <span className="block text-right text-caption text-ink-400">Ask KDC+ to change</span>
           }
         />
       </Panel>
+      </>
       ) : (
       <Panel flush>
         <SimpleTable
